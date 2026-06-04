@@ -233,6 +233,11 @@ func (l *Lexer) readBracketExpr() Token {
 
 	content := l.input[start:l.pos]
 
+	// Guard against unclosed brackets (content would be just "[" or "[..." without "]")
+	if len(content) < 2 {
+		return Token{Type: ILLEGAL, Literal: content}
+	}
+
 	// Check if this could be followed by more square range notation
 	// e.g., [a-h]1 or [a-d][1-4]
 	if l.ch != 0 && (isDigit(l.ch) || l.ch == '[') {

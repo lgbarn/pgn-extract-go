@@ -195,9 +195,14 @@ func parseEnPassant(board *chess.Board, parts []string) {
 	if len(parts) < 4 || parts[3] == "-" || len(parts[3]) != 2 {
 		return
 	}
+	col := chess.Col(parts[3][0])
+	rank := chess.Rank(parts[3][1])
+	if col < 'a' || col > 'h' || (rank != '3' && rank != '6') {
+		return
+	}
 	board.EnPassant = true
-	board.EPCol = chess.Col(parts[3][0])
-	board.EPRank = chess.Rank(parts[3][1])
+	board.EPCol = col
+	board.EPRank = rank
 }
 
 // parseClocks parses the halfmove clock and fullmove number fields.
