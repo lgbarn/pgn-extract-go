@@ -1,6 +1,7 @@
 package cql
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/lgbarn/pgn-extract-go/internal/chess"
@@ -105,12 +106,7 @@ func (e *Evaluator) evalLogical(l *LogicalNode) bool {
 		}
 		return true
 	case "or":
-		for _, child := range l.Children {
-			if e.Evaluate(child) {
-				return true
-			}
-		}
-		return false
+		return slices.ContainsFunc(l.Children, e.Evaluate)
 	case "not":
 		if len(l.Children) == 0 {
 			return false
@@ -171,8 +167,8 @@ func (e *Evaluator) parseSquareSet(desig string) []square {
 	if desig == "." {
 		// All squares
 		squares := make([]square, 0, 64)
-		for rank := chess.Rank(0); rank < 8; rank++ {
-			for col := chess.Col(0); col < 8; col++ {
+		for rank := range chess.Rank(8) {
+			for col := range chess.Col(8) {
 				squares = append(squares, square{col, rank})
 			}
 		}
@@ -206,12 +202,9 @@ func (e *Evaluator) parseSquareSet(desig string) []square {
 			col := chess.Col(file - 'a')
 			// Parse rank range
 			rankRange := desig[2 : len(desig)-1] // Remove brackets
-			parts := strings.Split(rankRange, "-")
-			if len(parts) == 2 {
-				startRank := parts[0][0] - '1'
-				endRank := parts[1][0] - '1'
-				for r := startRank; r <= endRank; r++ {
-					squares = append(squares, square{col, chess.Rank(r)})
+			if strings.Contains(rankRange, "-") {
+				for _, r := range e.parseRange(rankRange, '1', '8') {
+					squares = append(squares, square{col, chess.Rank(r - '1')})
 				}
 				return squares
 			}
@@ -265,6 +258,9 @@ func (e *Evaluator) parseComplexSquareSet(desig string) []square {
 		return squares
 	}
 	secondOpen += firstClose
+	if secondOpen == len(desig)-1 {
+		return squares // Unclosed, empty rank set
+	}
 
 	fileRange := desig[1:firstClose]
 	rankRange := desig[secondOpen+1 : len(desig)-1]

@@ -34,7 +34,7 @@ func TestThreadSafeDuplicateDetector_Concurrent(t *testing.T) {
 	}
 
 	var wg sync.WaitGroup
-	for i := 0; i < numWorkers; i++ {
+	for i := range numWorkers {
 		wg.Add(1)
 		go func(workerID int) {
 			defer wg.Done()
@@ -104,14 +104,12 @@ func TestThreadSafeDuplicateDetector_NoRace(t *testing.T) {
 	game := &chess.Game{Tags: map[string]string{"Event": "Test"}}
 
 	var wg sync.WaitGroup
-	for i := 0; i < 100; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+	for range 100 {
+		wg.Go(func() {
 			detector.CheckAndAdd(game, board)
 			_ = detector.DuplicateCount()
 			_ = detector.UniqueCount()
-		}()
+		})
 	}
 	wg.Wait()
 }
@@ -150,12 +148,12 @@ func TestThreadSafeDuplicateDetector_MaxCapacity(t *testing.T) {
 	uniqueAdded := int32(0)
 
 	var wg sync.WaitGroup
-	for i := 0; i < numWorkers; i++ {
+	for i := range numWorkers {
 		wg.Add(1)
 		go func(workerID int) {
 			defer wg.Done()
 			localUnique := 0
-			for j := 0; j < gamesPerWorker; j++ {
+			for j := range gamesPerWorker {
 				// Create unique positions
 				board := chess.NewBoard()
 				board.SetupInitialPosition()

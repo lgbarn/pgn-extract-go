@@ -68,7 +68,7 @@ This tool is a Go implementation inspired by David J. Barnes' [pgn-extract](http
 
 ### From Source
 
-Requires Go 1.21 or later.
+Requires Go 1.26 or later.
 
 ```bash
 git clone https://github.com/lgbarn/pgn-extract-go.git

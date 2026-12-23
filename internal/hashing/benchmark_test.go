@@ -146,14 +146,14 @@ func BenchmarkDuplicateDetector_BoundedMemory(b *testing.B) {
 		games := make([]*chess.Game, numGames)
 		boards := make([]*chess.Board, numGames)
 
-		for i := 0; i < numGames; i++ {
+		for i := range numGames {
 			games[i], boards[i] = createUniqueGame(i, initialFEN)
 		}
 
 		b.ResetTimer()
 		for i := 0; i < b.N; i++ {
 			// Process all games
-			for j := 0; j < numGames; j++ {
+			for j := range numGames {
 				dd.CheckAndAdd(games[j], boards[j])
 			}
 
@@ -180,13 +180,13 @@ func BenchmarkDuplicateDetector_BoundedMemory(b *testing.B) {
 		games := make([]*chess.Game, numGames)
 		boards := make([]*chess.Board, numGames)
 
-		for i := 0; i < numGames; i++ {
+		for i := range numGames {
 			games[i], boards[i] = createUniqueGame(i, initialFEN)
 		}
 
 		b.ResetTimer()
 		for i := 0; i < b.N; i++ {
-			for j := 0; j < numGames; j++ {
+			for j := range numGames {
 				dd.CheckAndAdd(games[j], boards[j])
 			}
 
@@ -209,7 +209,7 @@ func BenchmarkDuplicateDetector_BoundedVsUnlimited(b *testing.B) {
 	boards := make([]*chess.Board, numGames)
 
 	// Pre-create games
-	for i := 0; i < numGames; i++ {
+	for i := range numGames {
 		games[i], boards[i] = createUniqueGame(i, initialFEN)
 	}
 
@@ -224,7 +224,7 @@ func BenchmarkDuplicateDetector_BoundedVsUnlimited(b *testing.B) {
 
 			b.ResetTimer()
 			for i := 0; i < b.N; i++ {
-				for j := 0; j < numGames; j++ {
+				for j := range numGames {
 					dd.CheckAndAdd(games[j], boards[j])
 				}
 

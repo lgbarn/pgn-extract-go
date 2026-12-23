@@ -700,3 +700,37 @@ func TestEvalMaterialImbalance(t *testing.T) {
 		})
 	}
 }
+
+func TestEvalPieceSquareRanges(t *testing.T) {
+	// Standard starting position. Malformed ranges name no squares, so they match nothing.
+	tests := []struct {
+		name     string
+		cql      string
+		expected bool
+	}{
+		{"file with full rank range", "piece K e[1-8]", true},
+		{"file with single-rank range", "piece K e[1-1]", true},
+		{"file with range that excludes the piece", "piece K e[2-8]", false},
+		{"file with empty range start", "piece K e[-3]", false},
+		{"file with empty range end", "piece K e[1-]", false},
+		{"file with unclosed range", "piece K e[1-8", false},
+		{"file with rank below board", "piece K e[1-0]", false},
+		{"file with rank above board", "piece K e[1-9]", false},
+		{"file with reversed range", "piece K e[8-1]", false},
+		{"file set with unclosed empty rank set", "piece K [a-h][", false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			node, err := Parse(tt.cql)
+			if err != nil {
+				t.Fatalf("Parse(%q) error: %v", tt.cql, err)
+			}
+
+			got := NewEvaluator(engine.NewInitialBoard()).Evaluate(node)
+			if got != tt.expected {
+				t.Errorf("Evaluate(%q) = %v, want %v", tt.cql, got, tt.expected)
+			}
+		})
+	}
+}

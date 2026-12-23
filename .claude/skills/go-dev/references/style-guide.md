@@ -623,7 +623,7 @@ func main() {
         log.Fatalf("opening database: %v", err)
     }
     defer db.Close()
-    
+
     svc := NewService(db)
     // ...
 }

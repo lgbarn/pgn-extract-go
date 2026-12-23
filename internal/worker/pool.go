@@ -20,7 +20,7 @@ type ProcessResult struct {
 	Index        int
 	Matched      bool
 	Board        *chess.Board // Final board position (may be nil)
-	GameInfo     interface{}  // Opaque analysis payload; typed by consumer
+	GameInfo     any          // Opaque analysis payload; typed by consumer
 	ShouldOutput bool         // Whether to output this game
 	OutputToDup  bool         // Whether to output to duplicate file
 	Error        error
@@ -37,7 +37,7 @@ type Pool struct {
 	resultChan  chan ProcessResult
 	processFunc ProcessFunc
 	wg          sync.WaitGroup
-	stopFlag    int32 // Atomic flag for early termination
+	stopFlag    atomic.Int32 // Atomic flag for early termination
 }
 
 // PoolOption configures a Pool.
@@ -125,7 +125,7 @@ func (p *Pool) Submit(item WorkItem) {
 // TrySubmit attempts to submit a work item without blocking.
 // Returns false if the work channel is full or the pool is stopped.
 func (p *Pool) TrySubmit(item WorkItem) bool {
-	if atomic.LoadInt32(&p.stopFlag) != 0 {
+	if p.stopFlag.Load() != 0 {
 		return false
 	}
 	select {
@@ -139,12 +139,12 @@ func (p *Pool) TrySubmit(item WorkItem) bool {
 // Stop signals workers to stop processing new items.
 // Items already in the channel will be drained but not processed.
 func (p *Pool) Stop() {
-	atomic.StoreInt32(&p.stopFlag, 1)
+	p.stopFlag.Store(1)
 }
 
 // IsStopped returns true if the pool has been stopped.
 func (p *Pool) IsStopped() bool {
-	return atomic.LoadInt32(&p.stopFlag) != 0
+	return p.stopFlag.Load() != 0
 }
 
 // Close closes the work channel and waits for all workers to finish.

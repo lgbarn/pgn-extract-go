@@ -188,3 +188,56 @@ func TestParseNAGs(t *testing.T) {
 		t.Error("Expected NAG on first move (e4!)")
 	}
 }
+
+// variationDepth follows the first variation of the first move at each level.
+func variationDepth(move *chess.Move) int {
+	depth := 0
+	for move != nil && len(move.Variations) > 0 {
+		depth++
+		move = move.Variations[0].Moves
+	}
+	return depth
+}
+
+func TestParseVariationNestingLimit(t *testing.T) {
+	tests := []struct {
+		name      string
+		nesting   int
+		wantDepth int
+	}{
+		{"at limit keeps every level", 500, 500},
+		{"one above limit drops the deepest level", 501, 500},
+		{"far above limit drops all excess levels", 20000, 500},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			pgn := "1. e4 " + strings.Repeat("(1. d4 ", tt.nesting) + strings.Repeat(")", tt.nesting) + " e5 1-0\n"
+
+			game := parseTestGame(t, pgn)
+
+			if got := variationDepth(game.Moves); got != tt.wantDepth {
+				t.Errorf("variation depth = %d, want %d", got, tt.wantDepth)
+			}
+			if game.Moves.Next == nil || game.Moves.Next.Text != "e5" {
+				t.Errorf("main line move after variations = %v, want e5", game.Moves.Next)
+			}
+		})
+	}
+}
+
+func TestParseUnclosedExcessVariationKeepsNextGame(t *testing.T) {
+	pgn := "[Event \"A\"]\n\n1. e4 " + strings.Repeat("(1. d4 ", 501) + "\n\n[Event \"B\"]\n\n1. c4 1-0\n"
+
+	games, err := NewParser(strings.NewReader(pgn), config.NewConfig()).ParseAllGames()
+	if err != nil {
+		t.Fatalf("ParseAllGames error: %v", err)
+	}
+
+	if len(games) != 2 {
+		t.Fatalf("game count = %d, want 2", len(games))
+	}
+	if got := games[1].GetTag("Event"); got != "B" {
+		t.Errorf("second game Event = %q, want %q", got, "B")
+	}
+}

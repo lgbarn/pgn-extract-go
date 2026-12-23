@@ -1,6 +1,7 @@
 package cql
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/lgbarn/pgn-extract-go/internal/chess"
@@ -53,8 +54,8 @@ func (e *Evaluator) evalCount(args []Node) int {
 	pieces := e.parsePieceDesignator(pieceArg.Designator)
 	count := 0
 
-	for rank := chess.Rank(0); rank < 8; rank++ {
-		for col := chess.Col(0); col < 8; col++ {
+	for rank := range chess.Rank(8) {
+		for col := range chess.Col(8) {
 			if containsPiece(pieces, e.getPieceAt(col, rank)) {
 				count++
 			}
@@ -93,8 +94,8 @@ func (e *Evaluator) evalMaterial(args []Node) int {
 	}
 
 	material := 0
-	for rank := chess.Rank(0); rank < 8; rank++ {
-		for col := chess.Col(0); col < 8; col++ {
+	for rank := range chess.Rank(8) {
+		for col := range chess.Col(8) {
 			piece := e.getPieceAt(col, rank)
 			if piece == chess.Empty {
 				continue
@@ -198,10 +199,5 @@ func (e *Evaluator) getPieceAt(col chess.Col, rank chess.Rank) chess.Piece {
 
 // containsPiece checks if a piece is in the given list.
 func containsPiece(pieces []chess.Piece, piece chess.Piece) bool {
-	for _, p := range pieces {
-		if p == piece {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(pieces, piece)
 }

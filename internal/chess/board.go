@@ -51,8 +51,8 @@ func NewBoard() *Board {
 		MoveNumber: 1,
 	}
 	// Initialize all squares to Off (hedge) or Empty
-	for col := 0; col < boardDimension; col++ {
-		for rank := 0; rank < boardDimension; rank++ {
+	for col := range boardDimension {
+		for rank := range boardDimension {
 			if isPlayableSquare(col, rank) {
 				b.Squares[col][rank] = Empty
 			} else {
@@ -80,7 +80,7 @@ func (b *Board) SetupInitialPosition() {
 
 	// Place white pieces (rank 1)
 	backRank := []Piece{Rook, Knight, Bishop, Queen, King, Bishop, Knight, Rook}
-	for col := 0; col < BoardSize; col++ {
+	for col := range BoardSize {
 		b.Squares[col+Hedge][Hedge] = W(backRank[col])
 		b.Squares[col+Hedge][Hedge+1] = W(Pawn)
 		b.Squares[col+Hedge][Hedge+6] = B(Pawn)

@@ -157,7 +157,7 @@ func BenchmarkDecodeMove(b *testing.B) {
 
 func BenchmarkParser_LargeInput(b *testing.B) {
 	var sb strings.Builder
-	for i := 0; i < 100; i++ {
+	for range 100 {
 		sb.WriteString(simplePGN)
 		sb.WriteString("\n")
 	}

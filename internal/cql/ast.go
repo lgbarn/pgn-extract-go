@@ -1,6 +1,9 @@
 package cql
 
-import "strconv"
+import (
+	"strconv"
+	"strings"
+)
 
 // Node is the interface for all AST nodes.
 type Node interface {
@@ -19,11 +22,12 @@ func (f *FilterNode) String() string {
 	if len(f.Args) == 0 {
 		return f.Name
 	}
-	result := f.Name
+	var result strings.Builder
+	result.WriteString(f.Name)
 	for _, arg := range f.Args {
-		result += " " + arg.String()
+		result.WriteString(" " + arg.String())
 	}
-	return result
+	return result.String()
 }
 
 // LogicalNode represents logical operators (and, or, not).
@@ -34,12 +38,13 @@ type LogicalNode struct {
 
 func (l *LogicalNode) node() {}
 func (l *LogicalNode) String() string {
-	result := "(" + l.Op
+	var result strings.Builder
+	result.WriteString("(" + l.Op)
 	for _, child := range l.Children {
-		result += " " + child.String()
+		result.WriteString(" " + child.String())
 	}
-	result += ")"
-	return result
+	result.WriteString(")")
+	return result.String()
 }
 
 // ComparisonNode represents comparison operations.

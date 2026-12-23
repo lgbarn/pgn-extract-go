@@ -171,7 +171,7 @@ func (pm *PositionMatcher) matchPattern(board *chess.Board, pattern *FENPattern)
 func boardToRanks(board *chess.Board) [8]string {
 	var ranks [8]string
 
-	for r := 0; r < 8; r++ {
+	for r := range 8 {
 		rank := chess.Rank('1' + byte(r))
 		var sb strings.Builder
 
@@ -288,7 +288,7 @@ func matchRank(boardRank, patternRank string) bool {
 		case '1', '2', '3', '4', '5', '6', '7', '8':
 			// Number means N empty squares
 			count := int(c - '0')
-			for i := 0; i < count; i++ {
+			for range count {
 				if bi >= len(boardRank) || boardRank[bi] != '_' {
 					return false
 				}

@@ -179,7 +179,7 @@ func (vm *VariationMatcher) matchPositionSequence(game *chess.Game, seq []string
 func parseMoveSequence(line string) []string {
 	var moves []string
 
-	for _, part := range strings.Fields(line) {
+	for part := range strings.FieldsSeq(line) {
 		// Skip move numbers (1. 2. etc) and ellipsis
 		if len(part) > 0 && (part[len(part)-1] == '.' || strings.Contains(part, "...")) {
 			continue

@@ -157,7 +157,7 @@ func TestDuplicateDetector_UnlimitedCapacity(t *testing.T) {
 	const attempts = 100
 	uniqueCount := 0
 
-	for i := 0; i < attempts; i++ {
+	for i := range attempts {
 		testBoard := chess.NewBoard()
 		testBoard.SetupInitialPosition()
 
@@ -197,7 +197,7 @@ func TestDuplicateDetector_BoundedCapacity(t *testing.T) {
 	// Add enough attempts to try to exceed capacity
 	// We'll track how many unique games we actually added
 	uniqueAdded := 0
-	for i := 0; i < 20; i++ {
+	for i := range 20 {
 		testBoard := chess.NewBoard()
 		testBoard.SetupInitialPosition()
 		// Create different positions
@@ -228,7 +228,7 @@ func TestDuplicateDetector_DuplicatesDetectedWhenFull(t *testing.T) {
 	games := make([]*chess.Game, 5)
 
 	// Create 5 unique positions
-	for i := 0; i < 5; i++ {
+	for i := range 5 {
 		boards[i] = chess.NewBoard()
 		boards[i].SetupInitialPosition()
 		col := chess.Col('a' + i)
@@ -237,7 +237,7 @@ func TestDuplicateDetector_DuplicatesDetectedWhenFull(t *testing.T) {
 	}
 
 	// Add first 3 games (fills detector to capacity)
-	for i := 0; i < 3; i++ {
+	for i := range 3 {
 		isDupe := detector.CheckAndAdd(games[i], boards[i])
 		if isDupe {
 			t.Errorf("Game %d should not be a duplicate", i)
@@ -352,7 +352,7 @@ func TestDuplicateDetector_BehaviorUnchanged_BelowCapacity(t *testing.T) {
 	uniqueBoards := make([]*chess.Board, numGames)
 
 	duplicatesOnFirstAdd := 0
-	for i := 0; i < numGames; i++ {
+	for i := range numGames {
 		board := chess.NewBoard()
 		board.SetupInitialPosition()
 
@@ -391,7 +391,7 @@ func TestDuplicateDetector_BehaviorUnchanged_BelowCapacity(t *testing.T) {
 
 	// Now add duplicates of each unique game - should all be detected
 	duplicatesDetected := 0
-	for i := 0; i < numGames; i++ {
+	for i := range numGames {
 		if detector.CheckAndAdd(uniqueGames[i], uniqueBoards[i]) {
 			duplicatesDetected++
 		}
@@ -425,7 +425,7 @@ func TestDuplicateDetector_BehaviorUnchanged_Unlimited(t *testing.T) {
 	uniqueGames := make([]*chess.Game, numGames)
 	uniqueBoards := make([]*chess.Board, numGames)
 
-	for i := 0; i < numGames; i++ {
+	for i := range numGames {
 		board := chess.NewBoard()
 		board.SetupInitialPosition()
 
@@ -461,7 +461,7 @@ func TestDuplicateDetector_BehaviorUnchanged_Unlimited(t *testing.T) {
 
 	// Add duplicates of all games - all should be detected now
 	duplicatesDetected := 0
-	for i := 0; i < numGames; i++ {
+	for i := range numGames {
 		if detector.CheckAndAdd(uniqueGames[i], uniqueBoards[i]) {
 			duplicatesDetected++
 		}
