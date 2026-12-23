@@ -136,7 +136,7 @@ func BenchmarkECOClassifier_LoadFromReader(b *testing.B) {
 	b.Run("Large", func(b *testing.B) {
 		var sb strings.Builder
 		for _, code := range []string{"A", "B", "C", "D", "E"} {
-			for i := 0; i < 20; i++ {
+			for range 20 {
 				sb.WriteString("[ECO \"")
 				sb.WriteString(code)
 				sb.WriteString("\"]\n")

@@ -41,7 +41,7 @@ func initSelectionSets() {
 // parseIntSet parses a comma-separated list of integers into a set.
 func parseIntSet(s string) map[int]bool {
 	result := make(map[int]bool)
-	for _, part := range strings.Split(s, ",") {
+	for part := range strings.SplitSeq(s, ",") {
 		part = strings.TrimSpace(part)
 		if n, err := strconv.Atoi(part); err == nil {
 			result[n] = true
@@ -190,10 +190,7 @@ func checkPlyBounds(plyCount int, matched bool) bool {
 	}
 
 	// Determine effective min/max from range or individual bounds
-	minBound := *minPly
-	if parsedPlyRange[0] > minBound {
-		minBound = parsedPlyRange[0]
-	}
+	minBound := max(parsedPlyRange[0], *minPly)
 
 	maxBound := *maxPly
 	if parsedPlyRange[1] > 0 && (maxBound == 0 || parsedPlyRange[1] < maxBound) {
@@ -223,10 +220,7 @@ func checkMoveBounds(plyCount int, matched bool) bool {
 	}
 
 	// Determine effective min/max from range or individual bounds
-	minBound := *minMoves
-	if parsedMoveRange[0] > minBound {
-		minBound = parsedMoveRange[0]
-	}
+	minBound := max(parsedMoveRange[0], *minMoves)
 
 	maxBound := *maxMoves
 	if parsedMoveRange[1] > 0 && (maxBound == 0 || parsedMoveRange[1] < maxBound) {
@@ -433,24 +427,24 @@ func parseElo(s string) int {
 }
 
 // Global state for stopAfter (atomic for thread safety)
-var matchedCount int64
+var matchedCount atomic.Int64
 
 // gamePositionCounter tracks the position of games being processed (1-indexed)
-var gamePositionCounter int64
+var gamePositionCounter atomic.Int64
 
 // IncrementMatchedCount atomically increments the matched game counter
 func IncrementMatchedCount() int64 {
-	return atomic.AddInt64(&matchedCount, 1)
+	return matchedCount.Add(1)
 }
 
 // GetMatchedCount returns the current matched game count
 func GetMatchedCount() int64 {
-	return atomic.LoadInt64(&matchedCount)
+	return matchedCount.Load()
 }
 
 // IncrementGamePosition atomically increments the game position counter and returns the new position
 func IncrementGamePosition() int64 {
-	return atomic.AddInt64(&gamePositionCounter, 1)
+	return gamePositionCounter.Add(1)
 }
 
 // checkGamePosition checks if the game at the given position should be processed.
@@ -481,22 +475,13 @@ func truncateMoves(game *chess.Game) {
 	}
 
 	// Calculate effective start ply
-	effectiveStart := 0
-	if *dropPly > 0 {
-		effectiveStart = *dropPly
-	}
-	if *startPly > effectiveStart {
-		effectiveStart = *startPly
-	}
+	effectiveStart := max(*startPly, *dropPly, 0)
 	if dropBeforePly > effectiveStart {
 		effectiveStart = dropBeforePly
 	}
 
 	// Calculate effective limit
-	effectiveLimit := 0
-	if *plyLimit > 0 {
-		effectiveLimit = *plyLimit
-	}
+	effectiveLimit := max(*plyLimit, 0)
 
 	// Apply truncation
 	if effectiveStart > 0 || effectiveLimit > 0 {

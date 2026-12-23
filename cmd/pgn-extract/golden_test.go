@@ -147,8 +147,8 @@ func TestNoComments(t *testing.T) {
 	}
 
 	// Comments should be removed (no { } braces in move text)
-	lines := strings.Split(stdout, "\n")
-	for _, line := range lines {
+	lines := strings.SplitSeq(stdout, "\n")
+	for line := range lines {
 		// Skip tag lines
 		if strings.HasPrefix(line, "[") {
 			continue
@@ -173,8 +173,8 @@ func TestNoNAGs(t *testing.T) {
 
 	// NAGs like $1, $2, etc. should be removed
 	// Check that no $ followed by numbers appear in move text
-	lines := strings.Split(stdout, "\n")
-	for _, line := range lines {
+	lines := strings.SplitSeq(stdout, "\n")
+	for line := range lines {
 		if strings.HasPrefix(line, "[") {
 			continue
 		}
@@ -203,8 +203,8 @@ func TestNoVariations(t *testing.T) {
 
 	// Count parentheses in non-tag lines - should be zero or minimal
 	parenCount := 0
-	lines := strings.Split(stdout, "\n")
-	for _, line := range lines {
+	lines := strings.SplitSeq(stdout, "\n")
+	for line := range lines {
 		if strings.HasPrefix(line, "[") {
 			continue
 		}
@@ -673,5 +673,29 @@ func TestCQLFile(t *testing.T) {
 	t.Logf("CQL from file: found %d games with mate", count)
 	if count != 1 {
 		t.Errorf("Expected 1 checkmate game from file query, got %d", count)
+	}
+}
+
+func TestNegatedMatchWithOutputFileWritesNonMatchingGames(t *testing.T) {
+	dir := t.TempDir()
+	in := filepath.Join(dir, "in.pgn")
+	out := filepath.Join(dir, "out.pgn")
+	pgn := "[Event \"WhiteWin\"]\n[Result \"1-0\"]\n\n1. e4 e5 1-0\n\n" +
+		"[Event \"BlackWin\"]\n[Result \"0-1\"]\n\n1. d4 d5 0-1\n"
+	if err := os.WriteFile(in, []byte(pgn), 0600); err != nil {
+		t.Fatalf("write input: %v", err)
+	}
+
+	_, stderr := runPgnExtract(t, "-n", "-Tr", "1-0", "-o", out, in)
+
+	got, err := os.ReadFile(out)
+	if err != nil {
+		t.Fatalf("read output: %v (stderr: %s)", err, stderr)
+	}
+	if !strings.Contains(string(got), "[Event \"BlackWin\"]") {
+		t.Errorf("output lacks the non-matching game; output: %q, stderr: %s", got, stderr)
+	}
+	if strings.Contains(string(got), "[Event \"WhiteWin\"]") {
+		t.Errorf("output contains the matching game: %q", got)
 	}
 }

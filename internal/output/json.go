@@ -3,6 +3,7 @@ package output
 import (
 	"encoding/json"
 	"io"
+	"maps"
 
 	"github.com/lgbarn/pgn-extract-go/internal/chess"
 	"github.com/lgbarn/pgn-extract-go/internal/config"
@@ -93,9 +94,7 @@ func GameToJSON(game *chess.Game, cfg *config.Config) *JSONGame {
 // copyTags copies game tags and ensures seven tag roster has values.
 func copyTags(tags map[string]string) map[string]string {
 	result := make(map[string]string, len(tags)+len(chess.SevenTagRoster))
-	for k, v := range tags {
-		result[k] = v
-	}
+	maps.Copy(result, tags)
 	for _, tag := range chess.SevenTagRoster {
 		if _, ok := result[tag]; !ok {
 			result[tag] = "?"

@@ -156,7 +156,7 @@ func Wrap(err error, context string) error {
 
 // Wrapf adds formatted context to an error while preserving the underlying
 // error for inspection with errors.Is() and errors.As().
-func Wrapf(err error, format string, args ...interface{}) error {
+func Wrapf(err error, format string, args ...any) error {
 	if err == nil {
 		return nil
 	}

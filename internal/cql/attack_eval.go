@@ -37,8 +37,8 @@ func (e *Evaluator) evalAttackOnPiece(attackerDesig, targetDesig string) bool {
 	targetPieces := e.parsePieceDesignator(targetDesig)
 
 	// Find all target piece locations
-	for rank := chess.Rank(0); rank < 8; rank++ {
-		for col := chess.Col(0); col < 8; col++ {
+	for rank := range chess.Rank(8) {
+		for col := range chess.Col(8) {
 			piece := e.getPieceAt(col, rank)
 			if piece == chess.Empty || !containsPiece(targetPieces, piece) {
 				continue
@@ -71,8 +71,8 @@ func (e *Evaluator) evalAttackOnSquare(attackerDesig, squareDesig string) bool {
 // isAttackedByPieces checks if a square is attacked by any of the given pieces.
 func (e *Evaluator) isAttackedByPieces(targetCol chess.Col, targetRank chess.Rank, attackerPieces []chess.Piece) bool {
 	// Find all attacker piece locations and check if they attack the target
-	for rank := chess.Rank(0); rank < 8; rank++ {
-		for col := chess.Col(0); col < 8; col++ {
+	for rank := range chess.Rank(8) {
+		for col := range chess.Col(8) {
 			piece := e.getPieceAt(col, rank)
 			if piece == chess.Empty || !containsPiece(attackerPieces, piece) {
 				continue
@@ -231,16 +231,16 @@ func (e *Evaluator) evalPin(args []Node) bool {
 	targetPieces := e.parsePieceDesignator(targetArg.Designator)
 
 	// Find all pinned piece locations
-	for pRank := chess.Rank(0); pRank < 8; pRank++ {
-		for pCol := chess.Col(0); pCol < 8; pCol++ {
+	for pRank := range chess.Rank(8) {
+		for pCol := range chess.Col(8) {
 			piece := e.getPieceAt(pCol, pRank)
 			if !containsPiece(pinnedPieces, piece) {
 				continue
 			}
 
 			// Find target piece locations
-			for tRank := chess.Rank(0); tRank < 8; tRank++ {
-				for tCol := chess.Col(0); tCol < 8; tCol++ {
+			for tRank := range chess.Rank(8) {
+				for tCol := range chess.Col(8) {
 					targetPiece := e.getPieceAt(tCol, tRank)
 					if !containsPiece(targetPieces, targetPiece) {
 						continue
@@ -263,6 +263,11 @@ func (e *Evaluator) isPinned(pinnedCol chess.Col, pinnedRank chess.Rank, targetC
 	// Get direction from target to pinned
 	dCol := int(pinnedCol) - int(targetCol)
 	dRank := int(pinnedRank) - int(targetRank)
+
+	// A square has no direction to itself, so the scan below would never end
+	if dCol == 0 && dRank == 0 {
+		return false
+	}
 
 	// Must be on same rank, file, or diagonal
 	if dCol != 0 && dRank != 0 && abs(dCol) != abs(dRank) {

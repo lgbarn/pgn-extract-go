@@ -202,6 +202,7 @@ func TestEvalPin(t *testing.T) {
 		{"knight pinned", "(pin N b K)", true},
 		// No queen pinning anything
 		{"no queen pin", "(pin N q K)", false},
+		{"empty square is not pinned to itself", "(pin _ q _)", false},
 	}
 
 	for _, tt := range tests {

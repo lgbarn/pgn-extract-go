@@ -2,6 +2,7 @@
 package engine
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/lgbarn/pgn-extract-go/internal/chess"
@@ -161,8 +162,8 @@ func writeUint(sb *strings.Builder, n uint) {
 		n /= 10
 	}
 	// Reverse
-	for i := len(digits) - 1; i >= 0; i-- {
-		sb.WriteByte(digits[i])
+	for _, digit := range slices.Backward(digits) {
+		sb.WriteByte(digit)
 	}
 }
 

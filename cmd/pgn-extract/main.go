@@ -8,7 +8,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync/atomic"
 
 	"github.com/lgbarn/pgn-extract-go/internal/config"
 	"github.com/lgbarn/pgn-extract-go/internal/cql"
@@ -57,12 +56,6 @@ func main() {
 	setupLogFile(cfg)
 	setupOutputFile(cfg)
 	setupDuplicateFile(cfg)
-
-	// Set up non-matching file for -n flag
-	if *negateMatch && *outputFile != "" {
-		cfg.NonMatchingFile = cfg.OutputFile
-		cfg.OutputFile = nil
-	}
 
 	// Create duplicate detector and load check file if needed
 	detector := setupDuplicateDetector(cfg)
@@ -376,7 +369,7 @@ func processAllInputs(ctx *ProcessingContext, splitWriter *SplitWriter) (totalGa
 		outputGames, duplicates = outputGamesWithProcessing(games, ctx)
 	} else {
 		for _, filename := range args {
-			if *stopAfter > 0 && atomic.LoadInt64(&matchedCount) >= int64(*stopAfter) {
+			if *stopAfter > 0 && matchedCount.Load() >= int64(*stopAfter) {
 				break
 			}
 
@@ -530,8 +523,8 @@ func loadArgsFromFileIfSpecified() []string {
 		var filename string
 		if arg == "-A" && i+1 < len(os.Args) {
 			filename = os.Args[i+1]
-		} else if strings.HasPrefix(arg, "-A=") {
-			filename = strings.TrimPrefix(arg, "-A=")
+		} else if after, ok := strings.CutPrefix(arg, "-A="); ok {
+			filename = after
 		}
 
 		if filename == "" {

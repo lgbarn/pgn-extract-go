@@ -8,11 +8,16 @@ import (
 	"github.com/lgbarn/pgn-extract-go/internal/config"
 )
 
+// maxVariationDepth limits variation nesting. A Go stack overflow is fatal and
+// cannot be recovered, so the parser discards deeper variations.
+const maxVariationDepth = 500
+
 // Parser parses PGN input into Game structures.
 type Parser struct {
 	lexer        *Lexer
 	currentToken *Token
 	ravLevel     uint
+	ravDepth     int // Current parseVariant recursion depth
 	cfg          *config.Config
 }
 
@@ -254,6 +259,10 @@ func (p *Parser) parseOptVariantList() []*chess.Variation {
 	var variations []*chess.Variation
 
 	for {
+		if p.currentToken.Type == RAVStart && p.ravDepth >= maxVariationDepth {
+			p.skipVariant()
+			continue
+		}
 		variation := p.parseVariant()
 		if variation == nil {
 			break
@@ -264,6 +273,28 @@ func (p *Parser) parseOptVariantList() []*chess.Variation {
 	return variations
 }
 
+// skipVariant discards a variation and everything nested in it without recursion.
+// It stops at the next tag so that an unclosed variation does not consume the next game.
+func (p *Parser) skipVariant() {
+	fmt.Fprintf(p.cfg.LogFile, "Variation nesting exceeds %d levels on line %d; variation skipped.\n", maxVariationDepth, p.lexer.LineNumber())
+
+	depth := 0
+	for {
+		switch p.currentToken.Type {
+		case EOFToken, TagToken:
+			return
+		case RAVStart:
+			depth++
+		case RAVEnd:
+			depth--
+		}
+		p.nextToken()
+		if depth == 0 {
+			return
+		}
+	}
+}
+
 // parseVariant parses a single variation.
 func (p *Parser) parseVariant() *chess.Variation {
 	if p.currentToken.Type != RAVStart {
@@ -271,6 +302,8 @@ func (p *Parser) parseVariant() *chess.Variation {
 	}
 
 	p.ravLevel++
+	p.ravDepth++
+	defer func() { p.ravDepth-- }()
 	p.nextToken()
 
 	variation := &chess.Variation{

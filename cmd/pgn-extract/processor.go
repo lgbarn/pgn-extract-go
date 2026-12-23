@@ -311,7 +311,7 @@ func outputGamesSequential(games []*chess.Game, ctx *ProcessingContext) (int, in
 	var jsonGames []*chess.Game
 
 	for _, game := range games {
-		if *stopAfter > 0 && atomic.LoadInt64(&matchedCount) >= int64(*stopAfter) {
+		if *stopAfter > 0 && matchedCount.Load() >= int64(*stopAfter) {
 			break
 		}
 
@@ -336,7 +336,7 @@ func outputGamesSequential(games []*chess.Game, ctx *ProcessingContext) (int, in
 		}
 
 		if *reportOnly {
-			atomic.AddInt64(&matchedCount, 1)
+			matchedCount.Add(1)
 			outputCount++
 			continue
 		}
@@ -374,7 +374,7 @@ func handleGameOutput(game *chess.Game, board *chess.Board, gameInfo *GameAnalys
 
 	if detector == nil {
 		outputGameWithECOSplit(game, cfg, gameInfo, jsonGames, ctx.ecoSplitWriter)
-		atomic.AddInt64(&matchedCount, 1)
+		matchedCount.Add(1)
 		return 1, 0
 	}
 
@@ -388,7 +388,7 @@ func handleGameOutput(game *chess.Game, board *chess.Board, gameInfo *GameAnalys
 		outputDuplicateGame(game, cfg)
 		if cfg.Duplicate.SuppressOriginals {
 			outputGameWithECOSplit(game, cfg, gameInfo, jsonGames, ctx.ecoSplitWriter)
-			atomic.AddInt64(&matchedCount, 1)
+			matchedCount.Add(1)
 			return 1, 1
 		}
 		return 0, 1
@@ -397,7 +397,7 @@ func handleGameOutput(game *chess.Game, board *chess.Board, gameInfo *GameAnalys
 	// Not a duplicate - output if not suppressing or if not outputting only duplicates
 	if shouldOutputUnique(cfg) {
 		outputGameWithECOSplit(game, cfg, gameInfo, jsonGames, ctx.ecoSplitWriter)
-		atomic.AddInt64(&matchedCount, 1)
+		matchedCount.Add(1)
 		return 1, 0
 	}
 
@@ -438,16 +438,13 @@ func outputGamesParallel(games []*chess.Game, ctx *ProcessingContext, numWorkers
 		return processGameWorker(item, ctx)
 	}
 
-	bufferSize := len(games)
-	if bufferSize > 100 {
-		bufferSize = 100
-	}
+	bufferSize := min(len(games), 100)
 	pool := worker.NewPool(numWorkers, bufferSize, processFunc)
 	pool.Start()
 
 	go func() {
 		for i, game := range games {
-			if *stopAfter > 0 && atomic.LoadInt64(&matchedCount) >= int64(*stopAfter) {
+			if *stopAfter > 0 && matchedCount.Load() >= int64(*stopAfter) {
 				break
 			}
 
@@ -466,7 +463,7 @@ func outputGamesParallel(games []*chess.Game, ctx *ProcessingContext, numWorkers
 	var jsonGames []*chess.Game
 
 	for result := range pool.Results() {
-		if *stopAfter > 0 && atomic.LoadInt64(&matchedCount) >= int64(*stopAfter) {
+		if *stopAfter > 0 && matchedCount.Load() >= int64(*stopAfter) {
 			pool.Stop()
 			continue
 		}
@@ -477,7 +474,7 @@ func outputGamesParallel(games []*chess.Game, ctx *ProcessingContext, numWorkers
 		}
 
 		if *reportOnly {
-			atomic.AddInt64(&matchedCount, 1)
+			matchedCount.Add(1)
 			atomic.AddInt64(&outputCount, 1)
 			continue
 		}

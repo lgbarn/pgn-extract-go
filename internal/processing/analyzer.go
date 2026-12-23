@@ -3,6 +3,7 @@ package processing
 
 import (
 	"fmt"
+	"maps"
 
 	"github.com/lgbarn/pgn-extract-go/internal/chess"
 	"github.com/lgbarn/pgn-extract-go/internal/engine"
@@ -220,9 +221,7 @@ func SplitVariations(game *chess.Game) []*chess.Game {
 func copyGameHeaders(original *chess.Game) *chess.Game {
 	newGame := chess.NewGame()
 	// Copy all tags
-	for key, value := range original.Tags {
-		newGame.Tags[key] = value
-	}
+	maps.Copy(newGame.Tags, original.Tags)
 	return newGame
 }
 

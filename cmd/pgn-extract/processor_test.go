@@ -7,7 +7,6 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"testing"
 
 	"github.com/lgbarn/pgn-extract-go/internal/chess"
@@ -166,7 +165,7 @@ func TestParallelDuplicateDetection_MatchesSequential(t *testing.T) {
 			remainder := len(parsedGames) % numWorkers
 
 			startIdx := 0
-			for i := 0; i < numWorkers; i++ {
+			for i := range numWorkers {
 				count := gamesPerWorker
 				if i < remainder {
 					count++
@@ -300,7 +299,7 @@ func TestParallelDuplicateDetection_WithCheckFile(t *testing.T) {
 	remainder := len(parsedNewGames) % numWorkers
 
 	startIdx := 0
-	for i := 0; i < numWorkers; i++ {
+	for i := range numWorkers {
 		count := gamesPerWorker
 		if i < remainder {
 			count++
@@ -562,8 +561,8 @@ const threeGamePGN = processorTestPGN + "\n\n" + processorTestPGN2 + "\n\n" + pr
 // resetGlobalState resets all global state modified by the processing pipeline.
 func resetGlobalState(t *testing.T) {
 	t.Helper()
-	atomic.StoreInt64(&matchedCount, 0)
-	atomic.StoreInt64(&gamePositionCounter, 0)
+	matchedCount.Store(0)
+	gamePositionCounter.Store(0)
 	selectOnlySet = nil
 	skipMatchingSet = nil
 	parsedPlyRange = [2]int{0, 0}
@@ -639,7 +638,7 @@ func TestSplitWriterRotation(t *testing.T) {
 	defer sw.Close()
 
 	// Write 3 "games" (just write bytes + increment)
-	for i := 0; i < 3; i++ {
+	for i := range 3 {
 		_, err := fmt.Fprintf(sw, "[Event \"Game %d\"]\n\n1. e4 *\n\n", i+1)
 		if err != nil {
 			t.Fatalf("Write failed on game %d: %v", i+1, err)

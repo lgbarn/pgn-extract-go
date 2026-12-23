@@ -2,7 +2,6 @@ package main
 
 import (
 	"fmt"
-	"sync/atomic"
 	"testing"
 
 	"github.com/lgbarn/pgn-extract-go/internal/chess"
@@ -1414,10 +1413,10 @@ func TestNeedsGameAnalysis(t *testing.T) {
 }
 
 func TestIncrementGamePosition(t *testing.T) {
-	oldCounter := atomic.LoadInt64(&gamePositionCounter)
-	defer atomic.StoreInt64(&gamePositionCounter, oldCounter)
+	oldCounter := gamePositionCounter.Load()
+	defer gamePositionCounter.Store(oldCounter)
 
-	atomic.StoreInt64(&gamePositionCounter, 0)
+	gamePositionCounter.Store(0)
 	pos1 := IncrementGamePosition()
 	if pos1 != 1 {
 		t.Errorf("first IncrementGamePosition() = %d; want 1", pos1)

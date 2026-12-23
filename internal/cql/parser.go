@@ -7,11 +7,16 @@ import (
 	"github.com/lgbarn/pgn-extract-go/internal/errors"
 )
 
+// maxNestingDepth limits expression nesting. A Go stack overflow is fatal and
+// cannot be recovered, so the parser rejects deeper input.
+const maxNestingDepth = 1000
+
 // Parser parses CQL expressions into an AST.
 type Parser struct {
 	lexer   *Lexer
 	current Token
 	peek    Token
+	depth   int // Current parsePrimary recursion depth
 }
 
 // NewParser creates a new parser for the given input.
@@ -72,6 +77,12 @@ func (p *Parser) parseExpressionList() ([]Node, error) {
 }
 
 func (p *Parser) parsePrimary() (Node, error) {
+	p.depth++
+	defer func() { p.depth-- }()
+	if p.depth > maxNestingDepth {
+		return nil, fmt.Errorf("expression nesting exceeds %d levels: %w", maxNestingDepth, errors.ErrCQLSyntax)
+	}
+
 	switch p.current.Type {
 	case LPAREN:
 		return p.parseParenExpr()

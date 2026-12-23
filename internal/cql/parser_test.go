@@ -2,10 +2,25 @@ package cql
 
 import (
 	"errors"
+	"strings"
 	"testing"
 
 	perrors "github.com/lgbarn/pgn-extract-go/internal/errors"
 )
+
+func TestParserNestingLimit(t *testing.T) {
+	// Each "(not" adds one level and the inner filter adds one more.
+	nested := func(depth int) string {
+		return strings.Repeat("(not ", depth-1) + "mate" + strings.Repeat(")", depth-1)
+	}
+
+	if _, err := Parse(nested(1000)); err != nil {
+		t.Errorf("Parse at depth 1000: unexpected error: %v", err)
+	}
+	if _, err := Parse(nested(1001)); !errors.Is(err, perrors.ErrCQLSyntax) {
+		t.Errorf("Parse at depth 1001: error = %v, want ErrCQLSyntax", err)
+	}
+}
 
 func TestParserSimpleFilters(t *testing.T) {
 	tests := []struct {

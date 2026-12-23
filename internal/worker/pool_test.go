@@ -39,7 +39,7 @@ func TestPoolBasic(t *testing.T) {
 	pool.Start()
 
 	const numItems = 10
-	for i := 0; i < numItems; i++ {
+	for i := range numItems {
 		pool.Submit(WorkItem{
 			Game:  &chess.Game{Tags: map[string]string{"Event": "Test"}},
 			Index: i,
@@ -63,7 +63,7 @@ func TestPoolSingleWorker(t *testing.T) {
 	pool.Start()
 
 	const numItems = 5
-	for i := 0; i < numItems; i++ {
+	for i := range numItems {
 		pool.Submit(WorkItem{Game: &chess.Game{}, Index: i})
 	}
 
@@ -76,11 +76,11 @@ func TestPoolSingleWorker(t *testing.T) {
 
 // TestPoolEarlyStop tests early termination with Stop().
 func TestPoolEarlyStop(t *testing.T) {
-	var processedCount int32
+	var processedCount atomic.Int32
 
 	slowProcessFunc := func(item WorkItem) ProcessResult {
 		time.Sleep(10 * time.Millisecond)
-		atomic.AddInt32(&processedCount, 1)
+		processedCount.Add(1)
 		return ProcessResult{Game: item.Game, Index: item.Index}
 	}
 
@@ -88,7 +88,7 @@ func TestPoolEarlyStop(t *testing.T) {
 	pool.Start()
 
 	const numItems = 50
-	for i := 0; i < numItems; i++ {
+	for i := range numItems {
 		pool.Submit(WorkItem{Game: &chess.Game{}, Index: i})
 	}
 
@@ -99,7 +99,7 @@ func TestPoolEarlyStop(t *testing.T) {
 	collectResults(pool)
 
 	// Should have processed fewer than total due to early stop
-	if processed := atomic.LoadInt32(&processedCount); processed >= numItems {
+	if processed := processedCount.Load(); processed >= numItems {
 		t.Logf("early stop may not have prevented all processing: %d processed", processed)
 	}
 }
@@ -189,7 +189,7 @@ func TestPoolResultOrder(t *testing.T) {
 	pool.Start()
 
 	const numItems = 10
-	for i := 0; i < numItems; i++ {
+	for i := range numItems {
 		pool.Submit(WorkItem{Game: &chess.Game{}, Index: i})
 	}
 
@@ -206,7 +206,7 @@ func TestPoolResultOrder(t *testing.T) {
 	}
 
 	// Verify all indices are present
-	for i := 0; i < numItems; i++ {
+	for i := range numItems {
 		if !seen[i] {
 			t.Errorf("missing index %d in results", i)
 		}
@@ -221,7 +221,7 @@ func TestPoolNoRace(t *testing.T) {
 
 	const numItems = 100
 	go func() {
-		for i := 0; i < numItems; i++ {
+		for i := range numItems {
 			pool.Submit(WorkItem{Game: &chess.Game{}, Index: i})
 		}
 		pool.Close()
@@ -290,7 +290,7 @@ func TestNewPoolWithOptions(t *testing.T) {
 		pool.Start()
 
 		const numItems = 5
-		for i := 0; i < numItems; i++ {
+		for i := range numItems {
 			pool.Submit(WorkItem{Game: &chess.Game{}, Index: i})
 		}
 
