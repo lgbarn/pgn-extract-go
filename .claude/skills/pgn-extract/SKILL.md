@@ -13,9 +13,8 @@ description: Run this repository's pgn-extract program on PGN chess files. Use w
    go build -o pgn-extract ./cmd/pgn-extract
    ```
 
-2. Put all options before the input files. The program reads an option after a file name as another file name, and then it does not apply that option.
-3. Write to a new file with `-o`. **`-o` with the name of an input file empties that file, and the program still exits with status 0.**
-4. Read the count on stderr, for example `16 game(s) matched out of 34.` The task is complete when the exit status is 0 and the count agrees with the request. A count of 0, or of all games, usually means that a filter is wrong. `-s` hides the count and the reports about skipped games.
+2. Write to a new file with `-o`. The program refuses to write to a file that it also reads.
+3. Read the count on stderr, for example `16 game(s) matched out of 34.` The task is complete when the exit status is 0 and the count agrees with the request. A count of 0, or of all games, usually means that a filter is wrong. `-s` hides the count and the reports about skipped games.
 
 ## Commands
 
@@ -25,6 +24,7 @@ description: Run this repository's pgn-extract program on PGN chess files. Use w
 ./pgn-extract --cql '(and mate (attack N k))' -o out.pgn games.pgn # position
 ./pgn-extract -D -d dups.pgn -o unique.pgn a.pgn b.pgn            # remove duplicates
 ./pgn-extract -D -c have.pgn -o new.pgn games.pgn                 # games that are not in have.pgn
+./pgn-extract -D -c have.pgn -a -o have.pgn games.pgn             # add those games to have.pgn
 ./pgn-extract -J -o games.json games.pgn                          # JSON
 ./pgn-extract -s -W uci -notags -C -N -V -w 100000 games.pgn      # UCI moves with move numbers, one line for each game
 ./pgn-extract -# 100 -o part.pgn games.pgn                        # part_1.pgn, part_2.pgn, ...
@@ -40,7 +40,7 @@ For other options, run `./pgn-extract -h`. For details of an option, search `doc
 - `-p`, `-Tw` and `-Tb` match part of a name and ignore case. `-S` matches names that sound the same.
 - `-Te` reads the `ECO` tag. If the games have no `ECO` tag, add `-e testdata/eco.pgn`.
 - `-Tf` needs a full FEN. It ignores the two move counters.
-- `-t file` reads one criterion on each line: `Tag "value"` (the full value), `Tag >= "value"` (also `>`, `<`, `<=`, `!=`), or `Tag ~ "regex"` (case-sensitive). For part of a value, use `~`, because `-tagsubstr` has no effect. For one name or another, use `White ~ "Fischer|Spassky"`.
+- `-t file` reads one criterion on each line: `Tag "value"` (the full value), `Tag >= "value"` (also `>`, `<`, `<=`, `!=`), or `Tag ~ "regex"` (case-sensitive). For part of a value, add `-tagsubstr`, which also ignores case. For one name or another, use `White ~ "Fischer|Spassky"`.
 - Two games are duplicates when they have the same start position and the same moves. Tags do not matter.
 
 ## Position queries (CQL)

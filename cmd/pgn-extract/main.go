@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/lgbarn/pgn-extract-go/internal/chess"
@@ -39,7 +40,7 @@ func main() {
 		os.Args = newArgs
 	}
 
-	flag.Parse()
+	files := parseArgs(os.Args[1:])
 
 	if *help {
 		usage()
@@ -68,6 +69,16 @@ func main() {
 		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
 		os.Exit(1)
 	}
+
+	if *fileListFile != "" {
+		fileList, err := loadFileList(*fileListFile)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "Error loading file list %s: %v\n", *fileListFile, err)
+			os.Exit(1)
+		}
+		files = append(files, fileList...)
+	}
+	recordInputFiles(files)
 
 	// Set up logging and output files
 	setupLogFile(cfg)
@@ -142,7 +153,7 @@ func main() {
 	}
 
 	// Process input files or stdin
-	totalGames, outputGames, duplicates := processAllInputs(ctx)
+	totalGames, outputGames, duplicates := processAllInputs(ctx, files)
 
 	// Report statistics
 	if cfg.Verbosity > 0 && !*quiet && !*reportOnly {
@@ -209,7 +220,7 @@ var openedFiles []*os.File
 // setupLogFile configures the log file based on command-line flags.
 func setupLogFile(cfg *config.Config) {
 	if *logFile != "" {
-		file, err := os.Create(*logFile)
+		file, err := openForWriting(*logFile, false)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "Error creating log file %s: %v\n", *logFile, err)
 			os.Exit(1)
@@ -219,7 +230,7 @@ func setupLogFile(cfg *config.Config) {
 	}
 
 	if *appendLog != "" {
-		file, err := os.OpenFile(*appendLog, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0644) //nolint:gosec // G302: 0644 is appropriate for user-created log files
+		file, err := openForWriting(*appendLog, true)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "Error opening log file %s: %v\n", *appendLog, err)
 			os.Exit(1)
@@ -249,7 +260,43 @@ func setupOutputFile(cfg *config.Config) {
 // openOutput opens an output file or a split file. With -a, it keeps the content of
 // an existing file and appends to it.
 func openOutput(filename string) (*os.File, error) {
-	if *appendOutput {
+	return openForWriting(filename, *appendOutput)
+}
+
+// gameInputs and optionInputs describe the files that the program reads. It reads the
+// option inputs, such as the check file, completely before it writes a game.
+var gameInputs, optionInputs []os.FileInfo
+
+// recordInputFiles records the files that openForWriting must not change.
+func recordInputFiles(files []string) {
+	for _, filename := range files {
+		if info, err := os.Stat(filename); err == nil {
+			gameInputs = append(gameInputs, info)
+		}
+	}
+	if len(files) == 0 {
+		if info, err := os.Stdin.Stat(); err == nil {
+			gameInputs = append(gameInputs, info)
+		}
+	}
+	for _, filename := range []string{*argsFile, *fileListFile, *checkFile, *ecoFile, *tagFile, *variationFile, *positionFile, *cqlFile} {
+		if info, err := os.Stat(filename); err == nil {
+			optionInputs = append(optionInputs, info)
+		}
+	}
+}
+
+// openForWriting creates or replaces a file, or opens it to append to it. It returns an
+// error for an input file, because the write would destroy the input. It permits an append
+// to an option input, so that -a can add new games to the check file.
+func openForWriting(filename string, appendTo bool) (*os.File, error) {
+	if info, err := os.Stat(filename); err == nil && info.Mode().IsRegular() {
+		isSame := func(input os.FileInfo) bool { return os.SameFile(input, info) }
+		if slices.ContainsFunc(gameInputs, isSame) || (!appendTo && slices.ContainsFunc(optionInputs, isSame)) {
+			return nil, &os.PathError{Op: "write", Path: filename, Err: errors.New("the program also reads this file")}
+		}
+	}
+	if appendTo {
 		return os.OpenFile(filename, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0644) //nolint:gosec // G302, G304: 0644 is appropriate for user-created output files, and the user names the file
 	}
 	return os.Create(filename) //nolint:gosec // G304: the user names the file
@@ -261,7 +308,7 @@ func setupDuplicateFile(cfg *config.Config) {
 		return
 	}
 
-	file, err := os.Create(*duplicateFile)
+	file, err := openForWriting(*duplicateFile, false)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Error creating duplicate file %s: %v\n", *duplicateFile, err)
 		os.Exit(1)
@@ -457,25 +504,12 @@ func parseCQLQuery() cql.Node {
 	return node
 }
 
-// processAllInputs processes all input files or stdin.
-func processAllInputs(ctx *ProcessingContext) (totalGames, outputGames, duplicates int) {
-	args := flag.Args()
-
-	// If -f flag is specified, load file list from file
-	if *fileListFile != "" {
-		fileList, err := loadFileList(*fileListFile)
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "Error loading file list %s: %v\n", *fileListFile, err)
-			os.Exit(1)
-		}
-		// Append file list to command-line args
-		args = append(args, fileList...)
-	}
-
-	if len(args) == 0 {
+// processAllInputs processes the input files, or stdin when there are none.
+func processAllInputs(ctx *ProcessingContext, files []string) (totalGames, outputGames, duplicates int) {
+	if len(files) == 0 {
 		totalGames, outputGames, duplicates = processStream(os.Stdin, "stdin", ctx)
 	} else {
-		for _, filename := range args {
+		for _, filename := range files {
 			if stopRequested() {
 				break
 			}
@@ -521,6 +555,27 @@ func usage() {
 	fmt.Fprintf(os.Stderr, "  uci    UCI format\n")
 	fmt.Fprintf(os.Stderr, "  epd    Extended Position Description\n")
 	fmt.Fprintf(os.Stderr, "  fen    FEN sequence\n")
+}
+
+// parseArgs sets the options and returns the input files. The flag package stops at the
+// first file name, so parseArgs continues after each one. All arguments after "--" are
+// file names.
+func parseArgs(args []string) []string {
+	var files []string
+	for {
+		if err := flag.CommandLine.Parse(args); err != nil {
+			os.Exit(2)
+		}
+		rest := flag.Args()
+		if len(rest) == 0 {
+			return files
+		}
+		if parsed := len(args) - len(rest); parsed > 0 && args[parsed-1] == "--" {
+			return append(files, rest...)
+		}
+		files = append(files, rest[0])
+		args = rest[1:]
+	}
 }
 
 // loadArgsFile reads command-line arguments from a file.
