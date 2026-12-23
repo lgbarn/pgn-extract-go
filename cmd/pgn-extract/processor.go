@@ -288,20 +288,19 @@ const parseBatchSize = 512
 // processStream parses and outputs the games from r in batches. It stops
 // reading when -stopafter is satisfied, so total counts only the games read.
 // JSON output is one document, so JSON mode uses a single batch. Split output
-// also does, because a split file can replace the input file. So does a pipe
-// with output to a file, because "cat *.pgn" can send that file back as input.
+// also does, because a split file can replace the input file.
 func processStream(r io.Reader, name string, ctx *ProcessingContext) (total, outputGames, duplicates int) {
 	cfg := ctx.cfg
 	cfg.CurrentInputFile = name
 
 	limit := parseBatchSize
 	_, split := cfg.OutputFile.(*SplitWriter)
-	pipeToFile := !isRegularFile(r) && (isRegularFile(cfg.OutputFile) || isRegularFile(cfg.Duplicate.DuplicateFile))
-	if cfg.Output.JSONFormat || split || ctx.ecoSplitWriter != nil || pipeToFile {
+	input, canBatch := snapshotInput(r)
+	if cfg.Output.JSONFormat || split || ctx.ecoSplitWriter != nil || !canBatch {
 		limit = 0
 	}
 
-	p := parser.NewParser(limitToCurrentSize(r), cfg)
+	p := parser.NewParser(input, cfg)
 	for more := true; more; {
 		var games []*chess.Game
 		games, more = parseBatch(p, name, cfg, total, limit)
@@ -318,32 +317,24 @@ func processStream(r io.Reader, name string, ctx *ProcessingContext) (total, out
 	return total, outputGames, duplicates
 }
 
-// isRegularFile reports whether stream, a reader or a writer, is a regular file.
-func isRegularFile(stream any) bool {
-	file, ok := stream.(*os.File)
-	if !ok || file == nil {
-		return false
-	}
-	info, err := file.Stat()
-	return err == nil && info.Mode().IsRegular()
-}
-
-// limitToCurrentSize stops a regular file at its current size. Output can go to
-// the file that is being read, and the parser must not read that output.
-func limitToCurrentSize(r io.Reader) io.Reader {
+// snapshotInput prevents the parser from reading the output of this run. It
+// stops a regular file at its current size, because output can go to that file.
+// It returns false for a pipe, which the caller must read to the end before it
+// writes, because "cat *.pgn" can send the output file back as input.
+func snapshotInput(r io.Reader) (io.Reader, bool) {
 	file, ok := r.(*os.File)
 	if !ok {
-		return r
+		return r, true
 	}
 	info, err := file.Stat()
 	if err != nil || !info.Mode().IsRegular() {
-		return r
+		return r, false
 	}
 	offset, err := file.Seek(0, io.SeekCurrent)
 	if err != nil {
-		return r
+		return r, false
 	}
-	return io.LimitReader(file, info.Size()-offset)
+	return io.LimitReader(file, info.Size()-offset), true
 }
 
 // parseBatch parses up to limit games, or all games when limit is 0.

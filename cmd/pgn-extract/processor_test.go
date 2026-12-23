@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -1474,8 +1475,8 @@ func TestProcessStream_SplitOutputThatReplacesInputKeepsEveryGame(t *testing.T) 
 	}
 }
 
-// The writer acts like "cat games.pgn out.pgn | pgn-extract -o out.pgn".
-func TestProcessStream_PipeReadsAllInputBeforeWritingToFile(t *testing.T) {
+// The writer acts like "cat games.pgn out.pgn | pgn-extract | tee out.pgn".
+func TestProcessStream_PipeReadsAllInputBeforeWriting(t *testing.T) {
 	resetGlobalState(t)
 	defer saveFlagPointers(t)()
 	const count = 40 * parseBatchSize // larger than the pipe buffer
@@ -1504,7 +1505,7 @@ func TestProcessStream_PipeReadsAllInputBeforeWritingToFile(t *testing.T) {
 		catErr <- err
 	}()
 	ctx := newTestContext(&bytes.Buffer{})
-	ctx.cfg.OutputFile = outFile
+	ctx.cfg.OutputFile = struct{ io.Writer }{outFile} // hides the file, as a pipe to tee does
 
 	total, out, _ := processStream(pipeReader, "stdin", ctx)
 
