@@ -39,7 +39,7 @@ func matchesCQL(game *chess.Game, cqlNode cql.Node) bool {
 	board := engine.NewBoardForGame(game)
 
 	// Create evaluator once and reuse for all positions
-	eval := cql.NewEvaluator(board)
+	eval := cql.NewEvaluatorWithGame(board, game)
 
 	// Check starting position
 	if eval.Evaluate(cqlNode) {
@@ -91,6 +91,34 @@ func fixMissingTags(game *chess.Game) bool {
 	return fixed
 }
 
+// reconcileResult makes the Result tag and the result after the moves agree.
+// Checkmate or stalemate on the board decides the result. Otherwise the result
+// after the moves replaces a different tag, unless it is "*" (unknown).
+func reconcileResult(game *chess.Game) {
+	lastMove := game.LastMove()
+	if lastMove == nil {
+		return
+	}
+
+	result := lastMove.TerminatingResult
+	if validateGame(game).Valid {
+		board := replayGame(game)
+		switch {
+		case engine.IsStalemate(board):
+			result = "1/2-1/2"
+		case engine.IsCheckmate(board) && board.ToMove == chess.White:
+			result = "0-1"
+		case engine.IsCheckmate(board):
+			result = "1-0"
+		}
+	}
+	if result == "" || result == "*" {
+		return
+	}
+	game.SetTag("Result", result)
+	lastMove.TerminatingResult = result
+}
+
 // fixResultTag normalizes invalid result tags.
 func fixResultTag(game *chess.Game) bool {
 	resultTag := game.GetTag("Result")
@@ -104,11 +132,11 @@ func fixResultTag(game *chess.Game) bool {
 	var newResult string
 
 	switch normalized {
-	case "1-0", "white", "white wins":
+	case "1-0", "1:0", "white", "white wins":
 		newResult = "1-0"
-	case "0-1", "black", "black wins":
+	case "0-1", "0:1", "black", "black wins":
 		newResult = "0-1"
-	case "1/2", "draw", "1/2-1/2", "0.5-0.5":
+	case "1/2", "draw", "1/2-1/2", "1/2:1/2", "0.5-0.5", "0.5:0.5":
 		newResult = "1/2-1/2"
 	default:
 		newResult = "*"
@@ -118,7 +146,8 @@ func fixResultTag(game *chess.Game) bool {
 	return true
 }
 
-// fixDateFormat normalizes date separators to dots.
+// fixDateFormat normalizes a date to the PGN form YYYY.MM.DD: it changes the
+// separators to dots and adds the leading zero to a one-digit month or day.
 func fixDateFormat(game *chess.Game) bool {
 	date := game.GetTag("Date")
 	if date == "" || date == "????.??.??" {
@@ -127,6 +156,14 @@ func fixDateFormat(game *chess.Game) bool {
 
 	normalizedDate := strings.ReplaceAll(date, "/", ".")
 	normalizedDate = strings.ReplaceAll(normalizedDate, "-", ".")
+	if fields := strings.Split(normalizedDate, "."); len(fields) == 3 && len(fields[0]) == 4 {
+		for i, field := range fields[1:] {
+			if len(field) == 1 && field[0] >= '1' && field[0] <= '9' {
+				fields[i+1] = "0" + field
+			}
+		}
+		normalizedDate = strings.Join(fields, ".")
+	}
 
 	if normalizedDate == date {
 		return false

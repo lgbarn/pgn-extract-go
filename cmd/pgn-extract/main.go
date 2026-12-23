@@ -7,13 +7,16 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 
+	"github.com/lgbarn/pgn-extract-go/internal/chess"
 	"github.com/lgbarn/pgn-extract-go/internal/config"
 	"github.com/lgbarn/pgn-extract-go/internal/cql"
 	"github.com/lgbarn/pgn-extract-go/internal/eco"
 	"github.com/lgbarn/pgn-extract-go/internal/hashing"
 	"github.com/lgbarn/pgn-extract-go/internal/matching"
+	"github.com/lgbarn/pgn-extract-go/internal/output"
 )
 
 // programVersion is a variable so that release builds can set it with -ldflags -X.
@@ -54,6 +57,11 @@ func main() {
 		os.Exit(1)
 	}
 
+	if err := validateFlags(); err != nil {
+		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
+		os.Exit(1)
+	}
+
 	// Initialize selection sets for selectOnly/skipMatching flags
 	if err := initSelectionSets(); err != nil {
 		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
@@ -90,7 +98,11 @@ func main() {
 		if *outputFile != "" {
 			base = strings.TrimSuffix(*outputFile, filepath.Ext(*outputFile))
 		}
-		splitWriter = NewSplitWriterWithPattern(base, *splitGames, *splitPattern)
+		pattern := *splitPattern
+		if cfg.Output.JSONFormat && pattern == defaultSplitPattern {
+			pattern = "%s_%d.json"
+		}
+		splitWriter = NewSplitWriterWithPattern(base, *splitGames, pattern)
 		cfg.OutputFile = splitWriter
 	}
 
@@ -123,14 +135,72 @@ func main() {
 		ecoSplitWriter:   ecoSplitWriter,
 	}
 
+	// All input files go into one JSON document. Split files have their own documents.
+	if cfg.Output.JSONFormat && splitWriter == nil && ecoSplitWriter == nil && !*reportOnly {
+		ctx.jsonOut = output.NewJSONStream(cfg.OutputFile, cfg)
+	}
+
 	// Process input files or stdin
-	totalGames, outputGames, duplicates := processAllInputs(ctx, splitWriter)
+	totalGames, outputGames, duplicates := processAllInputs(ctx)
 
 	// Report statistics
 	if cfg.Verbosity > 0 && !*quiet && !*reportOnly {
 		reportStatistics(detector, outputGames, duplicates, totalGames)
 	}
+
+	closeOutputs(ctx, splitWriter)
+	if runFailed.Load() {
+		os.Exit(1)
+	}
 }
+
+var splitPatternRegex = regexp.MustCompile(`^(?:[^%]|%%)*(?:%s(?:[^%]|%%)*)?%0?[0-9]*d(?:[^%]|%%)*$`)
+
+// validateFlags reports flag values that the program cannot use.
+func validateFlags() error {
+	switch *outputFormat {
+	case "", "san", "lalg", "halg", "elalg", "uci", "epd", "fen":
+	default:
+		return fmt.Errorf("invalid -W %q: use san, lalg, halg, elalg, uci, epd or fen", *outputFormat)
+	}
+	if *ecoSplit < 0 || *ecoSplit > 3 {
+		return fmt.Errorf("invalid -E %d: use 1, 2 or 3", *ecoSplit)
+	}
+	if err := matching.ValidateMaterialPattern(*materialMatch); err != nil {
+		return fmt.Errorf("invalid -z: %w", err)
+	}
+	if err := matching.ValidateMaterialPattern(*materialMatchExact); err != nil {
+		return fmt.Errorf("invalid -y: %w", err)
+	}
+	if *splitGames > 0 && !splitPatternRegex.MatchString(*splitPattern) {
+		return fmt.Errorf("invalid -splitpattern %q: use one %%d for the number, and optionally %%s before it for the base name", *splitPattern)
+	}
+	return nil
+}
+
+// closeOutputs completes the JSON documents and closes the output files. A close
+// error can mean that data was not written, so it makes the run fail.
+func closeOutputs(ctx *ProcessingContext, splitWriter *SplitWriter) {
+	cfg := ctx.cfg
+	if ctx.jsonOut != nil {
+		reportWriteError(ctx.jsonOut.Close())
+	}
+	if splitWriter != nil {
+		reportWriteError(splitWriter.Close())
+	}
+	if ctx.ecoSplitWriter != nil {
+		reportWriteError(ctx.ecoSplitWriter.Close())
+	}
+	if stream, ok := cfg.Duplicate.DuplicateFile.(*output.JSONStream); ok {
+		reportWriteError(stream.Close())
+	}
+	for _, file := range openedFiles {
+		reportWriteError(file.Close())
+	}
+}
+
+// openedFiles holds the log, output and duplicate files that main opened.
+var openedFiles []*os.File
 
 // setupLogFile configures the log file based on command-line flags.
 func setupLogFile(cfg *config.Config) {
@@ -141,6 +211,7 @@ func setupLogFile(cfg *config.Config) {
 			os.Exit(1)
 		}
 		cfg.LogFile = file
+		openedFiles = append(openedFiles, file)
 	}
 
 	if *appendLog != "" {
@@ -150,29 +221,34 @@ func setupLogFile(cfg *config.Config) {
 			os.Exit(1)
 		}
 		cfg.LogFile = file
+		openedFiles = append(openedFiles, file)
 	}
 }
 
 // setupOutputFile configures the output file based on command-line flags.
 func setupOutputFile(cfg *config.Config) {
-	if *outputFile == "" {
+	// Split output writes only to its own files, and -r writes no games, so an
+	// existing file with this name must stay as it is.
+	if *outputFile == "" || *splitGames > 0 || *ecoSplit > 0 || *reportOnly {
 		return
 	}
 
-	var file *os.File
-	var err error
-
-	if *appendOutput {
-		file, err = os.OpenFile(*outputFile, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0644) //nolint:gosec // G302: 0644 is appropriate for user-created output files
-	} else {
-		file, err = os.Create(*outputFile)
-	}
-
+	file, err := openOutput(*outputFile)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Error creating output file %s: %v\n", *outputFile, err)
 		os.Exit(1)
 	}
 	cfg.OutputFile = file
+	openedFiles = append(openedFiles, file)
+}
+
+// openOutput opens an output file or a split file. With -a, it keeps the content of
+// an existing file and appends to it.
+func openOutput(filename string) (*os.File, error) {
+	if *appendOutput {
+		return os.OpenFile(filename, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0644) //nolint:gosec // G302, G304: 0644 is appropriate for user-created output files, and the user names the file
+	}
+	return os.Create(filename) //nolint:gosec // G304: the user names the file
 }
 
 // setupDuplicateFile configures the duplicate output file.
@@ -187,6 +263,10 @@ func setupDuplicateFile(cfg *config.Config) {
 		os.Exit(1)
 	}
 	cfg.Duplicate.DuplicateFile = file
+	if cfg.Output.JSONFormat {
+		cfg.Duplicate.DuplicateFile = output.NewJSONStream(file, cfg)
+	}
+	openedFiles = append(openedFiles, file)
 }
 
 // setupDuplicateDetector creates and configures the duplicate detector.
@@ -198,25 +278,22 @@ func setupDuplicateDetector(cfg *config.Config) hashing.DuplicateChecker {
 	cfg.Duplicate.Suppress = *suppressDuplicates
 	cfg.Duplicate.SuppressOriginals = *outputDupsOnly
 
-	// Load check file for duplicate detection
-	if *checkFile != "" {
-		file, err := os.Open(*checkFile)
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "Error opening check file %s: %v\n", *checkFile, err)
-			os.Exit(1)
+	// The positional check has no thread-safe form, because one goroutine does all
+	// duplicate detection.
+	if *fuzzyDepth > 0 {
+		detector := hashing.NewPlyDepthChecker(*fuzzyDepth, cfg.Duplicate.MaxCapacity)
+		for _, game := range loadCheckFile(cfg) {
+			detector.CheckAndAdd(game, nil)
 		}
-		defer file.Close()
+		return detector
+	}
 
-		// Load games into a temporary non-thread-safe detector
+	// Load the check file into a temporary non-thread-safe detector
+	if *checkFile != "" {
 		tempDetector := hashing.NewDuplicateDetector(false, cfg.Duplicate.MaxCapacity)
-		checkGames := processInput(file, *checkFile, cfg)
-		for _, game := range checkGames {
+		for _, game := range loadCheckFile(cfg) {
 			board := replayGame(game)
 			tempDetector.CheckAndAdd(game, board)
-		}
-
-		if cfg.Verbosity > 0 {
-			fmt.Fprintf(cfg.LogFile, "Loaded %d games from check file\n", len(checkGames))
 		}
 
 		// Create thread-safe detector and load from temporary detector
@@ -227,6 +304,26 @@ func setupDuplicateDetector(cfg *config.Config) hashing.DuplicateChecker {
 
 	// No check file - create empty thread-safe detector
 	return hashing.NewThreadSafeDuplicateDetector(false, cfg.Duplicate.MaxCapacity)
+}
+
+// loadCheckFile returns the games in the check file, or nil without a check file.
+func loadCheckFile(cfg *config.Config) []*chess.Game {
+	if *checkFile == "" {
+		return nil
+	}
+
+	file, err := os.Open(*checkFile)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Error opening check file %s: %v\n", *checkFile, err)
+		os.Exit(1)
+	}
+	defer file.Close()
+
+	games := processInput(file, *checkFile, cfg)
+	if cfg.Verbosity > 0 {
+		fmt.Fprintf(cfg.LogFile, "Loaded %d games from check file\n", len(games))
+	}
+	return games
 }
 
 // loadECOClassifier loads the ECO classification file if specified.
@@ -357,7 +454,7 @@ func parseCQLQuery() cql.Node {
 }
 
 // processAllInputs processes all input files or stdin.
-func processAllInputs(ctx *ProcessingContext, splitWriter *SplitWriter) (totalGames, outputGames, duplicates int) {
+func processAllInputs(ctx *ProcessingContext) (totalGames, outputGames, duplicates int) {
 	args := flag.Args()
 
 	// If -f flag is specified, load file list from file
@@ -375,12 +472,13 @@ func processAllInputs(ctx *ProcessingContext, splitWriter *SplitWriter) (totalGa
 		totalGames, outputGames, duplicates = processStream(os.Stdin, "stdin", ctx)
 	} else {
 		for _, filename := range args {
-			if *stopAfter > 0 && matchedCount.Load() >= int64(*stopAfter) {
+			if stopRequested() {
 				break
 			}
 
 			file, err := os.Open(filename) //nolint:gosec // G304: CLI tool opens user-specified files
 			if err != nil {
+				runFailed.Store(true)
 				fmt.Fprintf(os.Stderr, "Error opening file %s: %v\n", filename, err)
 				continue
 			}
@@ -392,15 +490,6 @@ func processAllInputs(ctx *ProcessingContext, splitWriter *SplitWriter) (totalGa
 
 			_ = file.Close() // cleanup on exit
 		}
-	}
-
-	if splitWriter != nil {
-		splitWriter.Close() //nolint:errcheck,gosec // cleanup on exit
-	}
-
-	// Close ECO split writer if used
-	if ctx.ecoSplitWriter != nil {
-		ctx.ecoSplitWriter.Close() //nolint:errcheck,gosec // cleanup on exit
 	}
 
 	return totalGames, outputGames, duplicates

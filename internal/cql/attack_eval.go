@@ -164,46 +164,51 @@ func (e *Evaluator) evalCheck() bool {
 	return engine.IsInCheck(e.board, e.board.ToMove)
 }
 
-// evalBetween checks if there are squares between two given squares.
+// evalBetween checks if two squares lie on one line with at least one square
+// between them. Each argument can be a set, and any pair of squares can match.
 func (e *Evaluator) evalBetween(args []Node) bool {
 	if len(args) < 2 {
 		return false
 	}
+	return e.anyPair(args[0], args[1], func(dCol, dRank int) bool {
+		aligned := dCol == 0 || dRank == 0 || abs(dCol) == abs(dRank)
+		return aligned && max(abs(dCol), abs(dRank)) > 1
+	})
+}
 
-	sq1Arg, ok := args[0].(*SquareNode)
-	if !ok {
-		return false
+// anyPair reports whether match accepts the file and rank distance between any
+// square of from and any square of to.
+func (e *Evaluator) anyPair(from, to Node, match func(dCol, dRank int) bool) bool {
+	targets := e.locate(to)
+	for _, a := range e.locate(from) {
+		for _, b := range targets {
+			if match(int(b.col)-int(a.col), int(b.rank)-int(a.rank)) {
+				return true
+			}
+		}
 	}
-	sq2Arg, ok := args[1].(*SquareNode)
-	if !ok {
-		return false
+	return false
+}
+
+// locate returns the squares that a square designator names, or the squares
+// that hold a piece designator's pieces.
+func (e *Evaluator) locate(node Node) []square {
+	switch n := node.(type) {
+	case *SquareNode:
+		return e.parseSquareSet(n.Designator)
+	case *PieceNode:
+		pieces := e.parsePieceDesignator(n.Designator)
+		var squares []square
+		for rank := range chess.Rank(8) {
+			for col := range chess.Col(8) {
+				if containsPiece(pieces, e.getPieceAt(col, rank)) {
+					squares = append(squares, square{col, rank})
+				}
+			}
+		}
+		return squares
 	}
-
-	squares1 := e.parseSquareSet(sq1Arg.Designator)
-	squares2 := e.parseSquareSet(sq2Arg.Designator)
-
-	if len(squares1) == 0 || len(squares2) == 0 {
-		return false
-	}
-
-	sq1 := squares1[0]
-	sq2 := squares2[0]
-
-	// Check if squares are on same rank, file, or diagonal
-	dCol := int(sq2.col) - int(sq1.col)
-	dRank := int(sq2.rank) - int(sq1.rank)
-
-	// Must be on same rank, file, or diagonal
-	if dCol != 0 && dRank != 0 && abs(dCol) != abs(dRank) {
-		return false
-	}
-
-	// At least one square apart
-	if abs(dCol) <= 1 && abs(dRank) <= 1 {
-		return false
-	}
-
-	return true
+	return nil
 }
 
 // evalPin checks if a piece is pinned.
@@ -318,56 +323,31 @@ func (e *Evaluator) isPinned(pinnedCol chess.Col, pinnedRank chess.Rank, targetC
 	return false
 }
 
-// evalRay checks if there's a ray (line) between two squares.
+// evalRay checks if two pieces or squares lie on one line in the given direction.
 // Format: ray <direction> <from> <to>
 func (e *Evaluator) evalRay(args []Node) bool {
 	if len(args) < 3 {
 		return false
 	}
-
-	// Get direction (can be string or filter node)
-	var direction string
-	switch arg := args[0].(type) {
-	case *StringNode:
-		direction = arg.Value
-	case *FilterNode:
-		direction = arg.Name
-	default:
-		return false
-	}
-
-	fromArg, ok := args[1].(*SquareNode)
-	if !ok {
-		return false
-	}
-	toArg, ok := args[2].(*SquareNode)
+	direction, ok := args[0].(*StringNode)
 	if !ok {
 		return false
 	}
 
-	from := e.parseSquareSet(fromArg.Designator)
-	to := e.parseSquareSet(toArg.Designator)
-
-	if len(from) == 0 || len(to) == 0 {
+	return e.anyPair(args[1], args[2], func(dCol, dRank int) bool {
+		if dCol == 0 && dRank == 0 {
+			return false
+		}
+		switch direction.Value {
+		case "horizontal":
+			return dRank == 0
+		case "vertical":
+			return dCol == 0
+		case "diagonal":
+			return abs(dCol) == abs(dRank)
+		case "orthogonal":
+			return dCol == 0 || dRank == 0
+		}
 		return false
-	}
-
-	sq1 := from[0]
-	sq2 := to[0]
-
-	dCol := int(sq2.col) - int(sq1.col)
-	dRank := int(sq2.rank) - int(sq1.rank)
-
-	switch direction {
-	case "horizontal":
-		return dRank == 0 && dCol != 0
-	case "vertical":
-		return dCol == 0 && dRank != 0
-	case "diagonal":
-		return abs(dCol) == abs(dRank) && dCol != 0
-	case "orthogonal":
-		return (dCol == 0 || dRank == 0) && (dCol != 0 || dRank != 0)
-	}
-
-	return false
+	})
 }

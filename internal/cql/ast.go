@@ -49,7 +49,7 @@ func (l *LogicalNode) String() string {
 
 // ComparisonNode represents comparison operations.
 type ComparisonNode struct {
-	Op    string // "<", ">", "<=", ">=", "=="
+	Op    string // "<", ">", "<=", ">=", "==", "!="
 	Left  Node
 	Right Node
 }

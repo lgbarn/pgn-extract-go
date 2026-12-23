@@ -323,7 +323,7 @@ Count how many pieces match a designator:
 (count <piece-designator>)
 ```
 
-This returns a number, which you compare using operators.
+This returns a number, which you compare using operators. `?` counts pieces of both colors. `_` counts empty squares.
 
 ### Comparison Operators
 
@@ -521,10 +521,10 @@ pgn-extract-go --cql "(pin A r Q)" games.pgn
 Check if pieces lie along a straight line:
 
 ```
-ray "<direction>" <square1> <square2>
+ray "<direction>" <piece-or-square> <piece-or-square>
 ```
 
-Directions: `horizontal`, `vertical`, `diagonal`, `orthogonal`
+Directions: `horizontal`, `vertical`, `diagonal`, `orthogonal`. Each of the other arguments is a piece designator or a square designator. If it names more than one square, any pair can match.
 
 ```bash
 # Rook and king on same rank
@@ -536,15 +536,15 @@ pgn-extract-go --cql "ray \"diagonal\" B k" games.pgn
 
 ### between - Squares Between Two Points
 
-Check squares between two pieces:
+Check that two squares are on one line with at least one square between them. The filter does not check if the squares between them are empty:
 
 ```
 (between <square1> <square2>)
 ```
 
 ```bash
-# Check if squares between rook and king are empty
-pgn-extract-go --cql "(and (between a1 e1) (piece _ b1))" games.pgn
+# White rook on a1 and king on e1 with the squares between them empty
+pgn-extract-go --cql "(and (piece R a1) (piece K e1) (piece _ b1) (piece _ c1) (piece _ d1))" games.pgn
 ```
 
 ---
@@ -566,7 +566,6 @@ pgn-extract-go --cql-file back-rank-mate.cql games.pgn
 CQL files are plain text. You can format them across multiple lines for readability:
 
 ```
-# back-rank-mate.cql
 (and
   mate
   (piece [RQ] [a-h]8)
@@ -727,8 +726,12 @@ pgn-extract-go --cql "(and (player \"Fischer\") (result \"1-0\"))" games.pgn
 | Filter | Arguments | Description |
 |--------|-----------|-------------|
 | `pin` | piece, pinner, target | Detect pinned piece |
-| `ray` | direction, sq1, sq2 | Pieces on a line |
-| `between` | sq1, sq2 | Squares between two points |
+| `ray` | direction, piece or square, piece or square | Two squares on a line |
+| `between` | square, square | Two squares on a line with squares between them |
+
+### Invalid Queries
+
+The program rejects an invalid query and stops with exit status 1. The message gives the position of the error in the query. Examples are an unknown filter, a missing or incorrect argument, a square that is not on the board, and an extra `)`.
 
 ---
 

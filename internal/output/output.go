@@ -13,6 +13,7 @@ import (
 	"github.com/lgbarn/pgn-extract-go/internal/chess"
 	"github.com/lgbarn/pgn-extract-go/internal/config"
 	"github.com/lgbarn/pgn-extract-go/internal/engine"
+	"github.com/lgbarn/pgn-extract-go/internal/hashing"
 )
 
 // clockAnnotationRegex matches clock annotations like [%clk H:MM:SS] or [%clk H:MM:SS.d]
@@ -88,6 +89,12 @@ func OutputGame(game *chess.Game, cfg *config.Config) {
 func OutputGameTo(game *chess.Game, cfg *config.Config, dst io.Writer) error {
 	w := &bytes.Buffer{}
 
+	if cfg.Output.Format == config.EPD || cfg.Output.Format == config.FEN {
+		outputPositions(game, cfg.Output.Format, w)
+		_, err := dst.Write(w.Bytes())
+		return err
+	}
+
 	// Output tags
 	outputTags(game, cfg, w)
 
@@ -102,6 +109,29 @@ func OutputGameTo(game *chess.Game, cfg *config.Config, dst io.Writer) error {
 
 	_, err := dst.Write(w.Bytes())
 	return err
+}
+
+// outputPositions writes the initial position and the position after each main
+// line move, one per line. A blank line ends the game.
+func outputPositions(game *chess.Game, format config.OutputFormat, w io.Writer) {
+	board := engine.NewBoardForGame(game)
+	writePosition(board, format, w)
+	for move := game.Moves; move != nil; move = move.Next {
+		if !engine.ApplyMove(board, move) {
+			break
+		}
+		writePosition(board, format, w)
+	}
+	fmt.Fprintln(w)
+}
+
+// writePosition writes one position. EPD is a FEN without the two move counters.
+func writePosition(board *chess.Board, format config.OutputFormat, w io.Writer) {
+	fen := engine.BoardToFEN(board)
+	if format == config.EPD {
+		fen = strings.Join(strings.Fields(fen)[:4], " ")
+	}
+	fmt.Fprintln(w, fen)
 }
 
 // outputTags outputs the game tags.
@@ -119,14 +149,24 @@ func outputTags(game *chess.Game, cfg *config.Config, w io.Writer) {
 		fmt.Fprintf(w, "[%s \"%s\"]\n", tag, escapeTagValue(value))
 	}
 
-	// Output additional tags if not restricted to seven tag roster.
-	// Sort them because Go map order changes on each run.
-	if cfg.Output.TagFormat != config.SevenTagRoster {
-		for _, tag := range slices.Sorted(maps.Keys(game.Tags)) {
-			if !chess.IsSevenTagRosterTag(tag) {
-				fmt.Fprintf(w, "[%s \"%s\"]\n", tag, escapeTagValue(game.Tags[tag]))
-			}
+	// Output additional tags. Sort them because Go map order changes on each run.
+	for _, tag := range slices.Sorted(maps.Keys(game.Tags)) {
+		if !chess.IsSevenTagRosterTag(tag) && keepsTag(tag, cfg.Output.TagFormat) {
+			fmt.Fprintf(w, "[%s \"%s\"]\n", tag, escapeTagValue(game.Tags[tag]))
 		}
+	}
+}
+
+// keepsTag reports whether the tag format includes a tag. The seven tag roster
+// format keeps the start position, because the moves have no meaning without it.
+func keepsTag(tag string, format config.TagOutputForm) bool {
+	switch format {
+	case config.NoTags:
+		return false
+	case config.SevenTagRoster:
+		return chess.IsSevenTagRosterTag(tag) || tag == "FEN" || tag == "SetUp" || tag == "Variant"
+	default:
+		return true
 	}
 }
 
@@ -147,9 +187,17 @@ func outputMoves(game *chess.Game, cfg *config.Config, w io.Writer) {
 
 	// Start with initial position or FEN
 	board := engine.NewBoardForGame(game)
+	board.Chess960 = cfg.Chess960Mode || engine.IsChess960Game(game)
 
 	moveNum := board.MoveNumber
 	isWhite := board.ToMove == chess.White
+
+	// Comments before the first move
+	if cfg.Output.KeepComments {
+		for _, comment := range game.PrefixComment {
+			outputComment(comment, cfg, ow, false)
+		}
+	}
 
 	for move := game.Moves; move != nil; move = move.Next {
 		// Output move number
@@ -167,9 +215,7 @@ func outputMoves(game *chess.Game, cfg *config.Config, w io.Writer) {
 		ow.Write(moveText)
 
 		// Output NAGs
-		if cfg.Output.KeepNAGs && len(move.NAGs) > 0 {
-			outputNAGs(move, ow)
-		}
+		outputNAGs(move, cfg, ow)
 
 		// Output comments
 		if cfg.Output.KeepComments {
@@ -184,7 +230,14 @@ func outputMoves(game *chess.Game, cfg *config.Config, w io.Writer) {
 		}
 
 		// Apply the move to track position
-		engine.ApplyMove(board, move)
+		if engine.ApplyMove(board, move) {
+			if cfg.Annotation.AddFENComments {
+				ow.Write("{" + engine.BoardToFEN(board) + "}")
+			}
+			if cfg.Annotation.AddHashComments {
+				ow.Write("{" + positionHash(board) + "}")
+			}
+		}
 
 		if !isWhite {
 			moveNum++
@@ -201,6 +254,11 @@ func outputMoves(game *chess.Game, cfg *config.Config, w io.Writer) {
 	ow.NewLine()
 }
 
+// positionHash returns the Zobrist hash of a position in the form of the HashCode tag.
+func positionHash(board *chess.Board) string {
+	return fmt.Sprintf("%016x", hashing.GenerateZobristHash(board))
+}
+
 // getGameResult returns the result of a game, checking terminating result first.
 func getGameResult(game *chess.Game) string {
 	if game.Moves != nil {
@@ -214,12 +272,18 @@ func getGameResult(game *chess.Game) string {
 	return "*"
 }
 
+// commentText returns the text of a comment, without clock annotations if the
+// configuration removes them.
+func commentText(comment *chess.Comment, cfg *config.Config) string {
+	if cfg.Output.StripClockAnnotations {
+		return stripClockAnnotations(comment.Text)
+	}
+	return comment.Text
+}
+
 // outputComment writes a comment, optionally stripping clock annotations.
 func outputComment(comment *chess.Comment, cfg *config.Config, ow *OutputWriter, useNoSpace bool) {
-	text := comment.Text
-	if cfg.Output.StripClockAnnotations {
-		text = stripClockAnnotations(text)
-	}
+	text := commentText(comment, cfg)
 	if text == "" {
 		return
 	}
@@ -231,11 +295,18 @@ func outputComment(comment *chess.Comment, cfg *config.Config, ow *OutputWriter,
 	}
 }
 
-// outputNAGs writes NAGs for a move.
-func outputNAGs(move *chess.Move, ow *OutputWriter) {
+// outputNAGs writes the NAGs of a move and the comments that follow each NAG.
+func outputNAGs(move *chess.Move, cfg *config.Config, ow *OutputWriter) {
 	for _, nag := range move.NAGs {
-		for _, text := range nag.Text {
-			ow.Write(text)
+		if cfg.Output.KeepNAGs {
+			for _, text := range nag.Text {
+				ow.Write(text)
+			}
+		}
+		if cfg.Output.KeepComments {
+			for _, comment := range nag.Comments {
+				outputComment(comment, cfg, ow, false)
+			}
 		}
 	}
 }
@@ -280,9 +351,7 @@ func outputVariation(variation *chess.Variation, board *chess.Board, cfg *config
 		ow.Write(formatMove(move, board, cfg.Output.Format))
 
 		// Output NAGs
-		if cfg.Output.KeepNAGs && len(move.NAGs) > 0 {
-			outputNAGs(move, ow)
-		}
+		outputNAGs(move, cfg, ow)
 
 		// Output comments
 		if cfg.Output.KeepComments {
@@ -344,7 +413,10 @@ func formatMove(move *chess.Move, board *chess.Board, format config.OutputFormat
 	case config.ELALG:
 		return formatLongAlgebraic(move, board, false, true)
 	case config.UCI:
-		return formatUCI(move, board)
+		if uci := formatUCI(move, board); uci != "" {
+			return uci
+		}
+		return move.Text
 	default:
 		// SAN or Source - use original move text
 		return move.Text
@@ -370,11 +442,7 @@ func formatLongAlgebraic(move *chess.Move, board *chess.Board, hyphenated bool, 
 	}
 
 	// Source square
-	fromCol, fromRank := move.FromCol, move.FromRank
-	if fromCol == 0 || fromRank == 0 {
-		fromCol, fromRank = findSourceFromMove(move, board)
-	}
-
+	fromCol, fromRank := engine.FindSource(board, move)
 	if fromCol != 0 && fromRank != 0 {
 		sb.WriteByte(byte(fromCol))
 		sb.WriteByte(byte(fromRank))
@@ -382,8 +450,7 @@ func formatLongAlgebraic(move *chess.Move, board *chess.Board, hyphenated bool, 
 
 	// Separator for hyphenated notation
 	if hyphenated {
-		isCapture := board.Get(move.ToCol, move.ToRank) != chess.Empty || move.Class == chess.EnPassantPawnMove
-		if isCapture {
+		if engine.CapturedPiece(board, move) != chess.Empty {
 			sb.WriteByte('x')
 		} else {
 			sb.WriteByte('-')
@@ -403,31 +470,39 @@ func formatLongAlgebraic(move *chess.Move, board *chess.Board, hyphenated bool, 
 	return sb.String()
 }
 
+// formatUCICastle formats a castling move in UCI notation. In standard chess, the
+// king moves to its target square. In Chess960, the king moves to its own rook.
+func formatUCICastle(board *chess.Board, kingside bool) string {
+	rank, kingCol, rookCol := engine.CastlingSquares(board, kingside)
+	usualRookCol, toCol := chess.Col('h'), chess.Col('g')
+	if !kingside {
+		usualRookCol, toCol = 'a', 'c'
+	}
+	if rookCol == 0 {
+		return ""
+	}
+	if board.Chess960 || kingCol != 'e' || rookCol != usualRookCol {
+		toCol = rookCol
+	}
+	return string([]byte{byte(kingCol), byte(rank), byte(toCol), byte(rank)})
+}
+
 // formatUCI formats a move in UCI notation.
+// It returns an empty string if no piece can make the move.
 func formatUCI(move *chess.Move, board *chess.Board) string {
 	switch move.Class {
-	case chess.KingsideCastle:
-		if board.ToMove == chess.White {
-			return "e1g1"
-		}
-		return "e8g8"
-	case chess.QueensideCastle:
-		if board.ToMove == chess.White {
-			return "e1c1"
-		}
-		return "e8c8"
+	case chess.KingsideCastle, chess.QueensideCastle:
+		return formatUCICastle(board, move.Class == chess.KingsideCastle)
 	case chess.NullMove:
 		return "0000"
 	}
 
-	var sb strings.Builder
-
-	fromCol := move.FromCol
-	fromRank := move.FromRank
+	fromCol, fromRank := engine.FindSource(board, move)
 	if fromCol == 0 || fromRank == 0 {
-		fromCol, fromRank = findSourceFromMove(move, board)
+		return ""
 	}
 
+	var sb strings.Builder
 	sb.WriteByte(byte(fromCol))
 	sb.WriteByte(byte(fromRank))
 	sb.WriteByte(byte(move.ToCol))
@@ -439,154 +514,4 @@ func formatUCI(move *chess.Move, board *chess.Board) string {
 	}
 
 	return sb.String()
-}
-
-// findSourceFromMove attempts to find the source square from a move.
-func findSourceFromMove(move *chess.Move, board *chess.Board) (chess.Col, chess.Rank) {
-	// This is a simplified version - the engine has more complete logic
-	if move.FromCol != 0 && move.FromRank != 0 {
-		return move.FromCol, move.FromRank
-	}
-
-	colour := board.ToMove
-	pieceType := move.PieceToMove
-	toCol := move.ToCol
-	toRank := move.ToRank
-
-	if pieceType == chess.Empty || pieceType == chess.Pawn {
-		// Pawn move
-		return findPawnSource(board, move, colour)
-	}
-
-	// Piece move - search for the piece
-	piece := chess.MakeColouredPiece(colour, pieceType)
-	for col := chess.Col('a'); col <= 'h'; col++ {
-		for rank := chess.Rank('1'); rank <= '8'; rank++ {
-			if board.Get(col, rank) == piece {
-				if move.FromCol != 0 && col != move.FromCol {
-					continue
-				}
-				if move.FromRank != 0 && rank != move.FromRank {
-					continue
-				}
-				if canPieceReach(pieceType, col, rank, toCol, toRank, board) {
-					return col, rank
-				}
-			}
-		}
-	}
-
-	return 0, 0
-}
-
-// findPawnSource finds the source of a pawn move.
-func findPawnSource(board *chess.Board, move *chess.Move, colour chess.Colour) (chess.Col, chess.Rank) {
-	toCol := move.ToCol
-	toRank := move.ToRank
-	fromCol := move.FromCol
-
-	pawn := chess.MakeColouredPiece(colour, chess.Pawn)
-	direction := chess.ColourOffset(colour)
-
-	if fromCol != 0 {
-		// Capture
-		fromRank := chess.Rank(byte(toRank) - byte(direction))
-		if board.Get(fromCol, fromRank) == pawn {
-			return fromCol, fromRank
-		}
-		return 0, 0
-	}
-
-	// Non-capture
-	fromRank := chess.Rank(byte(toRank) - byte(direction))
-	if board.Get(toCol, fromRank) == pawn {
-		return toCol, fromRank
-	}
-
-	// Double push
-	if (colour == chess.White && toRank == '4') || (colour == chess.Black && toRank == '5') {
-		fromRank = chess.Rank(byte(toRank) - byte(2*direction))
-		if board.Get(toCol, fromRank) == pawn {
-			return toCol, fromRank
-		}
-	}
-
-	return 0, 0
-}
-
-// canPieceReach checks if a piece can reach a square.
-func canPieceReach(pieceType chess.Piece, fromCol chess.Col, fromRank chess.Rank, toCol chess.Col, toRank chess.Rank, board *chess.Board) bool {
-	colDiff := abs(int(toCol) - int(fromCol))
-	rankDiff := abs(int(toRank) - int(fromRank))
-
-	switch pieceType {
-	case chess.Knight:
-		return (colDiff == 1 && rankDiff == 2) || (colDiff == 2 && rankDiff == 1)
-	case chess.Bishop:
-		return colDiff == rankDiff && isDiagonalClear(board, fromCol, fromRank, toCol, toRank)
-	case chess.Rook:
-		return (colDiff == 0 || rankDiff == 0) && isStraightClear(board, fromCol, fromRank, toCol, toRank)
-	case chess.Queen:
-		if colDiff == rankDiff {
-			return isDiagonalClear(board, fromCol, fromRank, toCol, toRank)
-		}
-		if colDiff == 0 || rankDiff == 0 {
-			return isStraightClear(board, fromCol, fromRank, toCol, toRank)
-		}
-		return false
-	case chess.King:
-		return colDiff <= 1 && rankDiff <= 1
-	}
-	return false
-}
-
-func isDiagonalClear(board *chess.Board, fromCol chess.Col, fromRank chess.Rank, toCol chess.Col, toRank chess.Rank) bool {
-	colDir := sign(int(toCol) - int(fromCol))
-	rankDir := sign(int(toRank) - int(fromRank))
-
-	col := chess.Col(int(fromCol) + colDir)
-	rank := chess.Rank(int(fromRank) + rankDir)
-
-	for col != toCol {
-		if board.Get(col, rank) != chess.Empty {
-			return false
-		}
-		col = chess.Col(int(col) + colDir)
-		rank = chess.Rank(int(rank) + rankDir)
-	}
-	return true
-}
-
-func isStraightClear(board *chess.Board, fromCol chess.Col, fromRank chess.Rank, toCol chess.Col, toRank chess.Rank) bool {
-	colDir := sign(int(toCol) - int(fromCol))
-	rankDir := sign(int(toRank) - int(fromRank))
-
-	col := chess.Col(int(fromCol) + colDir)
-	rank := chess.Rank(int(fromRank) + rankDir)
-
-	for col != toCol || rank != toRank {
-		if board.Get(col, rank) != chess.Empty {
-			return false
-		}
-		col = chess.Col(int(col) + colDir)
-		rank = chess.Rank(int(rank) + rankDir)
-	}
-	return true
-}
-
-func abs(x int) int {
-	if x < 0 {
-		return -x
-	}
-	return x
-}
-
-func sign(x int) int {
-	if x > 0 {
-		return 1
-	}
-	if x < 0 {
-		return -1
-	}
-	return 0
 }

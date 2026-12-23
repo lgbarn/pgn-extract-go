@@ -40,7 +40,8 @@ func (e *Evaluator) evalPiece(args []Node) bool {
 	return false
 }
 
-// evalCount counts pieces matching the designator on the board.
+// evalCount counts pieces matching the designator on the board. Only the
+// designator _ counts empty squares, so (count ?) is the number of pieces.
 func (e *Evaluator) evalCount(args []Node) int {
 	if len(args) < 1 {
 		return 0
@@ -52,11 +53,16 @@ func (e *Evaluator) evalCount(args []Node) int {
 	}
 
 	pieces := e.parsePieceDesignator(pieceArg.Designator)
+	countEmpty := pieceArg.Designator == "_"
 	count := 0
 
 	for rank := range chess.Rank(8) {
 		for col := range chess.Col(8) {
-			if containsPiece(pieces, e.getPieceAt(col, rank)) {
+			piece := e.getPieceAt(col, rank)
+			if piece == chess.Empty && !countEmpty {
+				continue
+			}
+			if containsPiece(pieces, piece) {
 				count++
 			}
 		}

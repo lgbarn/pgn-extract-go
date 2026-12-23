@@ -1317,7 +1317,7 @@ func TestProcessStream_OutputsEveryGameAcrossBatches(t *testing.T) {
 		t.Run(fmt.Sprintf("%d games", count), func(t *testing.T) {
 			resetGlobalState(t)
 			defer saveFlagPointers(t)()
-			*workers = 1 // parallel output has no fixed order
+			*workers = 1
 			input := numberedStreamGames(count)
 			buf := &bytes.Buffer{}
 
@@ -1452,7 +1452,7 @@ func TestProcessStream_SplitOutputThatReplacesInputKeepsEveryGame(t *testing.T) 
 		t.Run(tt.name, func(t *testing.T) {
 			resetGlobalState(t)
 			defer saveFlagPointers(t)()
-			*workers = 1 // parallel output has no fixed order
+			*workers = 1
 			dir := t.TempDir()
 			path := filepath.Join(dir, tt.file)
 			input := openStreamFile(t, path, count)

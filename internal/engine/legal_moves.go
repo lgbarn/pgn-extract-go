@@ -134,6 +134,9 @@ func hasSlidingMoves(board *chess.Board, fromCol chess.Col, fromRank chess.Rank,
 func tryMove(board *chess.Board, fromCol chess.Col, fromRank chess.Rank, toCol chess.Col, toRank chess.Rank, colour chess.Colour) bool {
 	testBoard := board.Copy()
 	piece := testBoard.Get(fromCol, fromRank)
+	if chess.ExtractPiece(piece) == chess.Pawn && isEnPassantCapture(board, fromCol, toCol, toRank) {
+		testBoard.Set(toCol, fromRank, chess.Empty)
+	}
 	testBoard.Set(fromCol, fromRank, chess.Empty)
 	testBoard.Set(toCol, toRank, piece)
 

@@ -21,6 +21,8 @@ type Lexer struct {
 	ravLevel uint
 	lastMove string
 	eof      bool
+	err      error    // Read error other than io.EOF
+	problems []string // Syntax problems since the last call of takeProblems
 	cfg      *config.Config
 
 	// Comment nesting depth
@@ -55,6 +57,7 @@ func initLexTables() {
 	chTab['"'] = DoubleQuote
 	chTab['{'] = CommentStart
 	chTab['}'] = CommentEnd
+	chTab[';'] = LineComment
 
 	// Special symbols
 	chTab['$'] = NAGToken
@@ -151,6 +154,9 @@ func (l *Lexer) readLine() bool {
 			l.lineNum++
 			return true
 		}
+		if err != io.EOF {
+			l.err = err
+		}
 		l.eof = true
 		return false
 	}
@@ -158,6 +164,27 @@ func (l *Lexer) readLine() bool {
 	l.pos = 0
 	l.lineNum++
 	return true
+}
+
+// report writes a syntax problem to the log and keeps it for takeProblems.
+func (l *Lexer) report(format string, args ...any) {
+	problem := fmt.Sprintf(format, args...)
+	l.problems = append(l.problems, problem)
+	if !l.cfg.SkippingCurrentGame {
+		fmt.Fprintln(l.cfg.LogFile, problem)
+	}
+}
+
+// takeProblems returns the problems since the last call and clears the list.
+func (l *Lexer) takeProblems() []string {
+	problems := l.problems
+	l.problems = nil
+	return problems
+}
+
+// Err returns the first read error that is not the end of the input.
+func (l *Lexer) Err() error {
+	return l.err
 }
 
 // currentChar returns the current character or 0 if at end of line.
@@ -180,7 +207,9 @@ func (l *Lexer) NextToken() *Token {
 	for {
 		token := l.getNextSymbol()
 		if token.Type != NoToken {
-			token.Line = l.lineNum
+			if token.Line == 0 {
+				token.Line = l.lineNum
+			}
 			return token
 		}
 	}
@@ -221,10 +250,14 @@ func (l *Lexer) getNextSymbol() *Token {
 	case CommentStart:
 		return l.gatherComment()
 
+	case LineComment:
+		// The comment continues to the end of the line
+		text := l.line[l.pos:]
+		l.pos = len(l.line)
+		return l.makeCommentToken(text)
+
 	case CommentEnd:
-		if !l.cfg.SkippingCurrentGame {
-			fmt.Fprintf(l.cfg.LogFile, "Unmatched comment end on line %d.\n", l.lineNum)
-		}
+		l.report("Unmatched comment end on line %d.", l.lineNum)
 		return noToken
 
 	case NAGToken:
@@ -268,9 +301,7 @@ func (l *Lexer) getNextSymbol() *Token {
 			l.ravLevel--
 			return &Token{Type: RAVEnd}
 		}
-		if !l.cfg.SkippingCurrentGame {
-			fmt.Fprintf(l.cfg.LogFile, "Too many ')' found on line %d.\n", l.lineNum)
-		}
+		l.report("Too many ')' found on line %d.", l.lineNum)
 		return noToken
 
 	case Percent:
@@ -299,7 +330,7 @@ func (l *Lexer) getNextSymbol() *Token {
 			l.advance()
 			return l.makeNullMoveToken()
 		}
-		fmt.Fprintf(l.cfg.LogFile, "Single '-' not allowed on line %d.\n", l.lineNum)
+		l.report("Single '-' not allowed on line %d.", l.lineNum)
 		return noToken
 
 	case EOS:
@@ -310,16 +341,14 @@ func (l *Lexer) getNextSymbol() *Token {
 		return noToken
 
 	case Operator:
-		fmt.Fprintf(l.cfg.LogFile, "Operator in illegal context on line %d.\n", l.lineNum)
+		l.report("Operator in illegal context on line %d.", l.lineNum)
 		for l.pos < len(l.line) && chTab[l.currentChar()] == Operator {
 			l.advance()
 		}
 		return noToken
 
 	case ErrorToken:
-		if !l.cfg.SkippingCurrentGame {
-			fmt.Fprintf(l.cfg.LogFile, "Unknown character %c (0x%x) on line %d.\n", ch, ch, l.lineNum)
-		}
+		l.report("Unknown character %c (0x%x) on line %d.", ch, ch, l.lineNum)
 		for l.pos < len(l.line) && chTab[l.currentChar()] == ErrorToken {
 			l.advance()
 		}
@@ -389,15 +418,14 @@ func (l *Lexer) gatherString() *Token {
 	}
 
 	// String not properly terminated
-	if !l.cfg.SkippingCurrentGame {
-		fmt.Fprintf(l.cfg.LogFile, "Missing closing quote on line %d.\n", l.lineNum)
-	}
+	l.report("Missing closing quote on line %d.", l.lineNum)
 	return &Token{Type: StringToken, TokenString: sb.String()}
 }
 
 // gatherComment gathers a comment block.
 func (l *Lexer) gatherComment() *Token {
 	var sb strings.Builder
+	startLine := l.lineNum
 	l.commentDepth++
 
 	for {
@@ -415,21 +443,24 @@ func (l *Lexer) gatherComment() *Token {
 					sb.WriteByte(ch)
 				} else {
 					l.commentDepth--
-					return l.makeCommentToken(sb.String())
+					token := l.makeCommentToken(sb.String())
+					token.Line = startLine
+					return token
 				}
 			default:
 				sb.WriteByte(ch)
 			}
 		}
 
+		// The text of the line includes its line end
 		if !l.readLine() {
 			break
 		}
-		sb.WriteByte('\n')
 	}
 
 	if l.commentDepth > 0 {
-		fmt.Fprintf(l.cfg.LogFile, "Missing end of comment.\n")
+		l.commentDepth = 0
+		l.report("Missing end of comment.")
 	}
 
 	return l.makeCommentToken(sb.String())
@@ -452,9 +483,7 @@ func (l *Lexer) gatherAlpha(ch byte, symbolStart int) *Token {
 	}
 
 	if !moveChars[ch] {
-		if !l.cfg.SkippingCurrentGame {
-			fmt.Fprintf(l.cfg.LogFile, "Unknown character %c (0x%x) on line %d.\n", ch, ch, l.lineNum)
-		}
+		l.report("Unknown character %c (0x%x) on line %d.", ch, ch, l.lineNum)
 		return noToken
 	}
 
@@ -472,9 +501,7 @@ func (l *Lexer) gatherAlpha(ch byte, symbolStart int) *Token {
 		}
 	}
 
-	if !l.cfg.SkippingCurrentGame {
-		fmt.Fprintf(l.cfg.LogFile, "Unknown move text %s on line %d.\n", moveText, l.lineNum)
-	}
+	l.report("Unknown move text %s on line %d.", moveText, l.lineNum)
 	return noToken
 }
 

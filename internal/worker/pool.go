@@ -23,7 +23,8 @@ type ProcessResult struct {
 	GameInfo     any          // Opaque analysis payload; typed by consumer
 	ShouldOutput bool         // Whether to output this game
 	OutputToDup  bool         // Whether to output to duplicate file
-	Error        error
+	Skipped      bool         // Whether validation rejected the game
+	Error        error        // Problem found in the game (may be nil)
 }
 
 // ProcessFunc is the function signature for processing a work item.

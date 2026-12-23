@@ -1,7 +1,6 @@
 package parser
 
 import (
-	"fmt"
 	"io"
 	"strings"
 
@@ -18,7 +17,8 @@ type Parser struct {
 	lexer        *Lexer
 	currentToken *Token
 	ravLevel     uint
-	ravDepth     int // Current parseVariant recursion depth
+	ravDepth     int              // Current parseVariant recursion depth
+	nextComments []*chess.Comment // Comments that belong to the next game
 	cfg          *config.Config
 }
 
@@ -40,49 +40,37 @@ func (p *Parser) nextToken() {
 }
 
 // ParseGame parses a single game from the input.
-// Returns nil if no more games are available.
+// Returns nil if no more games are available. The error is the read error that
+// ended the input, if any.
 func (p *Parser) ParseGame() (*chess.Game, error) {
+	// An unclosed variation in the last game must not affect this one
+	p.ravLevel = 0
+	p.ravDepth = 0
+	p.lexer.RestartForNewGame()
+
 	// Get first token if we haven't yet
 	if p.currentToken == nil {
 		p.nextToken()
 	}
 
-	// Skip to next game
-	p.skipToNextGame()
-
-	// Skip any prefix comments between games
-	p.parseOptCommentList()
-
 	game := chess.NewGame()
-	game.StartLine = p.lexer.LineNumber()
+
+	// Skip to next game
+	game.PrefixComment = append(p.nextComments, p.skipToNextGame()...)
+	p.nextComments = nil
+	game.StartLine = p.currentToken.Line
 
 	// Parse tags
 	p.parseOptTagList(game)
 
-	// Skip any initial NAGs (non-standard but sometimes present)
-	for p.currentToken.Type == NAGToken {
-		p.nextToken()
-	}
-
 	// Parse moves
-	game.Moves = p.parseMoveList()
-
-	// Handle any trailing comment
-	trailingComments := p.parseOptCommentList()
+	moves, comments := p.parseMoveList()
+	game.Moves = moves
+	game.PrefixComment = append(game.PrefixComment, comments...)
 
 	// Parse result
-	result := p.parseResult()
 	game.EndLine = p.lexer.LineNumber()
-
-	// Attach trailing comment and result to last move
-	if game.Moves != nil {
-		if lastMove := game.LastMove(); lastMove != nil {
-			lastMove.Comments = append(lastMove.Comments, trailingComments...)
-			if result != "" {
-				lastMove.TerminatingResult = result
-			}
-		}
-	}
+	result := p.parseGameResult(game)
 
 	// Store result in tags if not present
 	if result != "" {
@@ -93,29 +81,79 @@ func (p *Parser) ParseGame() (*chess.Game, error) {
 
 	// Check if we got anything
 	if p.currentToken.Type == EOFToken && game.Moves == nil && len(game.Tags) == 0 {
-		return nil, nil
+		return nil, p.lexer.Err()
 	}
 
 	return game, nil
 }
 
+// parseGameResult parses the result at the end of a game and the comments that
+// follow it. A comment belongs to this game if it starts on the line of the
+// result or if no other game follows. Other comments belong to the next game.
+func (p *Parser) parseGameResult(game *chess.Game) string {
+	if p.currentToken.Type != TerminatingResult {
+		game.ParseErrors = p.lexer.takeProblems()
+		return ""
+	}
+
+	result := p.currentToken.TokenString
+	resultLine := p.currentToken.Line
+	game.ParseErrors = p.lexer.takeProblems()
+	p.nextToken()
+
+	var comments []*chess.Comment
+	for p.currentToken.Type == CommentToken {
+		if p.currentToken.Line == resultLine {
+			comments = append(comments, p.currentToken.Comments...)
+		} else {
+			p.nextComments = append(p.nextComments, p.currentToken.Comments...)
+		}
+		p.nextToken()
+	}
+	if p.currentToken.Type == EOFToken {
+		comments = append(comments, p.nextComments...)
+		p.nextComments = nil
+	}
+
+	if lastMove := game.LastMove(); lastMove != nil {
+		addCommentsAfter(lastMove, comments)
+		lastMove.TerminatingResult = result
+	} else {
+		game.PrefixComment = append(game.PrefixComment, comments...)
+	}
+	return result
+}
+
 // skipToNextGame skips tokens until the start of a game is found.
-func (p *Parser) skipToNextGame() {
+// It returns the comments that it passes.
+func (p *Parser) skipToNextGame() []*chess.Comment {
+	var comments []*chess.Comment
 	for {
 		switch p.currentToken.Type {
 		case EOFToken, TagToken, MoveToken, TerminatingResult:
-			return
-		default:
-			p.nextToken()
+			return comments
+		case CommentToken:
+			comments = append(comments, p.currentToken.Comments...)
 		}
+		p.nextToken()
 	}
 }
 
-// parseOptTagList parses zero or more tags.
+// parseOptTagList parses zero or more tags and the comments near them.
 func (p *Parser) parseOptTagList(game *chess.Game) {
-	for p.parseTag(game) {
+	for {
+		for p.parseTag(game) {
+		}
+		comments := p.parseOptCommentList()
+		game.PrefixComment = append(game.PrefixComment, comments...)
+		if len(comments) == 0 || p.currentToken.Type != TagToken {
+			return
+		}
+		// A repeated tag after a comment starts the next game
+		if _, repeated := game.Tags[p.currentToken.TokenString]; repeated {
+			return
+		}
 	}
-	game.PrefixComment = p.parseOptCommentList()
 }
 
 // parseTag parses a single tag.
@@ -129,13 +167,13 @@ func (p *Parser) parseTag(game *chess.Game) bool {
 			game.SetTag(tagName, tagValue)
 			p.nextToken()
 		} else {
-			fmt.Fprintf(p.cfg.LogFile, "Missing tag string for %s.\n", tagName)
+			p.lexer.report("Missing tag string for %s.", tagName)
 		}
 		return true
 	}
 
 	if p.currentToken.Type == StringToken {
-		fmt.Fprintf(p.cfg.LogFile, "Missing tag name for %s.\n", p.currentToken.TokenString)
+		p.lexer.report("Missing tag name for %s.", p.currentToken.TokenString)
 		p.nextToken()
 		return true
 	}
@@ -143,50 +181,96 @@ func (p *Parser) parseTag(game *chess.Game) bool {
 	return false
 }
 
-// parseMoveList parses a list of moves.
-func (p *Parser) parseMoveList() *chess.Move {
+// parseMoveList parses a list of moves. It also returns the comments before
+// the first move. It stops at a result, a tag, the end of a variation, or the
+// end of the input.
+func (p *Parser) parseMoveList() (*chess.Move, []*chess.Comment) {
 	var head, tail *chess.Move
+	var prefix []*chess.Comment
 
-	move := p.parseMoveAndVariants()
-	if move != nil {
-		head = move
-		tail = move
-
-		for {
-			nextMove := p.parseMoveAndVariants()
-			if nextMove == nil {
-				break
-			}
-			tail.Next = nextMove
-			nextMove.Prev = tail
-			tail = nextMove
+	for {
+		comments := p.skipToMove()
+		if tail == nil {
+			prefix = append(prefix, comments...)
+		} else {
+			addCommentsAfter(tail, comments)
 		}
-	}
 
-	return head
+		move := p.parseMoveAndVariants()
+		if move == nil {
+			return head, prefix
+		}
+		if tail == nil {
+			head = move
+		} else {
+			tail.Next = move
+			move.Prev = tail
+		}
+		tail = move
+	}
 }
 
-// parseMoveAndVariants parses a move with its variations.
+// skipToMove passes move numbers and comments before a move, and returns the
+// comments. It reports and discards a token that cannot occur there, because
+// the end of the move list there would divide the game into two games.
+func (p *Parser) skipToMove() []*chess.Comment {
+	var comments []*chess.Comment
+	for {
+		switch p.currentToken.Type {
+		case MoveToken, TerminatingResult, TagToken, EOFToken:
+			return comments
+		case CommentToken:
+			comments = append(comments, p.currentToken.Comments...)
+		case MoveNumber, NAGToken:
+			// Not needed: the move list gives the number, and a NAG needs a move
+		case RAVStart:
+			p.lexer.report("Variation without a move before it on line %d; variation skipped.", p.currentToken.Line)
+			p.skipVariant()
+			continue
+		case RAVEnd:
+			if p.ravLevel > 0 {
+				return comments
+			}
+			p.lexer.report("Unexpected ')' on line %d.", p.currentToken.Line)
+		default:
+			p.lexer.report("Unexpected text in the moves on line %d.", p.currentToken.Line)
+		}
+		p.nextToken()
+	}
+}
+
+// addCommentsAfter adds comments after a move and all of its variations.
+func addCommentsAfter(move *chess.Move, comments []*chess.Comment) {
+	if len(comments) == 0 {
+		return
+	}
+	if n := len(move.Variations); n > 0 {
+		last := move.Variations[n-1]
+		last.SuffixComment = append(last.SuffixComment, comments...)
+		return
+	}
+	move.Comments = append(move.Comments, comments...)
+}
+
+// parseMoveAndVariants parses a move with its NAGs, comments and variations.
 func (p *Parser) parseMoveAndVariants() *chess.Move {
-	move := p.parseMove()
+	move := p.parseMoveUnit()
 	if move == nil {
 		return nil
 	}
 
-	move.Variations = p.parseOptVariantList()
-	move.Comments = append(move.Comments, p.parseOptCommentList()...)
-	return move
-}
-
-// parseMove parses a single move.
-func (p *Parser) parseMove() *chess.Move {
-	p.parseOptMoveNumber()
-
-	move := p.parseMoveUnit()
-	if move != nil {
-		p.parseOptNAGList(move)
+	for {
+		switch p.currentToken.Type {
+		case NAGToken:
+			p.parseOptNAGList(move)
+		case CommentToken:
+			addCommentsAfter(move, p.parseOptCommentList())
+		case RAVStart:
+			move.Variations = append(move.Variations, p.parseOptVariantList()...)
+		default:
+			return move
+		}
 	}
-	return move
 }
 
 // parseMoveUnit parses the move itself.
@@ -213,10 +297,9 @@ func (p *Parser) parseMoveUnit() *chess.Move {
 
 	// Check for null move restriction
 	if move.Class == chess.NullMove && p.ravLevel == 0 && !p.cfg.AllowNullMoves {
-		fmt.Fprintf(p.cfg.LogFile, "Null moves (--) only allowed in variations.\n")
+		p.lexer.report("Null moves (--) only allowed in variations.")
 	}
 
-	move.Comments = p.parseOptCommentList()
 	return move
 }
 
@@ -234,15 +317,6 @@ func (p *Parser) parseOptCommentList() []*chess.Comment {
 	return comments
 }
 
-// parseOptMoveNumber parses an optional move number.
-func (p *Parser) parseOptMoveNumber() bool {
-	if p.currentToken.Type == MoveNumber {
-		p.nextToken()
-		return true
-	}
-	return false
-}
-
 // parseOptNAGList parses zero or more NAGs.
 func (p *Parser) parseOptNAGList(move *chess.Move) {
 	for p.currentToken.Type == NAGToken {
@@ -257,7 +331,14 @@ func (p *Parser) parseOptNAGList(move *chess.Move) {
 			p.nextToken()
 		}
 
-		nag.Comments = append(nag.Comments, p.parseOptCommentList()...)
+		// Output writes the comments of a NAG before those of the move. Keep the
+		// order of the input when the move already has comments or variations.
+		comments := p.parseOptCommentList()
+		if len(move.Comments) == 0 && len(move.Variations) == 0 {
+			nag.Comments = comments
+		} else {
+			addCommentsAfter(move, comments)
+		}
 		move.NAGs = append(move.NAGs, nag)
 	}
 }
@@ -268,6 +349,7 @@ func (p *Parser) parseOptVariantList() []*chess.Variation {
 
 	for {
 		if p.currentToken.Type == RAVStart && p.ravDepth >= maxVariationDepth {
+			p.lexer.report("Variation nesting exceeds %d levels on line %d; variation skipped.", maxVariationDepth, p.lexer.LineNumber())
 			p.skipVariant()
 			continue
 		}
@@ -284,8 +366,6 @@ func (p *Parser) parseOptVariantList() []*chess.Variation {
 // skipVariant discards a variation and everything nested in it without recursion.
 // It stops at the next tag so that an unclosed variation does not consume the next game.
 func (p *Parser) skipVariant() {
-	fmt.Fprintf(p.cfg.LogFile, "Variation nesting exceeds %d levels on line %d; variation skipped.\n", maxVariationDepth, p.lexer.LineNumber())
-
 	depth := 0
 	for {
 		switch p.currentToken.Type {
@@ -311,52 +391,43 @@ func (p *Parser) parseVariant() *chess.Variation {
 
 	p.ravLevel++
 	p.ravDepth++
-	defer func() { p.ravDepth-- }()
+	defer func() {
+		p.ravLevel--
+		p.ravDepth--
+	}()
 	p.nextToken()
 
-	variation := &chess.Variation{
-		PrefixComment: p.parseOptCommentList(),
-		Moves:         p.parseMoveList(),
-	}
-
+	moves, comments := p.parseMoveList()
+	variation := &chess.Variation{PrefixComment: comments, Moves: moves}
 	if variation.Moves == nil {
-		fmt.Fprintf(p.cfg.LogFile, "Missing move list in variation.\n")
+		p.lexer.report("Missing move list in variation.")
 	}
 
 	// Attach result and trailing comments to last move
-	if result := p.parseResult(); result != "" && variation.Moves != nil {
-		lastMove := variation.Moves
-		for lastMove.Next != nil {
-			lastMove = lastMove.Next
+	if p.currentToken.Type == TerminatingResult {
+		result := p.currentToken.TokenString
+		p.nextToken()
+		comments := p.parseOptCommentList()
+		if variation.Moves == nil {
+			variation.PrefixComment = append(variation.PrefixComment, comments...)
+		} else {
+			lastMove := variation.Moves
+			for lastMove.Next != nil {
+				lastMove = lastMove.Next
+			}
+			lastMove.TerminatingResult = result
+			addCommentsAfter(lastMove, comments)
 		}
-		lastMove.TerminatingResult = result
-		lastMove.Comments = append(lastMove.Comments, p.parseOptCommentList()...)
 	}
 
 	if p.currentToken.Type == RAVEnd {
-		p.ravLevel--
 		p.nextToken()
 	} else {
-		fmt.Fprintf(p.cfg.LogFile, "Missing ')' to close variation.\n")
+		p.lexer.report("Missing ')' to close variation.")
 	}
 
 	variation.SuffixComment = p.parseOptCommentList()
 	return variation
-}
-
-// parseResult parses a game result.
-func (p *Parser) parseResult() string {
-	if p.currentToken.Type == TerminatingResult {
-		result := p.currentToken.TokenString
-		if p.ravLevel == 0 {
-			// Set to NoToken to help skip between games
-			p.currentToken = &Token{Type: NoToken}
-		} else {
-			p.nextToken()
-		}
-		return result
-	}
-	return ""
 }
 
 // ParseAllGames parses all games from the input.

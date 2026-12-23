@@ -1,6 +1,7 @@
 package matching
 
 import (
+	"slices"
 	"strings"
 	"unicode"
 )
@@ -75,4 +76,32 @@ func soundexCode(c byte) byte {
 // SoundexMatch checks if two names match via soundex.
 func SoundexMatch(name1, name2 string) bool {
 	return Soundex(name1) == Soundex(name2)
+}
+
+// soundexPartsMatch reports whether each part of the wanted name sounds like a
+// part of the full name, so "Fisher" matches "Fischer, Robert". A single letter
+// is an initial. It matches a part with the same first letter, but only when
+// another part of the name matches in full.
+func soundexPartsMatch(want, name string) bool {
+	parts := nameParts(name)
+	fullMatch := false
+	for _, w := range nameParts(want) {
+		switch {
+		case slices.ContainsFunc(parts, func(p string) bool {
+			return len(w) > 1 && len(p) > 1 && SoundexMatch(w, p)
+		}):
+			fullMatch = true
+		case slices.ContainsFunc(parts, func(p string) bool {
+			return (len(w) == 1 || len(p) == 1) && w[0] == p[0]
+		}):
+		default:
+			return false
+		}
+	}
+	return fullMatch
+}
+
+// nameParts splits a name into uppercase words.
+func nameParts(name string) []string {
+	return strings.FieldsFunc(strings.ToUpper(name), func(r rune) bool { return !unicode.IsLetter(r) })
 }

@@ -149,7 +149,7 @@ var (
 	ecoMaxHandles = flag.Int("eco-max-handles", 128, "Maximum open file handles for ECO splitting")
 
 	// Split output filename pattern
-	splitPattern = flag.String("splitpattern", "%s_%d.pgn", "Filename pattern for split output (use %s for base, %d for number)")
+	splitPattern = flag.String("splitpattern", defaultSplitPattern, "Filename pattern for split output (use %s for base, %d for number)")
 
 	// Chess960 support
 	chess960Mode = flag.Bool("chess960", false, "Enable Chess960 mode (use Shredder-FEN for castling)")

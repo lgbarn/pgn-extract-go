@@ -30,6 +30,9 @@ type Game struct {
 	// The move list of the game.
 	Moves *Move
 
+	// Syntax problems that the parser found in the game text.
+	ParseErrors []string
+
 	// Whether the moves have been checked.
 	MovesChecked bool
 

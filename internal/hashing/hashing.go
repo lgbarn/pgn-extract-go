@@ -2,7 +2,13 @@
 package hashing
 
 import (
+	"hash/fnv"
+	"io"
+	"maps"
+	"slices"
+
 	"github.com/lgbarn/pgn-extract-go/internal/chess"
+	"github.com/lgbarn/pgn-extract-go/internal/engine"
 )
 
 // DuplicateChecker defines the interface for duplicate detection implementations.
@@ -17,7 +23,8 @@ type DuplicateChecker interface {
 	UniqueCount() int
 }
 
-// DuplicateDetector tracks seen positions for duplicate game detection.
+// DuplicateDetector finds games that have the same moves and the same final
+// position. Games without moves are duplicates only when their tags are equal.
 type DuplicateDetector struct {
 	hashTable      map[uint64][]GameSignature
 	useExactMatch  bool
@@ -30,6 +37,7 @@ type GameSignature struct {
 	Hash      uint64
 	MoveCount int
 	WeakHash  chess.HashCode
+	Content   uint64 // hash of the position sequence, or of the tags without moves
 }
 
 // NewDuplicateDetector creates a new duplicate detector.
@@ -57,7 +65,9 @@ func (d *DuplicateDetector) CheckAndAdd(game *chess.Game, board *chess.Board) bo
 		Hash:      hash,
 		MoveCount: moveCount,
 		WeakHash:  weakHash,
+		Content:   contentHash(game),
 	}
+	hash ^= sig.Content // table key
 
 	// Check for duplicates
 	if existing, ok := d.hashTable[hash]; ok {
@@ -78,7 +88,7 @@ func (d *DuplicateDetector) CheckAndAdd(game *chess.Game, board *chess.Board) bo
 
 // signaturesMatch checks if two game signatures match.
 func (d *DuplicateDetector) signaturesMatch(a, b GameSignature) bool {
-	if a.Hash != b.Hash || a.WeakHash != b.WeakHash {
+	if a.Hash != b.Hash || a.WeakHash != b.WeakHash || a.Content != b.Content {
 		return false
 	}
 	return !d.useExactMatch || a.MoveCount == b.MoveCount
@@ -117,6 +127,20 @@ func countMoves(game *chess.Game) int {
 		count++
 	}
 	return count
+}
+
+// contentHash returns the hash of the position sequence that a replay of the game
+// stored in CumulativeHashValue. Without moves it returns a hash of the tags.
+func contentHash(game *chess.Game) uint64 {
+	if game.Moves != nil {
+		return uint64(game.CumulativeHashValue)
+	}
+
+	h := fnv.New64a()
+	for _, name := range slices.Sorted(maps.Keys(game.Tags)) {
+		io.WriteString(h, name+"\x00"+game.Tags[name]+"\x00") //nolint:errcheck,gosec // hash writes do not fail
+	}
+	return h.Sum64()
 }
 
 // HashType specifies what to hash for duplicate detection.
@@ -174,6 +198,7 @@ type FuzzyDuplicateDetector struct {
 	depth          int
 	positionHashes map[uint64][]gameAtDepth
 	duplicateCount int
+	maxCapacity    int // 0 = unlimited
 }
 
 // gameAtDepth stores game info along with position at the fuzzy depth.
@@ -219,7 +244,10 @@ func (d *FuzzyDuplicateDetector) CheckAndAdd(game *chess.Game, positions []uint6
 		}
 	}
 
-	// Add to hash table
+	// Add to hash table if not at capacity
+	if d.maxCapacity > 0 && len(d.positionHashes) >= d.maxCapacity {
+		return false
+	}
 	d.positionHashes[hashAtDepth] = append(d.positionHashes[hashAtDepth], info)
 	return false
 }
@@ -229,9 +257,42 @@ func (d *FuzzyDuplicateDetector) DuplicateCount() int {
 	return d.duplicateCount
 }
 
+// UniqueCount returns the number of unique games.
+func (d *FuzzyDuplicateDetector) UniqueCount() int {
+	count := 0
+	for _, games := range d.positionHashes {
+		count += len(games)
+	}
+	return count
+}
+
 // Depth returns the configured fuzzy depth.
 func (d *FuzzyDuplicateDetector) Depth() int {
 	return d.depth
+}
+
+// PlyDepthChecker is a DuplicateChecker that compares games by their position at
+// one ply. A game that ends before that ply is compared by its final position.
+type PlyDepthChecker struct {
+	*FuzzyDuplicateDetector
+}
+
+// NewPlyDepthChecker creates a checker for the position after depth plies.
+// maxCapacity of 0 means unlimited capacity.
+func NewPlyDepthChecker(depth, maxCapacity int) *PlyDepthChecker {
+	detector := NewFuzzyDuplicateDetector(depth)
+	detector.maxCapacity = maxCapacity
+	return &PlyDepthChecker{detector}
+}
+
+// CheckAndAdd replays the game to the configured ply and checks that position.
+func (c *PlyDepthChecker) CheckAndAdd(game *chess.Game, _ *chess.Board) bool {
+	board := engine.NewBoardForGame(game)
+	move := game.Moves
+	for ply := 0; ply < c.depth && move != nil && engine.ApplyMove(board, move); ply++ {
+		move = move.Next
+	}
+	return c.FuzzyDuplicateDetector.CheckAndAdd(game, []uint64{GenerateZobristHash(board)})
 }
 
 // SetupDuplicateDetector tracks seen starting positions for same-setup deletion.

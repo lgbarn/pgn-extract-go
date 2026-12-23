@@ -136,7 +136,7 @@ pgn-extract --validate games.pgn
 | Flag | Description |
 |------|-------------|
 | `-o file` | Output file (default: stdout) |
-| `-a` | Append to output file instead of overwrite |
+| `-a` | Append to the output file or split files instead of overwrite |
 | `-7` | Output only the Seven Tag Roster |
 | `--notags` | Don't output any tags |
 | `-w N` | Maximum line length (default: 80) |
@@ -204,8 +204,8 @@ pgn-extract --validate games.pgn
 
 | Flag | Description |
 |------|-------------|
-| `-z pattern` | Material balance to match (e.g., 'QR:qrr') |
-| `-y pattern` | Exact material balance to match |
+| `-z pattern` | Minimum material that a position must have (e.g., 'QR:qrr') |
+| `-y pattern` | Exact material that a position must have (kings are optional in the pattern) |
 | `-v file` | File with move sequences to match from the first move |
 | `--vanywhere` | Match the `-v` move sequences at any point in the game |
 | `-x file` | File with positional variations to match |
@@ -218,7 +218,6 @@ pgn-extract --validate games.pgn
 | `-d file` | Output duplicates to this file |
 | `-U` | Output only duplicates (suppress unique games) |
 | `-c file` | Check file for duplicate detection |
-| `-H hashcode` | Match positions by Polyglot hashcode |
 
 ### ECO Classification
 
@@ -231,24 +230,24 @@ pgn-extract --validate games.pgn
 | Flag | Description |
 |------|-------------|
 | `--plycount` | Add PlyCount tag |
-| `--fencomments` | Add FEN comment after each move |
-| `--hashcomments` | Add position hash after each move |
+| `--fencomments` | Add a FEN comment after each move (`fen` field with `-J`) |
+| `--hashcomments` | Add the position hash after each move (`hash` field with `-J`) |
 | `--addhashcode` | Add HashCode tag |
 
 ### Tag Management
 
 | Flag | Description |
 |------|-------------|
-| `--fixresulttags` | Fix inconsistent result tags |
+| `--fixresulttags` | Correct result tags that disagree with the final position or the result after the moves |
 | `--fixtagstrings` | Fix malformed tag strings |
 
 ### Validation
 
 | Flag | Description |
 |------|-------------|
-| `--strict` | Only output games that parse without errors |
+| `--strict` | Only output games that parse without errors and have the 7 required tags |
 | `--validate` | Verify all moves are legal |
-| `--fixable` | Attempt to fix common issues |
+| `--fixable` | Fix missing tags, result and date formats, and tag strings |
 
 ### Logging & Other
 
@@ -256,7 +255,7 @@ pgn-extract --validate games.pgn
 |------|-------------|
 | `-l file` | Write diagnostics to log file |
 | `-L file` | Append diagnostics to log file |
-| `-r` | Report errors without extracting games |
+| `-r` | Report parse errors and illegal moves without extracting games |
 | `-s` | Silent mode (no game count) |
 | `--workers N` | Number of parallel worker threads (0 = auto-detect from CPU cores) |
 | `-h` | Show help |
@@ -334,11 +333,11 @@ pgn-extract -7 games.pgn
 ### Material Matching
 
 ```bash
-# Find queen vs rook+bishop endgames
-pgn-extract -z "Q:rb" games.pgn
+# Find games where White gets a second queen
+pgn-extract -z "QQ" games.pgn
 
-# Find exact material balance
-pgn-extract -y "QRRBBNN:qrrbbnn" games.pgn
+# Find queen vs rook+bishop endgames without pawns
+pgn-extract -y "Q:rb" games.pgn
 ```
 
 ## Output Formats
@@ -361,18 +360,24 @@ Standard PGN format with configurable tag and move output:
 
 ### JSON
 
-Structured JSON with full game data:
+Structured JSON with full game data. One run writes one document, and all input files go into it. With `-#` or `-E`, each split file is one document:
 
 ```json
 {
-  "tags": {
-    "Event": "World Championship",
-    "White": "Spassky, Boris",
-    "Black": "Fischer, Robert"
-  },
-  "moves": [
-    {"san": "d4", "uci": "d2d4", "piece": "P"},
-    {"san": "Nf6", "uci": "g8f6", "piece": "N"}
+  "games": [
+    {
+      "tags": {
+        "Event": "World Championship",
+        "White": "Spassky, Boris",
+        "Black": "Fischer, Robert"
+      },
+      "moves": [
+        {"moveNumber": 1, "color": "white", "san": "d4", "uci": "d2d4", "from": "d2", "to": "d4", "piece": "pawn"},
+        {"color": "black", "san": "Nf6", "uci": "g8f6", "from": "g8", "to": "f6", "piece": "knight"}
+      ],
+      "result": "1-0",
+      "plyCount": 2
+    }
   ]
 }
 ```

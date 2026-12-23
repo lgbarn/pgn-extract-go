@@ -26,6 +26,12 @@ var (
 // initSelectionSets parses the selection flags into sets for O(1) lookup.
 // It returns an error if a range flag is not valid.
 func initSelectionSets() error {
+	if err := checkGameNumbers(*selectOnly); err != nil {
+		return fmt.Errorf("invalid -selectonly %q: %w", *selectOnly, err)
+	}
+	if err := checkGameNumbers(*skipMatching); err != nil {
+		return fmt.Errorf("invalid -skipmatching %q: %w", *skipMatching, err)
+	}
 	if *selectOnly != "" {
 		selectOnlySet = parseIntSet(*selectOnly)
 	}
@@ -41,6 +47,19 @@ func initSelectionSets() error {
 	if *moveRange != "" {
 		if parsedMoveRange, err = parseRange(*moveRange); err != nil {
 			return fmt.Errorf("invalid --moverange %q: %w", *moveRange, err)
+		}
+	}
+	return nil
+}
+
+// checkGameNumbers reports an item in a comma-separated list that is not a game number.
+func checkGameNumbers(list string) error {
+	if list == "" {
+		return nil
+	}
+	for part := range strings.SplitSeq(list, ",") {
+		if n, err := strconv.Atoi(strings.TrimSpace(part)); err != nil || n < 1 {
+			return fmt.Errorf("%q is not a game number", strings.TrimSpace(part))
 		}
 	}
 	return nil
@@ -97,18 +116,25 @@ func applyFilters(game *chess.Game, ctx *ProcessingContext) FilterResult {
 	if *fixableMode {
 		fixGame(game)
 	}
+	if ctx.cfg.Annotation.FixResultTags {
+		fixResultTag(game)
+		reconcileResult(game)
+	}
+	if ctx.cfg.Annotation.FixTagStrings {
+		cleanAllTags(game)
+	}
 
 	if failed := applyValidation(game); failed != nil {
 		return *failed
 	}
+	if *reportOnly {
+		if validResult := validateGame(game); !validResult.Valid {
+			result.ErrorMessage = validResult.ErrorMsg
+		}
+	}
 
 	if ctx.ecoClassifier != nil {
 		ctx.ecoClassifier.AddECOTags(game)
-	}
-
-	// Check for same-setup duplicates (deleteSameSetup flag)
-	if ctx.setupDetector != nil && ctx.setupDetector.CheckAndAdd(game) {
-		return FilterResult{Matched: false}
 	}
 
 	// Apply tag and pattern filters
@@ -356,7 +382,7 @@ func applyGameInfoFilters(info *GameAnalysis) bool {
 
 // checkPieceCount checks if the game ever reaches a position with exactly N pieces.
 func checkPieceCount(game *chess.Game, targetCount int) bool {
-	board := engine.MustBoardFromFEN(engine.InitialFEN)
+	board := engine.NewBoardForGame(game)
 
 	// Check initial position
 	if countPieces(board) == targetCount {
@@ -432,6 +458,16 @@ func addAnnotations(game *chess.Game, result *FilterResult, cfg *config.Config) 
 	}
 }
 
+// updateAnnotations corrects the PlyCount and HashCode tags of a game whose moves
+// changed after the filters.
+func updateAnnotations(game *chess.Game, cfg *config.Config) {
+	result := FilterResult{PlyCount: processing.CountPlies(game)}
+	if cfg.Annotation.AddHashTag {
+		result.Board = replayGame(game)
+	}
+	addAnnotations(game, &result, cfg)
+}
+
 // parseElo parses an Elo rating string to int
 func parseElo(s string) int {
 	if s == "" || s == "-" || s == "?" {
@@ -479,32 +515,34 @@ func checkGamePosition(position int) bool {
 	return true
 }
 
-// truncateMoves applies move truncation options to the game.
-// This modifies the game's move list based on dropPly, startPly, plyLimit.
-func truncateMoves(game *chess.Game) {
-	if *dropPly <= 0 && *startPly <= 0 && *plyLimit <= 0 && *dropBefore == "" {
-		return
-	}
-
-	// Handle dropBefore - find comment matching the string
-	dropBeforePly := 0
+// truncateMoves applies the -dropply, -startply, -dropbefore and -plylimit options.
+// When it removes moves from the start, it stores the new start position in the FEN
+// tag. It returns true if it changed the game.
+func truncateMoves(game *chess.Game) bool {
+	skip := max(*dropPly, *startPly-1, 0)
 	if *dropBefore != "" {
-		dropBeforePly = findCommentPly(game, *dropBefore)
+		skip = max(skip, findCommentPly(game, *dropBefore)-1)
+	}
+	limit := max(*plyLimit, 0)
+	if (skip == 0 && limit == 0) || game.Moves == nil {
+		return false
 	}
 
-	// Calculate effective start ply
-	effectiveStart := max(*startPly, *dropPly, 0)
-	if dropBeforePly > effectiveStart {
-		effectiveStart = dropBeforePly
+	if skip > 0 {
+		board := engine.NewBoardForGame(game)
+		for move, ply := game.Moves, 0; move != nil && ply < skip; move, ply = move.Next, ply+1 {
+			if !engine.ApplyMove(board, move) {
+				skip = 0 // the start position is not known, so keep the moves
+				break
+			}
+		}
+		if skip > 0 {
+			game.Tags["SetUp"] = "1"
+			game.Tags["FEN"] = engine.BoardToFEN(board)
+		}
 	}
-
-	// Calculate effective limit
-	effectiveLimit := max(*plyLimit, 0)
-
-	// Apply truncation
-	if effectiveStart > 0 || effectiveLimit > 0 {
-		game.Moves = truncateMoveList(game.Moves, effectiveStart, effectiveLimit)
-	}
+	game.Moves = truncateMoveList(game.Moves, skip, limit)
+	return true
 }
 
 // findCommentPly finds the ply number where a comment contains the given string.

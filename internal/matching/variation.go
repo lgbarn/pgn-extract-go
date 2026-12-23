@@ -118,31 +118,27 @@ func (vm *VariationMatcher) matchMoveSequence(game *chess.Game, seq []string) bo
 		return true
 	}
 
-	seqIdx := 0
 	for move := game.Moves; move != nil; move = move.Next {
-		// Normalize both move texts for comparison
-		gameMoveText := normalizeMove(move.Text)
-		seqMoveText := normalizeMove(seq[seqIdx])
-
-		if gameMoveText == seqMoveText {
-			seqIdx++
-			if seqIdx >= len(seq) {
-				return true // Found complete sequence
-			}
-		} else {
-			if !vm.matchAnywhere {
-				return false
-			}
-			// Reset if this isn't a contiguous match
-			seqIdx = 0
-			// Check if current move starts the sequence
-			if normalizeMove(move.Text) == normalizeMove(seq[0]) {
-				seqIdx = 1
-			}
+		if startsWithSequence(move, seq) {
+			return true
+		}
+		if !vm.matchAnywhere {
+			return false
 		}
 	}
 
 	return false
+}
+
+// startsWithSequence reports whether the moves from move onward start with seq.
+func startsWithSequence(move *chess.Move, seq []string) bool {
+	for _, text := range seq {
+		if move == nil || normalizeMove(move.Text) != normalizeMove(text) {
+			return false
+		}
+		move = move.Next
+	}
+	return true
 }
 
 // matchPositionSequence checks if the game passes through all positions in sequence.
@@ -184,11 +180,13 @@ func parseMoveSequence(line string) []string {
 	var moves []string
 
 	for part := range strings.FieldsSeq(line) {
-		// Skip move numbers (1. 2. etc) and ellipsis
-		if len(part) > 0 && (part[len(part)-1] == '.' || strings.Contains(part, "...")) {
-			continue
+		// Remove a move number with its dots ("1.", "1...", "1.e4", "...")
+		if i := strings.LastIndexByte(part, '.'); i >= 0 && strings.Trim(part[:i], "0123456789.") == "" {
+			part = part[i+1:]
 		}
-		moves = append(moves, part)
+		if part != "" {
+			moves = append(moves, part)
+		}
 	}
 
 	return moves

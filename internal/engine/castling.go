@@ -3,29 +3,26 @@ package engine
 import "github.com/lgbarn/pgn-extract-go/internal/chess"
 
 // applyCastle applies a castling move.
+// It returns false if the king and the rook are not on their squares.
 func applyCastle(board *chess.Board, kingside bool) bool {
 	colour := board.ToMove
-	rank, kingFromCol, kingSideCastle, queenSideCastle := getCastlingInfo(board, colour)
+	rank, kingFromCol, rookFromCol := CastlingSquares(board, kingside)
 
-	var kingToCol, rookFromCol, rookToCol chess.Col
-	if kingside {
-		kingToCol = 'g'
-		rookFromCol = kingSideCastle
-		rookToCol = 'f'
-	} else {
-		kingToCol = 'c'
-		rookFromCol = queenSideCastle
-		rookToCol = 'd'
+	kingToCol, rookToCol := chess.Col('g'), chess.Col('f')
+	if !kingside {
+		kingToCol, rookToCol = 'c', 'd'
 	}
 
-	// Move king
-	king := board.Get(kingFromCol, rank)
-	board.Set(kingFromCol, rank, chess.Empty)
-	board.Set(kingToCol, rank, king)
+	king := chess.MakeColouredPiece(colour, chess.King)
+	rook := chess.MakeColouredPiece(colour, chess.Rook)
+	if board.Get(kingFromCol, rank) != king || board.Get(rookFromCol, rank) != rook {
+		return false
+	}
 
-	// Move rook
-	rook := board.Get(rookFromCol, rank)
+	// Clear both squares first. In Chess960 a piece can move to the square of the other.
+	board.Set(kingFromCol, rank, chess.Empty)
 	board.Set(rookFromCol, rank, chess.Empty)
+	board.Set(kingToCol, rank, king)
 	board.Set(rookToCol, rank, rook)
 
 	// Update king position and remove castling rights
@@ -47,6 +44,22 @@ func applyCastle(board *chess.Board, kingside bool) bool {
 	board.ToMove = colour.Opposite()
 
 	return true
+}
+
+// CastlingSquares returns the rank and the files where the king and the rook of the
+// side to move start to castle. The rook file is 0 if it is not known.
+func CastlingSquares(board *chess.Board, kingside bool) (rank chess.Rank, kingCol, rookCol chess.Col) {
+	rank, kingCol, rookCol, queenSideRook := getCastlingInfo(board, board.ToMove)
+	usualRookCol := chess.Col('h')
+	if !kingside {
+		rookCol, usualRookCol = queenSideRook, 'a'
+	}
+
+	// Some FEN tags omit the castling right. Use the usual rook square then.
+	if rookCol == 0 && kingCol == 'e' {
+		rookCol = usualRookCol
+	}
+	return rank, kingCol, rookCol
 }
 
 // getCastlingInfo returns castling-related board state for a colour.

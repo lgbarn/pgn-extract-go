@@ -135,6 +135,8 @@ func (e *Evaluator) evalComparison(c *ComparisonNode) bool {
 		return left >= right
 	case "==":
 		return left == right
+	case "!=":
+		return left != right
 	default:
 		return false
 	}
