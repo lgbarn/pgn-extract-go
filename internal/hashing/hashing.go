@@ -12,11 +12,12 @@ import (
 )
 
 // DuplicateChecker defines the interface for duplicate detection implementations.
-// Both DuplicateDetector and ThreadSafeDuplicateDetector implement this interface.
 type DuplicateChecker interface {
 	// CheckAndAdd checks if a game is a duplicate and adds it to the hash table.
-	// Replay the game first (processing.ReplayGame or AnalyzeGame): the check reads
-	// the final position and the CumulativeHashValue that the replay sets.
+	// Replay the game first (processing.ReplayGame or AnalyzeGame): DuplicateDetector
+	// and ThreadSafeDuplicateDetector read the final position and the
+	// CumulativeHashValue that the replay sets. PlyDepthChecker replays the game itself
+	// and ignores the board.
 	// Returns true if the game is a duplicate.
 	CheckAndAdd(game *chess.Game, board *chess.Board) bool
 	// DuplicateCount returns the number of duplicates detected.
@@ -197,96 +198,19 @@ func (gh *GameHasher) hashMoveSequence(game *chess.Game) uint64 {
 	return hash
 }
 
-// FuzzyDuplicateDetector detects duplicates based on position at a specific ply depth.
-type FuzzyDuplicateDetector struct {
-	depth          int
-	positionHashes map[uint64][]gameAtDepth
-	duplicateCount int
-	maxCapacity    int // 0 = unlimited
-}
-
-// gameAtDepth stores game info along with position at the fuzzy depth.
-type gameAtDepth struct {
-	hash      uint64
-	moveCount int
-}
-
-// NewFuzzyDuplicateDetector creates a new fuzzy duplicate detector with the given depth.
-func NewFuzzyDuplicateDetector(depth int) *FuzzyDuplicateDetector {
-	return &FuzzyDuplicateDetector{
-		depth:          depth,
-		positionHashes: make(map[uint64][]gameAtDepth),
-	}
-}
-
-// CheckAndAdd checks if a game is a duplicate at the fuzzy depth and adds it.
-// Returns true if this is a duplicate.
-func (d *FuzzyDuplicateDetector) CheckAndAdd(game *chess.Game, positions []uint64) bool {
-	// Get position hash at the specified depth
-	var hashAtDepth uint64
-	if d.depth > 0 && d.depth < len(positions) {
-		hashAtDepth = positions[d.depth]
-	} else if len(positions) > 0 {
-		// Use last position if depth exceeds game length
-		hashAtDepth = positions[len(positions)-1]
-	} else {
-		return false
-	}
-
-	info := gameAtDepth{
-		hash:      hashAtDepth,
-		moveCount: len(positions) - 1, // -1 because positions includes initial position
-	}
-
-	// Check for duplicates
-	if existing, ok := d.positionHashes[hashAtDepth]; ok {
-		for _, e := range existing {
-			if e.hash == info.hash {
-				d.duplicateCount++
-				return true
-			}
-		}
-	}
-
-	// Add to hash table if not at capacity
-	if d.maxCapacity > 0 && len(d.positionHashes) >= d.maxCapacity {
-		return false
-	}
-	d.positionHashes[hashAtDepth] = append(d.positionHashes[hashAtDepth], info)
-	return false
-}
-
-// DuplicateCount returns the number of fuzzy duplicates detected.
-func (d *FuzzyDuplicateDetector) DuplicateCount() int {
-	return d.duplicateCount
-}
-
-// UniqueCount returns the number of unique games.
-func (d *FuzzyDuplicateDetector) UniqueCount() int {
-	count := 0
-	for _, games := range d.positionHashes {
-		count += len(games)
-	}
-	return count
-}
-
-// Depth returns the configured fuzzy depth.
-func (d *FuzzyDuplicateDetector) Depth() int {
-	return d.depth
-}
-
 // PlyDepthChecker is a DuplicateChecker that compares games by their position at
 // one ply. A game that ends before that ply is compared by its final position.
 type PlyDepthChecker struct {
-	*FuzzyDuplicateDetector
+	depth          int
+	seen           map[uint64]struct{} // Position hashes
+	duplicateCount int
+	maxCapacity    int // 0 = unlimited
 }
 
 // NewPlyDepthChecker creates a checker for the position after depth plies.
 // maxCapacity of 0 means unlimited capacity.
 func NewPlyDepthChecker(depth, maxCapacity int) *PlyDepthChecker {
-	detector := NewFuzzyDuplicateDetector(depth)
-	detector.maxCapacity = maxCapacity
-	return &PlyDepthChecker{detector}
+	return &PlyDepthChecker{depth: depth, seen: make(map[uint64]struct{}), maxCapacity: maxCapacity}
 }
 
 // CheckAndAdd replays the game to the configured ply and checks that position.
@@ -296,7 +220,26 @@ func (c *PlyDepthChecker) CheckAndAdd(game *chess.Game, _ *chess.Board) bool {
 	for ply := 0; ply < c.depth && move != nil && engine.ApplyMove(board, move); ply++ {
 		move = move.Next
 	}
-	return c.FuzzyDuplicateDetector.CheckAndAdd(game, []uint64{GenerateZobristHash(board)})
+
+	hash := GenerateZobristHash(board)
+	if _, duplicate := c.seen[hash]; duplicate {
+		c.duplicateCount++
+		return true
+	}
+	if c.maxCapacity <= 0 || len(c.seen) < c.maxCapacity {
+		c.seen[hash] = struct{}{}
+	}
+	return false
+}
+
+// DuplicateCount returns the number of duplicates detected.
+func (c *PlyDepthChecker) DuplicateCount() int {
+	return c.duplicateCount
+}
+
+// UniqueCount returns the number of positions stored.
+func (c *PlyDepthChecker) UniqueCount() int {
+	return len(c.seen)
 }
 
 // SetupDuplicateDetector tracks seen starting positions for same-setup deletion.

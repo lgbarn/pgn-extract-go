@@ -23,7 +23,7 @@ func (e *Evaluator) evalPiece(args []Node) bool {
 		return false
 	}
 
-	squares := e.parseSquareSet(squareArg.Designator)
+	squares := parseSquareSet(squareArg.Designator)
 	if len(squares) == 0 {
 		return false
 	}

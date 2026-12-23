@@ -12,6 +12,9 @@ import (
 	"github.com/lgbarn/pgn-extract-go/internal/config"
 )
 
+// maxProblems limits the problems that a game keeps. The log receives all of them.
+const maxProblems = 10
+
 // Lexer tokenizes PGN input.
 type Lexer struct {
 	reader   *bufio.Reader
@@ -22,7 +25,7 @@ type Lexer struct {
 	lastMove string
 	eof      bool
 	err      error    // Read error other than io.EOF
-	problems []string // Syntax problems since the last call of takeProblems
+	problems []string // First syntax problems since the last call of takeProblems
 	cfg      *config.Config
 
 	// Comment nesting depth
@@ -170,10 +173,13 @@ func (l *Lexer) readLine() bool {
 	return true
 }
 
-// report writes a syntax problem to the log and keeps it for takeProblems.
+// report writes a syntax problem to the log. It keeps the first problems for
+// takeProblems.
 func (l *Lexer) report(format string, args ...any) {
 	problem := fmt.Sprintf(format, args...)
-	l.problems = append(l.problems, problem)
+	if len(l.problems) < maxProblems {
+		l.problems = append(l.problems, problem)
+	}
 	if !l.cfg.SkippingCurrentGame {
 		fmt.Fprintln(l.cfg.LogFile, problem)
 	}

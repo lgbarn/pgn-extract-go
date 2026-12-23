@@ -16,7 +16,6 @@ const maxVariationDepth = 500
 type Parser struct {
 	lexer        *Lexer
 	currentToken *Token
-	ravLevel     uint
 	ravDepth     int              // Current parseVariant recursion depth
 	nextComments []*chess.Comment // Comments that belong to the next game
 	cfg          *config.Config
@@ -44,7 +43,6 @@ func (p *Parser) nextToken() {
 // ended the input, if any.
 func (p *Parser) ParseGame() (*chess.Game, error) {
 	// An unclosed variation in the last game must not affect this one
-	p.ravLevel = 0
 	p.ravDepth = 0
 	p.lexer.RestartForNewGame()
 
@@ -59,6 +57,12 @@ func (p *Parser) ParseGame() (*chess.Game, error) {
 	game.PrefixComment = append(p.nextComments, p.skipToNextGame()...)
 	p.nextComments = nil
 	game.StartLine = p.currentToken.Line
+
+	// Text before the tags of a game is not a problem of that game. Without tags, the
+	// text can be a bad first move, so the game keeps the problem.
+	if p.currentToken.Type == TagToken {
+		p.lexer.takeProblems()
+	}
 
 	// Parse tags
 	p.parseOptTagList(game)
@@ -228,7 +232,7 @@ func (p *Parser) skipToMove() []*chess.Comment {
 			p.skipVariant()
 			continue
 		case RAVEnd:
-			if p.ravLevel > 0 {
+			if p.ravDepth > 0 {
 				return comments
 			}
 			p.lexer.report("Unexpected ')' on line %d.", p.currentToken.Line)
@@ -287,7 +291,7 @@ func (p *Parser) parseMoveUnit() *chess.Move {
 	p.parseCheckSymbols(move)
 
 	// Check for null move restriction
-	if move.Class == chess.NullMove && p.ravLevel == 0 && !p.cfg.AllowNullMoves {
+	if move.Class == chess.NullMove && p.ravDepth == 0 && !p.cfg.AllowNullMoves {
 		p.lexer.report("Null moves (--) only allowed in variations.")
 	}
 
@@ -394,12 +398,8 @@ func (p *Parser) parseVariant() *chess.Variation {
 		return nil
 	}
 
-	p.ravLevel++
 	p.ravDepth++
-	defer func() {
-		p.ravLevel--
-		p.ravDepth--
-	}()
+	defer func() { p.ravDepth-- }()
 	p.nextToken()
 
 	moves, comments := p.parseMoveList()

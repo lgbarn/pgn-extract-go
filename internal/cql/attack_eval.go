@@ -57,7 +57,7 @@ func (e *Evaluator) evalAttackOnPiece(attackerDesig, targetDesig string) bool {
 // evalAttackOnSquare checks if attacker pieces attack given squares.
 func (e *Evaluator) evalAttackOnSquare(attackerDesig, squareDesig string) bool {
 	attackerPieces := e.parsePieceDesignator(attackerDesig)
-	squares := e.parseSquareSet(squareDesig)
+	squares := parseSquareSet(squareDesig)
 
 	for _, sq := range squares {
 		if e.isAttackedByPieces(sq.col, sq.rank, attackerPieces) {
@@ -195,7 +195,7 @@ func (e *Evaluator) anyPair(from, to Node, match func(dCol, dRank int) bool) boo
 func (e *Evaluator) locate(node Node) []square {
 	switch n := node.(type) {
 	case *SquareNode:
-		return e.parseSquareSet(n.Designator)
+		return parseSquareSet(n.Designator)
 	case *PieceNode:
 		pieces := e.parsePieceDesignator(n.Designator)
 		var squares []square

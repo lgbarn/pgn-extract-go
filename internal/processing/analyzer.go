@@ -299,6 +299,7 @@ func copyMoveWithoutVariations(m *chess.Move) *chess.Move {
 	newMove.ToCol = m.ToCol
 	newMove.ToRank = m.ToRank
 	newMove.CapturedPiece = m.CapturedPiece
+	newMove.TerminatingResult = m.TerminatingResult
 	// Copy NAGs
 	for _, nag := range m.NAGs {
 		if nag != nil {

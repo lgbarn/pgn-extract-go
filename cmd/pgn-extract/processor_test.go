@@ -436,6 +436,56 @@ func TestECOSplitWriter_LRU_ReopensEvictedFile(t *testing.T) {
 	}
 }
 
+// A JSON file that is closed and reopened must still be one document.
+func TestECOSplitWriter_LRU_ReopensEvictedJSONFile(t *testing.T) {
+	baseName := filepath.Join(t.TempDir(), "eco")
+	cfg := config.NewConfig()
+	cfg.OutputFile = os.Stdout
+	cfg.Output.JSONFormat = true
+
+	writer := NewECOSplitWriter(baseName, 3, cfg, 1) // each new file closes the one before it
+	for _, eco := range []string{"A00", "B00", "A00"} {
+		if err := writer.WriteGame(makeMinimalGame(eco)); err != nil {
+			t.Fatalf("WriteGame(%s) failed: %v", eco, err)
+		}
+	}
+	if err := writer.Close(); err != nil {
+		t.Fatalf("Close failed: %v", err)
+	}
+
+	if got := gamesInJSON(t, []byte(readTestFile(t, baseName+"_A00.json"))); got != 2 {
+		t.Errorf("A00 file has %d games, want 2", got)
+	}
+}
+
+func TestFailedWriteToAnExtraOutputFileFailsTheRun(t *testing.T) {
+	file, err := os.Create(filepath.Join(t.TempDir(), "dup.pgn"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := file.Close(); err != nil { // so that each write fails
+		t.Fatal(err)
+	}
+	cfg := config.NewConfig()
+	cfg.Duplicate.DuplicateFile = file
+	cfg.NonMatchingFile = file
+
+	for name, write := range map[string]func(*chess.Game, *config.Config){
+		"duplicate game": outputDuplicateGame, "game that does not match": outputNonMatchingGame,
+	} {
+		t.Run(name, func(t *testing.T) {
+			before := runFailed.Swap(false)
+			defer runFailed.Store(before)
+
+			write(makeMinimalGame("A00"), cfg)
+
+			if !runFailed.Load() {
+				t.Error("the run has no failure after a write to a closed file")
+			}
+		})
+	}
+}
+
 // TestECOSplitWriter_LRU_UnlimitedWhenHigh verifies that when maxHandles
 // is high, all handles remain open without eviction.
 func TestECOSplitWriter_LRU_UnlimitedWhenHigh(t *testing.T) {

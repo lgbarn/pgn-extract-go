@@ -18,10 +18,52 @@ func FindSource(board *chess.Board, move *chess.Move) (chess.Col, chess.Rank) {
 	}
 }
 
+// resolveCoordinateMove finds the piece of a move such as g1f3. The parser reads a
+// move without a piece letter as a pawn move, but UCI and long algebraic text omit
+// the letter for all pieces. If another piece of the side to move is on the source
+// square, the result is a copy of the move with the correct class and piece.
+func resolveCoordinateMove(board *chess.Board, move *chess.Move) *chess.Move {
+	if move.Class != chess.PawnMove || move.FromCol == 0 || move.FromRank == 0 ||
+		!isOwnPiece(board, move.FromCol, move.FromRank, board.ToMove) {
+		return move
+	}
+	piece := chess.ExtractPiece(board.Get(move.FromCol, move.FromRank))
+	if piece == chess.Pawn {
+		return move
+	}
+
+	resolved := *move
+	resolved.PieceToMove = piece
+	resolved.Class = chess.PieceMove
+	if piece == chess.King {
+		if isCoordinateCastle(board, move, true) {
+			resolved.Class = chess.KingsideCastle
+		} else if isCoordinateCastle(board, move, false) {
+			resolved.Class = chess.QueensideCastle
+		}
+	}
+	return &resolved
+}
+
+// isCoordinateCastle reports whether a king move is castling to the given side. The
+// king moves two files from the e file, or in Chess960 to its own castling rook.
+func isCoordinateCastle(board *chess.Board, move *chess.Move, kingside bool) bool {
+	rank, kingCol, rookCol := CastlingSquares(board, kingside)
+	if move.FromCol != kingCol || move.FromRank != rank || move.ToRank != rank {
+		return false
+	}
+	toCol := chess.Col('g')
+	if !kingside {
+		toCol = 'c'
+	}
+	return move.ToCol == rookCol || (kingCol == 'e' && move.ToCol == toCol)
+}
+
 // CapturedPiece returns the type of the piece that the move captures.
 // It returns chess.Empty if the move is not a capture. The board must show the
 // position before the move.
 func CapturedPiece(board *chess.Board, move *chess.Move) chess.Piece {
+	move = resolveCoordinateMove(board, move)
 	switch move.Class {
 	case chess.KingsideCastle, chess.QueensideCastle, chess.NullMove:
 		return chess.Empty
@@ -53,6 +95,7 @@ func IsLegalMove(board *chess.Board, move *chess.Move) bool {
 		return false
 	}
 
+	move = resolveCoordinateMove(board, move)
 	switch move.Class {
 	case chess.NullMove:
 		return true

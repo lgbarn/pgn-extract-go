@@ -369,5 +369,5 @@ func isSquareSet(desig string) bool {
 	if desig == "." {
 		return true
 	}
-	return squarePattern.MatchString(desig) && len((*Evaluator)(nil).parseSquareSet(desig)) > 0
+	return squarePattern.MatchString(desig) && len(parseSquareSet(desig)) > 0
 }

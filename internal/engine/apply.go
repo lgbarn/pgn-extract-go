@@ -10,6 +10,7 @@ func ApplyMove(board *chess.Board, move *chess.Move) bool {
 	if move == nil {
 		return false
 	}
+	move = resolveCoordinateMove(board, move)
 
 	switch move.Class {
 	case chess.NullMove:
