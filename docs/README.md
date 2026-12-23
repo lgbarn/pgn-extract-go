@@ -144,6 +144,8 @@ pgn-extract-go [options] [input-files...]
 - **options**: Flags that control behavior (start with `-` or `--`)
 - **input-files**: One or more PGN files to process
 
+Options and input files can be in any order. After `--`, the program reads all arguments as file names.
+
 If no input files are given, the program reads from standard input.
 
 ### Reading from Standard Input
@@ -198,7 +200,7 @@ Find games where a player appears as either White or Black:
 pgn-extract-go -p "Kasparov" games.pgn
 ```
 
-The search matches partial names and is case-sensitive.
+The search matches partial names and ignores case.
 
 #### Filter by Color
 
@@ -273,7 +275,7 @@ For complex filtering, create a file with tag criteria:
 
 ```
 # tags.txt
-White "Carlsen"
+White "Carlsen, Magnus"
 Date >= "2020"
 Result "1-0"
 ```
@@ -283,6 +285,8 @@ Then use it:
 ```bash
 pgn-extract-go -t tags.txt games.pgn
 ```
+
+A criterion without an operator, or with `=`, compares the full tag value and ignores case. Use `--tagsubstr` to match a part of the value, for example `White "Carlsen"`.
 
 ### Combining Filters
 
@@ -305,6 +309,12 @@ pgn-extract-go -o output.pgn games.pgn
 ```
 
 Without `-o`, output goes to standard output (the terminal).
+
+The program does not write to a file that it also reads. It stops with exit status 1 and does not change the file. There is one exception: with `-a`, the output file can be the check file (`-c`), so that you can add only the new games to a collection:
+
+```bash
+pgn-extract-go -D -c collection.pgn -a -o collection.pgn new.pgn
+```
 
 ### Move Notation Formats
 
@@ -848,6 +858,7 @@ pgn-extract-go --fixable --validate -o verified.pgn dirty.pgn
 | `-Te <code>` | Filter by ECO code prefix |
 | `-Tr <result>` | Filter by result |
 | `-Tf <fen>` | Filter by FEN position |
+| `--tagsubstr` | Match a part of the tag value for `=` criteria in the `-t` file |
 | `-S` | Use Soundex for player name matching |
 | `-n` | Negate match (output non-matching games) |
 | `--stopafter <n>` | Stop after outputting n games |

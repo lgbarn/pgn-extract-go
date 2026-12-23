@@ -45,7 +45,7 @@ var (
 	fenFilter    = flag.String("Tf", "", "Filter by FEN position")
 	negateMatch  = flag.Bool("n", false, "Output games that DON'T match criteria")
 	useSoundex   = flag.Bool("S", false, "Use Soundex for player name matching")
-	tagSubstring = flag.Bool("tagsubstr", false, "Match tag values anywhere (substring)")
+	tagSubstring = flag.Bool("tagsubstr", false, "Match a part of the tag value for = criteria in the -t file")
 
 	// Ply/move bounds
 	minPly    = flag.Int("minply", 0, "Minimum ply count")
@@ -142,7 +142,7 @@ var (
 	// File input options
 	fileListFile = flag.String("f", "", "File containing list of PGN files to process (one per line)")
 	// Note: -A flag is handled manually before flag.Parse() in loadArgsFromFileIfSpecified
-	_ = flag.String("A", "", "File containing command-line arguments (one per line, # for comments)")
+	argsFile = flag.String("A", "", "File containing command-line arguments (one per line, # for comments)")
 
 	// ECO-based output splitting
 	ecoSplit      = flag.Int("E", 0, "Split output by ECO code: 1=A-E, 2=A0-E9, 3=A00-E99")

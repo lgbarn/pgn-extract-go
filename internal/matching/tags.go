@@ -60,7 +60,7 @@ func (tm *TagMatcher) SetUseSoundex(use bool) {
 	tm.useSoundex = use
 }
 
-// SetSubstringMatch enables substring matching for all tag values.
+// SetSubstringMatch makes equality criteria match any part of the tag value.
 func (tm *TagMatcher) SetSubstringMatch(use bool) {
 	tm.substringMatch = use
 }
@@ -87,8 +87,9 @@ func (tm *TagMatcher) AddCriterion(tagName, value string, op TagOperator) error 
 		c.Soundex = Soundex(value)
 	}
 
-	// Pre-compute lowercase for contains matching
-	if op == OpContains {
+	// Pre-compute lowercase for contains matching. OpEqual also uses it when
+	// SetSubstringMatch is on.
+	if op == OpContains || op == OpEqual {
 		c.LowerValue = strings.ToLower(value)
 	}
 
@@ -206,6 +207,9 @@ func (tm *TagMatcher) matchCriterion(game *chess.Game, c *TagCriterion) bool {
 func (tm *TagMatcher) matchValue(tagValue string, c *TagCriterion) bool {
 	switch c.Operator {
 	case OpNone, OpEqual:
+		if tm.substringMatch {
+			return strings.Contains(strings.ToLower(tagValue), c.LowerValue)
+		}
 		return strings.EqualFold(tagValue, c.Value)
 
 	case OpNotEqual:
