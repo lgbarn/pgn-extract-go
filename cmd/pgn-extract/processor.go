@@ -287,17 +287,19 @@ const parseBatchSize = 512
 
 // processStream parses and outputs the games from r in batches. It stops
 // reading when -stopafter is satisfied, so total counts only the games read.
-// JSON output is one document, so JSON mode uses a single batch.
+// JSON output is one document, so JSON mode uses a single batch. Split output
+// also does, because a split file can replace the input file.
 func processStream(r io.Reader, name string, ctx *ProcessingContext) (total, outputGames, duplicates int) {
 	cfg := ctx.cfg
 	cfg.CurrentInputFile = name
 
 	limit := parseBatchSize
-	if cfg.Output.JSONFormat {
+	_, split := cfg.OutputFile.(*SplitWriter)
+	if cfg.Output.JSONFormat || split || ctx.ecoSplitWriter != nil {
 		limit = 0
 	}
 
-	p := parser.NewParser(r, cfg)
+	p := parser.NewParser(limitToCurrentSize(r), cfg)
 	for more := true; more; {
 		var games []*chess.Game
 		games, more = parseBatch(p, name, cfg, total, limit)
@@ -312,6 +314,24 @@ func processStream(r io.Reader, name string, ctx *ProcessingContext) (total, out
 		}
 	}
 	return total, outputGames, duplicates
+}
+
+// limitToCurrentSize stops a regular file at its current size. Output can go to
+// the file that is being read, and the parser must not read that output.
+func limitToCurrentSize(r io.Reader) io.Reader {
+	file, ok := r.(*os.File)
+	if !ok {
+		return r
+	}
+	info, err := file.Stat()
+	if err != nil || !info.Mode().IsRegular() {
+		return r
+	}
+	offset, err := file.Seek(0, io.SeekCurrent)
+	if err != nil {
+		return r
+	}
+	return io.LimitReader(file, info.Size()-offset)
 }
 
 // parseBatch parses up to limit games, or all games when limit is 0.
