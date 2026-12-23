@@ -1,7 +1,9 @@
 package output
 
 import (
+	"bufio"
 	"encoding/json"
+	"fmt"
 	"io"
 	"maps"
 
@@ -52,14 +54,26 @@ func OutputGameJSON(game *chess.Game, cfg *config.Config) {
 
 // OutputGamesJSON outputs multiple games as a JSON array.
 func OutputGamesJSON(games []*chess.Game, cfg *config.Config, w io.Writer) {
-	jsonGames := make([]*JSONGame, len(games))
-	for i, game := range games {
-		jsonGames[i] = GameToJSON(game, cfg)
+	// The text matches an indented JSONOutput. Each game is encoded alone, so
+	// only one converted game is in memory at a time.
+	bw := bufio.NewWriter(w)
+	defer bw.Flush() //nolint:errcheck // write errors are not reported here
+
+	if len(games) == 0 {
+		fmt.Fprint(bw, "{\n  \"games\": []\n}\n")
+		return
 	}
 
-	enc := json.NewEncoder(w)
-	enc.SetIndent("", "  ")
-	enc.Encode(&JSONOutput{Games: jsonGames}) //nolint:gosec // G104: error handled via writer
+	separator := "{\n  \"games\": [\n    "
+	for _, game := range games {
+		data, err := json.MarshalIndent(GameToJSON(game, cfg), "    ", "  ")
+		if err != nil {
+			return
+		}
+		fmt.Fprintf(bw, "%s%s", separator, data)
+		separator = ",\n    "
+	}
+	fmt.Fprint(bw, "\n  ]\n}\n")
 }
 
 // GameToJSON converts a chess game to JSON format.
@@ -126,7 +140,7 @@ func countPlies(moves *chess.Move) int {
 // convertMoveList converts a move list to JSON format.
 // The includeFEN parameter controls whether FEN is added after each move.
 func convertMoveList(moves *chess.Move, board *chess.Board, cfg *config.Config, includeFEN bool) []JSONMove {
-	result := make([]JSONMove, 0, 80) // Preallocate for typical game length
+	result := make([]JSONMove, 0, countPlies(moves))
 
 	moveNum := board.MoveNumber
 	isWhite := board.ToMove == chess.White

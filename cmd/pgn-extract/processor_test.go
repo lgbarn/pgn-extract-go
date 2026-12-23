@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -1290,5 +1291,75 @@ func TestOutputGamesParallel(t *testing.T) {
 	}
 	if buf.Len() == 0 {
 		t.Error("Expected output to be non-empty")
+	}
+}
+
+const streamTestGame = "[Event \"Stream\"]\n\n1. e4 *\n\n"
+
+func TestProcessStream_OutputsEveryGameAcrossBatches(t *testing.T) {
+	for _, count := range []int{0, 1, parseBatchSize - 1, parseBatchSize, parseBatchSize + 1} {
+		t.Run(fmt.Sprintf("%d games", count), func(t *testing.T) {
+			resetGlobalState(t)
+			defer saveFlagPointers(t)()
+			buf := &bytes.Buffer{}
+
+			total, out, dup := processStream(strings.NewReader(strings.Repeat(streamTestGame, count)), "s.pgn", newTestContext(buf))
+
+			if total != count || out != count || dup != 0 {
+				t.Errorf("total, out, dup = %d, %d, %d; want %d, %d, 0", total, out, dup, count, count)
+			}
+			if written := strings.Count(buf.String(), "[Event \"Stream\"]"); written != count {
+				t.Errorf("games written = %d; want %d", written, count)
+			}
+		})
+	}
+}
+
+func TestProcessStream_StopAfterStopsReadingInput(t *testing.T) {
+	resetGlobalState(t)
+	defer saveFlagPointers(t)()
+	*stopAfter = 1
+	input := strings.NewReader(strings.Repeat(streamTestGame, 3*parseBatchSize))
+
+	total, out, _ := processStream(input, "s.pgn", newTestContext(&bytes.Buffer{}))
+
+	if total != parseBatchSize || out != 1 {
+		t.Errorf("total, out = %d, %d; want %d, 1", total, out, parseBatchSize)
+	}
+	if input.Len() == 0 {
+		t.Error("processStream read all of the input after -stopafter was satisfied")
+	}
+}
+
+func TestProcessStream_FENWarningCountsGamesFromStartOfInput(t *testing.T) {
+	resetGlobalState(t)
+	defer saveFlagPointers(t)()
+	input := strings.Repeat(streamTestGame, parseBatchSize) + "[Event \"Bad\"]\n[FEN \"bad\"]\n\n1. e4 *\n"
+	ctx := newTestContext(&bytes.Buffer{})
+	log := &bytes.Buffer{}
+	ctx.cfg.LogFile = log
+
+	processStream(strings.NewReader(input), "s.pgn", ctx)
+
+	if want := fmt.Sprintf("s.pgn: game %d: invalid FEN tag", parseBatchSize+1); !strings.Contains(log.String(), want) {
+		t.Errorf("log = %q; want it to contain %q", log.String(), want)
+	}
+}
+
+func TestProcessStream_JSONIsOneDocumentAboveBatchSize(t *testing.T) {
+	resetGlobalState(t)
+	defer saveFlagPointers(t)()
+	buf := &bytes.Buffer{}
+	ctx := newTestContext(buf)
+	ctx.cfg.Output.JSONFormat = true
+
+	processStream(strings.NewReader(strings.Repeat(streamTestGame, parseBatchSize+1)), "s.pgn", ctx)
+
+	var doc struct{ Games []json.RawMessage }
+	if err := json.Unmarshal(buf.Bytes(), &doc); err != nil {
+		t.Fatalf("output is not one JSON document: %v", err)
+	}
+	if len(doc.Games) != parseBatchSize+1 {
+		t.Errorf("games = %d; want %d", len(doc.Games), parseBatchSize+1)
 	}
 }

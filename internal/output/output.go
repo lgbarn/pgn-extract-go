@@ -2,6 +2,7 @@
 package output
 
 import (
+	"bytes"
 	"fmt"
 	"io"
 	"maps"
@@ -74,21 +75,6 @@ func (o *OutputWriter) NewLine() {
 	o.needsSpace = false
 }
 
-// errorWriter keeps the first write error and ignores later writes.
-type errorWriter struct {
-	w   io.Writer
-	err error
-}
-
-func (ew *errorWriter) Write(p []byte) (int, error) {
-	if ew.err != nil {
-		return 0, ew.err
-	}
-	n, err := ew.w.Write(p)
-	ew.err = err
-	return n, err
-}
-
 // OutputGame outputs a game to cfg.OutputFile and logs a write error.
 func OutputGame(game *chess.Game, cfg *config.Config) {
 	if err := OutputGameTo(game, cfg, cfg.OutputFile); err != nil {
@@ -97,9 +83,10 @@ func OutputGame(game *chess.Game, cfg *config.Config) {
 }
 
 // OutputGameTo outputs a game to dst in the configured format.
-// It returns the first write error.
+// It sends the complete game to dst in one write, because dst is usually an
+// unbuffered file. It returns the write error.
 func OutputGameTo(game *chess.Game, cfg *config.Config, dst io.Writer) error {
-	w := &errorWriter{w: dst}
+	w := &bytes.Buffer{}
 
 	// Output tags
 	outputTags(game, cfg, w)
@@ -113,7 +100,8 @@ func OutputGameTo(game *chess.Game, cfg *config.Config, dst io.Writer) error {
 	// Blank line between games
 	fmt.Fprintln(w)
 
-	return w.err
+	_, err := dst.Write(w.Bytes())
+	return err
 }
 
 // outputTags outputs the game tags.

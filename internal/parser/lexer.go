@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"fmt"
 	"io"
+	"strconv"
 	"strings"
 	"unicode"
 
@@ -123,6 +124,10 @@ func initMoveChars() {
 	}
 }
 
+// noToken is shared to avoid an allocation for each skipped symbol.
+// NextToken never returns it, so no caller can change it.
+var noToken = &Token{Type: NoToken}
+
 // NewLexer creates a new lexer for the given reader.
 // If cfg is nil, a default config is created.
 func NewLexer(r io.Reader, cfg *config.Config) *Lexer {
@@ -188,7 +193,7 @@ func (l *Lexer) getNextSymbol() *Token {
 		if !l.readLine() {
 			return &Token{Type: EOFToken}
 		}
-		return &Token{Type: NoToken}
+		return noToken
 	}
 
 	ch := l.currentChar()
@@ -202,13 +207,13 @@ func (l *Lexer) getNextSymbol() *Token {
 		for l.pos < len(l.line) && chTab[l.currentChar()] == Whitespace {
 			l.advance()
 		}
-		return &Token{Type: NoToken}
+		return noToken
 
 	case TagStart:
 		return l.gatherTag()
 
 	case TagEnd:
-		return &Token{Type: NoToken}
+		return noToken
 
 	case DoubleQuote:
 		return l.gatherString()
@@ -220,7 +225,7 @@ func (l *Lexer) getNextSymbol() *Token {
 		if !l.cfg.SkippingCurrentGame {
 			fmt.Fprintf(l.cfg.LogFile, "Unmatched comment end on line %d.\n", l.lineNum)
 		}
-		return &Token{Type: NoToken}
+		return noToken
 
 	case NAGToken:
 		// Gather digits after $
@@ -252,7 +257,7 @@ func (l *Lexer) getNextSymbol() *Token {
 		for l.pos < len(l.line) && chTab[l.currentChar()] == Dot {
 			l.advance()
 		}
-		return &Token{Type: NoToken}
+		return noToken
 
 	case RAVStart:
 		l.ravLevel++
@@ -266,19 +271,19 @@ func (l *Lexer) getNextSymbol() *Token {
 		if !l.cfg.SkippingCurrentGame {
 			fmt.Fprintf(l.cfg.LogFile, "Too many ')' found on line %d.\n", l.lineNum)
 		}
-		return &Token{Type: NoToken}
+		return noToken
 
 	case Percent:
 		// Skip rest of line (comment)
 		l.pos = len(l.line)
-		return &Token{Type: NoToken}
+		return noToken
 
 	case Escape:
 		// Skip next character
 		if l.pos < len(l.line) {
 			l.advance()
 		}
-		return &Token{Type: NoToken}
+		return noToken
 
 	case Alpha:
 		return l.gatherAlpha(ch, symbolStart)
@@ -295,21 +300,21 @@ func (l *Lexer) getNextSymbol() *Token {
 			return l.makeNullMoveToken()
 		}
 		fmt.Fprintf(l.cfg.LogFile, "Single '-' not allowed on line %d.\n", l.lineNum)
-		return &Token{Type: NoToken}
+		return noToken
 
 	case EOS:
 		// End of string, get next line
 		if !l.readLine() {
 			return &Token{Type: EOFToken}
 		}
-		return &Token{Type: NoToken}
+		return noToken
 
 	case Operator:
 		fmt.Fprintf(l.cfg.LogFile, "Operator in illegal context on line %d.\n", l.lineNum)
 		for l.pos < len(l.line) && chTab[l.currentChar()] == Operator {
 			l.advance()
 		}
-		return &Token{Type: NoToken}
+		return noToken
 
 	case ErrorToken:
 		if !l.cfg.SkippingCurrentGame {
@@ -318,10 +323,10 @@ func (l *Lexer) getNextSymbol() *Token {
 		for l.pos < len(l.line) && chTab[l.currentChar()] == ErrorToken {
 			l.advance()
 		}
-		return &Token{Type: NoToken}
+		return noToken
 
 	default:
-		return &Token{Type: NoToken}
+		return noToken
 	}
 }
 
@@ -352,7 +357,7 @@ func (l *Lexer) gatherTag() *Token {
 		}
 		return &Token{Type: TagToken, TokenString: tagName, TagIndex: int(tagIndex)}
 	}
-	return &Token{Type: NoToken}
+	return noToken
 }
 
 // gatherString gathers a quoted string.
@@ -450,7 +455,7 @@ func (l *Lexer) gatherAlpha(ch byte, symbolStart int) *Token {
 		if !l.cfg.SkippingCurrentGame {
 			fmt.Fprintf(l.cfg.LogFile, "Unknown character %c (0x%x) on line %d.\n", ch, ch, l.lineNum)
 		}
-		return &Token{Type: NoToken}
+		return noToken
 	}
 
 	// Gather move characters
@@ -470,7 +475,7 @@ func (l *Lexer) gatherAlpha(ch byte, symbolStart int) *Token {
 	if !l.cfg.SkippingCurrentGame {
 		fmt.Fprintf(l.cfg.LogFile, "Unknown move text %s on line %d.\n", moveText, l.lineNum)
 	}
-	return &Token{Type: NoToken}
+	return noToken
 }
 
 // makeNullMoveToken creates a token for a null move.
@@ -541,10 +546,12 @@ func (l *Lexer) gatherMoveNumber(initialDigit byte) *Token {
 	}
 
 	numStr := strings.TrimRight(l.line[start:l.pos], ".")
-	var moveNum uint
-	fmt.Sscanf(numStr, "%d", &moveNum) //nolint:gosec // G104: default 0 is acceptable
+	moveNum, err := strconv.ParseUint(numStr, 10, 0)
+	if err != nil {
+		moveNum = 0
+	}
 
-	return &Token{Type: MoveNumber, MoveNum: moveNum}
+	return &Token{Type: MoveNumber, MoveNum: uint(moveNum)}
 }
 
 // annotationToNAG converts annotation symbols to NAG strings.
