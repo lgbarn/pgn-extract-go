@@ -3,6 +3,7 @@ package processing
 
 import (
 	"fmt"
+	"iter"
 	"maps"
 	"slices"
 
@@ -62,6 +63,7 @@ func AnalyzeGame(game *chess.Game) (*chess.Board, *GameAnalysis) {
 	posHash := hashing.GenerateZobristHash(board)
 	analysis.Positions = append(analysis.Positions, posHash)
 	positionCount := map[uint64]int{posHash: 1}
+	sequence := addToSequence(0, posHash)
 
 	for move := game.Moves; move != nil; move = move.Next {
 		if !engine.ApplyMove(board, move) {
@@ -78,13 +80,14 @@ func AnalyzeGame(game *chess.Game) (*chess.Board, *GameAnalysis) {
 			analysis.Has75MoveRule = true
 		}
 
-		if move.PromotedPiece != chess.Empty && move.PromotedPiece != chess.Queen {
+		if isUnderpromotion(move) {
 			analysis.HasUnderpromotion = true
 		}
 
 		posHash = hashing.GenerateZobristHash(board)
 		analysis.Positions = append(analysis.Positions, posHash)
 		positionCount[posHash]++
+		sequence = addToSequence(sequence, posHash)
 
 		// 3-fold repetition
 		if positionCount[posHash] >= 3 {
@@ -101,25 +104,52 @@ func AnalyzeGame(game *chess.Game) (*chess.Board, *GameAnalysis) {
 	analysis.HasInsufficientMaterial = engine.HasInsufficientMaterial(board)
 
 	analysis.FinalBoard = board
+	game.CumulativeHashValue = sequence
 	return board, analysis
 }
 
+// addToSequence adds the hash of the next position to the hash of a position
+// sequence. The result depends on the order of the positions.
+func addToSequence(sequence chess.HashCode, position uint64) chess.HashCode {
+	const prime = 1099511628211 // 64-bit FNV prime
+	return (sequence ^ chess.HashCode(position)) * prime
+}
+
+// isUnderpromotion reports whether move promotes a pawn to a piece other than a queen.
+func isUnderpromotion(move *chess.Move) bool {
+	if move.Class != chess.PawnMoveWithPromotion {
+		return false
+	}
+	switch move.PromotedPiece {
+	case chess.Knight, chess.Bishop, chess.Rook:
+		return true
+	default:
+		return false
+	}
+}
+
 // ReplayGame replays a game from the initial position to get the final board state.
+// It stores the hash of the position sequence in the game.
 func ReplayGame(game *chess.Game) *chess.Board {
 	board := engine.NewBoardForGame(game)
+	sequence := addToSequence(0, hashing.GenerateZobristHash(board))
 
 	for move := game.Moves; move != nil; move = move.Next {
 		if !engine.ApplyMove(board, move) {
 			break
 		}
+		sequence = addToSequence(sequence, hashing.GenerateZobristHash(board))
 	}
 
+	game.CumulativeHashValue = sequence
 	return board
 }
 
-// ValidateGame validates all moves in a game are legal.
+// ValidateGame checks the tags and the main line of a game. ParseErrors holds the
+// syntax problems that the parser recorded and the tag problems found here. Valid
+// is false when the FEN tag is invalid or a move is illegal.
 func ValidateGame(game *chess.Game) *ValidationResult {
-	result := &ValidationResult{Valid: true}
+	result := &ValidationResult{Valid: true, ParseErrors: slices.Clone(game.ParseErrors)}
 
 	// Check for missing required tags
 	requiredTags := []string{"Event", "Site", "Date", "Round", "White", "Black", "Result"}
@@ -132,11 +162,6 @@ func ValidateGame(game *chess.Game) *ValidationResult {
 	resultTag := game.GetTag("Result")
 	if resultTag != "" && !isValidResult(resultTag) {
 		result.ParseErrors = append(result.ParseErrors, fmt.Sprintf("invalid result: %s", resultTag))
-	}
-
-	// If we have no moves, game is valid (just tags)
-	if game.Moves == nil {
-		return result
 	}
 
 	// Replay game to validate moves
@@ -157,7 +182,7 @@ func ValidateGame(game *chess.Game) *ValidationResult {
 	plyCount := 0
 	for move := game.Moves; move != nil; move = move.Next {
 		plyCount++
-		if !engine.ApplyMove(board, move) {
+		if !engine.IsLegalMove(board, move) || !engine.ApplyMove(board, move) {
 			result.Valid = false
 			result.ErrorPly = plyCount
 			result.ErrorMsg = fmt.Sprintf("illegal move at ply %d: %s", plyCount, move.Text)
@@ -181,11 +206,27 @@ func CountPlies(game *chess.Game) int {
 	return count
 }
 
-// HasComments checks if a game has any comments.
+// HasComments checks if a game has any comments. It includes comments before the
+// first move, comments attached to NAGs and comments in variations.
 func HasComments(game *chess.Game) bool {
-	for move := game.Moves; move != nil; move = move.Next {
+	return len(game.PrefixComment) > 0 || moveListHasComments(game.Moves)
+}
+
+// moveListHasComments checks a move list and its variations for comments.
+func moveListHasComments(moves *chess.Move) bool {
+	for move := moves; move != nil; move = move.Next {
 		if move.HasComments() {
 			return true
+		}
+		for _, nag := range move.NAGs {
+			if len(nag.Comments) > 0 {
+				return true
+			}
+		}
+		for _, v := range move.Variations {
+			if len(v.PrefixComment) > 0 || len(v.SuffixComment) > 0 || moveListHasComments(v.Moves) {
+				return true
+			}
 		}
 	}
 	return false
@@ -202,20 +243,18 @@ func isValidResult(result string) bool {
 }
 
 // SplitVariations splits a game with variations into multiple games.
-// Returns the main line game plus a game for each variation.
-// Each split game has the same header tags as the original.
-func SplitVariations(game *chess.Game) []*chess.Game {
-	games := make([]*chess.Game, 0, 1)
-
-	// First, output the main line
-	mainGame := copyGameHeaders(game)
-	mainGame.Moves = copyMainLine(game.Moves)
-	games = append(games, mainGame)
-
-	// Then recursively extract variations
-	extractVariations(game.Moves, game, &games, nil)
-
-	return games
+// It gives the main line game, then a game for each variation.
+// Each split game is a copy with the same header tags as the original. It repeats the
+// moves before the variation, so the caller must not collect the games of a large input.
+func SplitVariations(game *chess.Game) iter.Seq[*chess.Game] {
+	return func(yield func(*chess.Game) bool) {
+		mainGame := copyGameHeaders(game)
+		mainGame.PrefixComment = copyComments(game.PrefixComment)
+		mainGame.Moves = copyMainLine(game.Moves)
+		if yield(mainGame) {
+			extractVariations(game.Moves, game, yield, game.PrefixComment, nil)
+		}
+	}
 }
 
 // copyGameHeaders creates a new game with copied header tags.
@@ -247,7 +286,8 @@ func copyMainLine(moves *chess.Move) *chess.Move {
 	return head
 }
 
-// copyMoveWithoutVariations copies a move without its variations.
+// copyMoveWithoutVariations copies a move without its variations. A comment after
+// a variation belongs to the line that contains the variation, so it stays.
 func copyMoveWithoutVariations(m *chess.Move) *chess.Move {
 	newMove := chess.NewMove()
 	newMove.Text = m.Text
@@ -259,6 +299,7 @@ func copyMoveWithoutVariations(m *chess.Move) *chess.Move {
 	newMove.ToCol = m.ToCol
 	newMove.ToRank = m.ToRank
 	newMove.CapturedPiece = m.CapturedPiece
+	newMove.TerminatingResult = m.TerminatingResult
 	// Copy NAGs
 	for _, nag := range m.NAGs {
 		if nag != nil {
@@ -273,18 +314,30 @@ func copyMoveWithoutVariations(m *chess.Move) *chess.Move {
 			newMove.NAGs = append(newMove.NAGs, newNag)
 		}
 	}
-	// Copy comments
-	for _, c := range m.Comments {
-		if c != nil {
-			newMove.Comments = append(newMove.Comments, &chess.Comment{Text: c.Text})
+	newMove.Comments = copyComments(m.Comments)
+	for _, variation := range m.Variations {
+		if variation != nil {
+			newMove.Comments = append(newMove.Comments, copyComments(variation.SuffixComment)...)
 		}
 	}
 	return newMove
 }
 
+// copyComments returns a copy of comments.
+func copyComments(comments []*chess.Comment) []*chess.Comment {
+	var copied []*chess.Comment
+	for _, c := range comments {
+		if c != nil {
+			copied = append(copied, &chess.Comment{Text: c.Text})
+		}
+	}
+	return copied
+}
+
 // extractVariations recursively extracts all variations from a move list.
-// prefix is the moves leading up to the current position.
-func extractVariations(moves *chess.Move, original *chess.Game, games *[]*chess.Game, prefix []*chess.Move) {
+// start is the comments before the first move of the line, and prefix is the
+// moves leading up to the current position. It returns false when yield stops the split.
+func extractVariations(moves *chess.Move, original *chess.Game, yield func(*chess.Game) bool, start []*chess.Comment, prefix []*chess.Move) bool {
 	for m := moves; m != nil; m = m.Next {
 		// Check if this move has variations
 		for _, variation := range m.Variations {
@@ -292,12 +345,25 @@ func extractVariations(moves *chess.Move, original *chess.Game, games *[]*chess.
 				continue
 			}
 
+			// A comment before the variation comes after the last shared move, or
+			// before the game if the variation replaces the first move. The copies
+			// stop the calls from sharing storage.
+			varStart, varPrefix := start, slices.Clone(prefix)
+			if len(prefix) == 0 {
+				varStart = slices.Concat(start, variation.PrefixComment)
+			} else {
+				last := copyMoveWithoutVariations(prefix[len(prefix)-1])
+				last.Comments = append(last.Comments, copyComments(variation.PrefixComment)...)
+				varPrefix[len(varPrefix)-1] = last
+			}
+
 			// Create a new game for this variation
 			varGame := copyGameHeaders(original)
+			varGame.PrefixComment = copyComments(varStart)
 
 			// Build move list: prefix + variation moves
 			var head, tail *chess.Move
-			for _, pm := range prefix {
+			for _, pm := range varPrefix {
 				newMove := copyMoveWithoutVariations(pm)
 				if head == nil {
 					head = newMove
@@ -323,14 +389,19 @@ func extractVariations(moves *chess.Move, original *chess.Game, games *[]*chess.
 			}
 
 			varGame.Moves = head
-			*games = append(*games, varGame)
+			if !yield(varGame) {
+				return false
+			}
 
 			// Recursively extract nested variations. The variation replaces m, so m
-			// is not part of the prefix. Clip stops the calls from sharing storage.
-			extractVariations(variation.Moves, original, games, slices.Clip(prefix))
+			// is not part of the prefix.
+			if !extractVariations(variation.Moves, original, yield, varStart, varPrefix) {
+				return false
+			}
 		}
 
 		// Add current move to prefix for nested variations
 		prefix = append(prefix, m)
 	}
+	return true
 }

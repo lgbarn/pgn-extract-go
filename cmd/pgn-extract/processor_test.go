@@ -16,6 +16,7 @@ import (
 	"github.com/lgbarn/pgn-extract-go/internal/chess"
 	"github.com/lgbarn/pgn-extract-go/internal/config"
 	"github.com/lgbarn/pgn-extract-go/internal/hashing"
+	"github.com/lgbarn/pgn-extract-go/internal/output"
 	"github.com/lgbarn/pgn-extract-go/internal/testutil"
 	"github.com/lgbarn/pgn-extract-go/internal/worker"
 )
@@ -435,6 +436,56 @@ func TestECOSplitWriter_LRU_ReopensEvictedFile(t *testing.T) {
 	}
 }
 
+// A JSON file that is closed and reopened must still be one document.
+func TestECOSplitWriter_LRU_ReopensEvictedJSONFile(t *testing.T) {
+	baseName := filepath.Join(t.TempDir(), "eco")
+	cfg := config.NewConfig()
+	cfg.OutputFile = os.Stdout
+	cfg.Output.JSONFormat = true
+
+	writer := NewECOSplitWriter(baseName, 3, cfg, 1) // each new file closes the one before it
+	for _, eco := range []string{"A00", "B00", "A00"} {
+		if err := writer.WriteGame(makeMinimalGame(eco)); err != nil {
+			t.Fatalf("WriteGame(%s) failed: %v", eco, err)
+		}
+	}
+	if err := writer.Close(); err != nil {
+		t.Fatalf("Close failed: %v", err)
+	}
+
+	if got := gamesInJSON(t, []byte(readTestFile(t, baseName+"_A00.json"))); got != 2 {
+		t.Errorf("A00 file has %d games, want 2", got)
+	}
+}
+
+func TestFailedWriteToAnExtraOutputFileFailsTheRun(t *testing.T) {
+	file, err := os.Create(filepath.Join(t.TempDir(), "dup.pgn"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := file.Close(); err != nil { // so that each write fails
+		t.Fatal(err)
+	}
+	cfg := config.NewConfig()
+	cfg.Duplicate.DuplicateFile = file
+	cfg.NonMatchingFile = file
+
+	for name, write := range map[string]func(*chess.Game, *config.Config){
+		"duplicate game": outputDuplicateGame, "game that does not match": outputNonMatchingGame,
+	} {
+		t.Run(name, func(t *testing.T) {
+			before := runFailed.Swap(false)
+			defer runFailed.Store(before)
+
+			write(makeMinimalGame("A00"), cfg)
+
+			if !runFailed.Load() {
+				t.Error("the run has no failure after a write to a closed file")
+			}
+		})
+	}
+}
+
 // TestECOSplitWriter_LRU_UnlimitedWhenHigh verifies that when maxHandles
 // is high, all handles remain open without eviction.
 func TestECOSplitWriter_LRU_UnlimitedWhenHigh(t *testing.T) {
@@ -817,14 +868,18 @@ func TestOutputDuplicateGame(t *testing.T) {
 	t.Run("with JSON format", func(t *testing.T) {
 		cfg := config.NewConfig()
 		dupBuf := &bytes.Buffer{}
-		cfg.Duplicate.DuplicateFile = dupBuf
+		stream := output.NewJSONStream(dupBuf, cfg)
+		cfg.Duplicate.DuplicateFile = stream
 		cfg.Output.JSONFormat = true
 		cfg.OutputFile = &bytes.Buffer{}
 
 		outputDuplicateGame(game, cfg)
 
-		if dupBuf.Len() == 0 {
-			t.Error("Expected JSON output to DuplicateFile")
+		if err := stream.Close(); err != nil {
+			t.Fatal(err)
+		}
+		if got := gamesInJSON(t, dupBuf.Bytes()); got != 1 {
+			t.Errorf("Expected 1 game in the DuplicateFile document, got %d", got)
 		}
 	})
 }
@@ -993,9 +1048,8 @@ func TestHandleGameOutput(t *testing.T) {
 		game := testutil.MustParseGame(t, processorTestPGN)
 		buf := &bytes.Buffer{}
 		ctx := newTestContext(buf)
-		var jsonGames []*chess.Game
 
-		out, dup := handleGameOutput(game, nil, nil, ctx, &jsonGames)
+		out, dup := handleGameOutput(game, nil, ctx)
 		if out != 1 || dup != 0 {
 			t.Errorf("Expected (1,0), got (%d,%d)", out, dup)
 		}
@@ -1010,9 +1064,8 @@ func TestHandleGameOutput(t *testing.T) {
 		buf := &bytes.Buffer{}
 		ctx := newTestContext(buf)
 		ctx.detector = hashing.NewDuplicateDetector(false, 0)
-		var jsonGames []*chess.Game
 
-		out, dup := handleGameOutput(game, nil, nil, ctx, &jsonGames)
+		out, dup := handleGameOutput(game, nil, ctx)
 		if out != 1 || dup != 0 {
 			t.Errorf("Expected (1,0), got (%d,%d)", out, dup)
 		}
@@ -1026,14 +1079,13 @@ func TestHandleGameOutput(t *testing.T) {
 		buf := &bytes.Buffer{}
 		ctx := newTestContext(buf)
 		ctx.detector = hashing.NewDuplicateDetector(false, 0)
-		var jsonGames []*chess.Game
 
 		// First game is unique
-		handleGameOutput(game1, nil, nil, ctx, &jsonGames)
+		handleGameOutput(game1, nil, ctx)
 		resetGlobalState(t) // reset matchedCount for clarity
 
 		// Second game is duplicate
-		out, dup := handleGameOutput(game2, nil, nil, ctx, &jsonGames)
+		out, dup := handleGameOutput(game2, nil, ctx)
 		if out != 0 || dup != 1 {
 			t.Errorf("Expected (0,1) for duplicate, got (%d,%d)", out, dup)
 		}
@@ -1048,16 +1100,25 @@ func TestHandleGameOutput(t *testing.T) {
 		ctx := newTestContext(buf)
 		ctx.cfg.Duplicate.SuppressOriginals = true
 		ctx.detector = hashing.NewDuplicateDetector(false, 0)
-		var jsonGames []*chess.Game
 
-		handleGameOutput(game1, nil, nil, ctx, &jsonGames)
+		handleGameOutput(game1, nil, ctx)
 		resetGlobalState(t)
 
-		out, dup := handleGameOutput(game2, nil, nil, ctx, &jsonGames)
+		out, dup := handleGameOutput(game2, nil, ctx)
 		if out != 1 || dup != 1 {
 			t.Errorf("Expected (1,1) for duplicate+SuppressOriginals, got (%d,%d)", out, dup)
 		}
 	})
+}
+
+// gamesInJSON returns the number of games in one JSON document.
+func gamesInJSON(t *testing.T, data []byte) int {
+	t.Helper()
+	var doc struct{ Games []json.RawMessage }
+	if err := json.Unmarshal(data, &doc); err != nil {
+		t.Fatalf("output is not one JSON document: %v", err)
+	}
+	return len(doc.Games)
 }
 
 func TestOutputGameWithECOSplit(t *testing.T) {
@@ -1065,17 +1126,21 @@ func TestOutputGameWithECOSplit(t *testing.T) {
 	restore := saveFlagPointers(t)
 	defer restore()
 
-	t.Run("JSON format collects game", func(t *testing.T) {
+	t.Run("JSON format adds game to the document", func(t *testing.T) {
 		cfg := config.NewConfig()
 		cfg.Output.JSONFormat = true
-		cfg.OutputFile = &bytes.Buffer{}
-		var jsonGames []*chess.Game
+		buf := &bytes.Buffer{}
+		stream := output.NewJSONStream(buf, cfg)
+		cfg.OutputFile = stream
 		game := testutil.MustParseGame(t, processorTestPGN)
 
-		outputGameWithECOSplit(game, cfg, nil, &jsonGames, nil)
+		outputGameWithECOSplit(game, cfg, nil)
 
-		if len(jsonGames) != 1 {
-			t.Errorf("Expected 1 game in jsonGames, got %d", len(jsonGames))
+		if err := stream.Close(); err != nil {
+			t.Fatal(err)
+		}
+		if got := gamesInJSON(t, buf.Bytes()); got != 1 {
+			t.Errorf("Expected 1 game in the document, got %d", got)
 		}
 	})
 
@@ -1083,10 +1148,9 @@ func TestOutputGameWithECOSplit(t *testing.T) {
 		cfg := config.NewConfig()
 		buf := &bytes.Buffer{}
 		cfg.OutputFile = buf
-		var jsonGames []*chess.Game
 		game := testutil.MustParseGame(t, processorTestPGN)
 
-		outputGameWithECOSplit(game, cfg, nil, &jsonGames, nil)
+		outputGameWithECOSplit(game, cfg, nil)
 
 		if buf.Len() == 0 {
 			t.Error("Expected game written to output buffer")
@@ -1317,7 +1381,7 @@ func TestProcessStream_OutputsEveryGameAcrossBatches(t *testing.T) {
 		t.Run(fmt.Sprintf("%d games", count), func(t *testing.T) {
 			resetGlobalState(t)
 			defer saveFlagPointers(t)()
-			*workers = 1 // parallel output has no fixed order
+			*workers = 1
 			input := numberedStreamGames(count)
 			buf := &bytes.Buffer{}
 
@@ -1370,15 +1434,16 @@ func TestProcessStream_JSONIsOneDocumentAboveBatchSize(t *testing.T) {
 	buf := &bytes.Buffer{}
 	ctx := newTestContext(buf)
 	ctx.cfg.Output.JSONFormat = true
+	stream := output.NewJSONStream(buf, ctx.cfg)
+	ctx.cfg.OutputFile = stream
 
 	processStream(strings.NewReader(strings.Repeat(streamTestGame, parseBatchSize+1)), "s.pgn", ctx)
 
-	var doc struct{ Games []json.RawMessage }
-	if err := json.Unmarshal(buf.Bytes(), &doc); err != nil {
-		t.Fatalf("output is not one JSON document: %v", err)
+	if err := stream.Close(); err != nil {
+		t.Fatal(err)
 	}
-	if len(doc.Games) != parseBatchSize+1 {
-		t.Errorf("games = %d; want %d", len(doc.Games), parseBatchSize+1)
+	if got := gamesInJSON(t, buf.Bytes()); got != parseBatchSize+1 {
+		t.Errorf("games = %d; want %d", got, parseBatchSize+1)
 	}
 }
 
@@ -1452,7 +1517,7 @@ func TestProcessStream_SplitOutputThatReplacesInputKeepsEveryGame(t *testing.T) 
 		t.Run(tt.name, func(t *testing.T) {
 			resetGlobalState(t)
 			defer saveFlagPointers(t)()
-			*workers = 1 // parallel output has no fixed order
+			*workers = 1
 			dir := t.TempDir()
 			path := filepath.Join(dir, tt.file)
 			input := openStreamFile(t, path, count)

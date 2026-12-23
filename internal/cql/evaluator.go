@@ -63,9 +63,6 @@ func (e *Evaluator) evalFilter(f *FilterNode) bool {
 		return e.board.ToMove == chess.White
 	case "btm":
 		return e.board.ToMove == chess.Black
-	case "count":
-		// Count returns a number, handled in comparison
-		return false
 	// Transformation filters
 	case "flip":
 		return e.evalFlip(f.Args)
@@ -135,6 +132,8 @@ func (e *Evaluator) evalComparison(c *ComparisonNode) bool {
 		return left >= right
 	case "==":
 		return left == right
+	case "!=":
+		return left != right
 	default:
 		return false
 	}
@@ -168,7 +167,7 @@ type square struct {
 	rank chess.Rank
 }
 
-func (e *Evaluator) parseSquareSet(desig string) []square {
+func parseSquareSet(desig string) []square {
 	if desig == "." {
 		// All squares
 		squares := make([]square, 0, 64)
@@ -197,7 +196,7 @@ func (e *Evaluator) parseSquareSet(desig string) []square {
 
 	if strings.HasPrefix(desig, "[") {
 		// [a-h]1 or [a-d][1-4] pattern
-		return e.parseComplexSquareSet(desig)
+		return parseComplexSquareSet(desig)
 	}
 
 	// a[1-8] pattern
@@ -208,7 +207,7 @@ func (e *Evaluator) parseSquareSet(desig string) []square {
 			// Parse rank range
 			rankRange := desig[2 : len(desig)-1] // Remove brackets
 			if strings.Contains(rankRange, "-") {
-				for _, r := range e.parseRange(rankRange, '1', '8') {
+				for _, r := range parseRange(rankRange, '1', '8') {
 					squares = append(squares, square{col, chess.Rank(r - '1')})
 				}
 				return squares
@@ -230,7 +229,7 @@ func (e *Evaluator) parseSquareSet(desig string) []square {
 	return squares
 }
 
-func (e *Evaluator) parseComplexSquareSet(desig string) []square {
+func parseComplexSquareSet(desig string) []square {
 	var squares []square
 
 	// [a-h]1 pattern
@@ -243,7 +242,7 @@ func (e *Evaluator) parseComplexSquareSet(desig string) []square {
 		fileRange := desig[1:closeBracket]
 		rankPart := desig[closeBracket+1:]
 
-		files := e.parseRange(fileRange, 'a', 'h')
+		files := parseRange(fileRange, 'a', 'h')
 		if len(rankPart) == 1 && rankPart[0] >= '1' && rankPart[0] <= '8' {
 			rank := chess.Rank(rankPart[0] - '1')
 			for _, f := range files {
@@ -270,8 +269,8 @@ func (e *Evaluator) parseComplexSquareSet(desig string) []square {
 	fileRange := desig[1:firstClose]
 	rankRange := desig[secondOpen+1 : len(desig)-1]
 
-	files := e.parseRange(fileRange, 'a', 'h')
-	ranks := e.parseRange(rankRange, '1', '8')
+	files := parseRange(fileRange, 'a', 'h')
+	ranks := parseRange(rankRange, '1', '8')
 
 	for _, f := range files {
 		for _, r := range ranks {
@@ -282,7 +281,7 @@ func (e *Evaluator) parseComplexSquareSet(desig string) []square {
 	return squares
 }
 
-func (e *Evaluator) parseRange(rangeStr string, min, max byte) []byte {
+func parseRange(rangeStr string, min, max byte) []byte {
 	var result []byte
 
 	if strings.Contains(rangeStr, "-") {

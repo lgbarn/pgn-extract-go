@@ -19,6 +19,10 @@ type Board struct {
 	BKingCastle  Col
 	BQueenCastle Col
 
+	// Chess960 is true if the game uses the Chess960 rules. It selects the UCI
+	// text of castling moves.
+	Chess960 bool
+
 	// Keep track of where the two kings are for check detection.
 	WKingCol  Col
 	WKingRank Rank

@@ -272,14 +272,16 @@ func TestTransformSquaresAndColors(t *testing.T) {
 
 func TestComparisonWithNonNumericOperandNeverMatches(t *testing.T) {
 	board := engine.MustBoardFromFEN(engine.InitialFEN)
-	for _, cql := range []string{"(< K 3)", "(> 3 K)", "(== mate 0)"} {
-		t.Run(cql, func(t *testing.T) {
-			node, err := Parse(cql)
-			if err != nil {
-				t.Fatalf("Parse: %v", err)
-			}
+	king := &PieceNode{Designator: "K"}
+	// Parse rejects these operands, so the test builds the nodes directly.
+	for _, node := range []*ComparisonNode{
+		{Op: "<", Left: king, Right: &NumberNode{Value: 3}},
+		{Op: ">", Left: &NumberNode{Value: 3}, Right: king},
+		{Op: "==", Left: &FilterNode{Name: "mate"}, Right: &NumberNode{Value: 0}},
+	} {
+		t.Run(node.String(), func(t *testing.T) {
 			if NewEvaluator(board).Evaluate(node) {
-				t.Errorf("Evaluate(%q) = true; want false", cql)
+				t.Errorf("Evaluate(%q) = true; want false", node)
 			}
 		})
 	}

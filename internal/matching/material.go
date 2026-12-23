@@ -2,6 +2,7 @@
 package matching
 
 import (
+	"fmt"
 	"strings"
 	"unicode"
 
@@ -31,6 +32,20 @@ func NewMaterialMatcher(pattern string, exact bool) *MaterialMatcher {
 	}
 	mm.parsePattern(pattern)
 	return mm
+}
+
+// ValidateMaterialPattern returns an error if the pattern is not one or two
+// lists of piece letters with a colon between them.
+func ValidateMaterialPattern(pattern string) error {
+	if strings.Count(pattern, ":") > 1 {
+		return fmt.Errorf("material pattern %q has more than one colon", pattern)
+	}
+	for _, c := range pattern {
+		if !strings.ContainsRune("KQRBNPkqrbnp:", c) {
+			return fmt.Errorf("material pattern %q has an invalid character %q: use K, Q, R, B, N, P and one colon", pattern, c)
+		}
+	}
+	return nil
 }
 
 // parsePattern parses a material pattern like "QR:qrr"
@@ -72,7 +87,7 @@ func (mm *MaterialMatcher) parsePieces(s string, color chess.Colour) {
 
 // MatchGame checks if any position in the game matches the material pattern.
 func (mm *MaterialMatcher) MatchGame(game *chess.Game) bool {
-	board := engine.MustBoardFromFEN(engine.InitialFEN)
+	board := engine.NewBoardForGame(game)
 
 	// Check starting position
 	if mm.matchPosition(board) {
@@ -141,9 +156,10 @@ func (mm *MaterialMatcher) exactMaterialMatch(whiteCounts, blackCounts map[chess
 		}
 	}
 
-	// Check that there are no extra pieces beyond what's specified
-	allPieces := []chess.Piece{chess.King, chess.Queen, chess.Rook, chess.Bishop, chess.Knight, chess.Pawn}
-	for _, piece := range allPieces {
+	// Check that there are no extra pieces beyond what's specified. Each side
+	// always has a king, so a pattern does not have to name it.
+	otherPieces := []chess.Piece{chess.Queen, chess.Rook, chess.Bishop, chess.Knight, chess.Pawn}
+	for _, piece := range otherPieces {
 		if mm.whitePieces[piece] == 0 && whiteCounts[piece] > 0 {
 			return false
 		}

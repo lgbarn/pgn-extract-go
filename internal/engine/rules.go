@@ -84,46 +84,8 @@ func isLightSquare(col chess.Col, rank chess.Rank) bool {
 	return (colNum+rankNum)%2 == 1
 }
 
-// isStandardMaterial checks if the board has standard starting material.
-func isStandardMaterial(board *chess.Board) bool {
-	// Standard material: 8 pawns, 2 rooks, 2 knights, 2 bishops, 1 queen, 1 king per side
-	expectedPieces := map[chess.Piece]int{
-		chess.W(chess.Pawn):   8,
-		chess.W(chess.Rook):   2,
-		chess.W(chess.Knight): 2,
-		chess.W(chess.Bishop): 2,
-		chess.W(chess.Queen):  1,
-		chess.W(chess.King):   1,
-		chess.B(chess.Pawn):   8,
-		chess.B(chess.Rook):   2,
-		chess.B(chess.Knight): 2,
-		chess.B(chess.Bishop): 2,
-		chess.B(chess.Queen):  1,
-		chess.B(chess.King):   1,
-	}
-
-	actualPieces := make(map[chess.Piece]int)
-
-	for rank := chess.Rank(chess.FirstRank); rank <= chess.Rank(chess.LastRank); rank++ {
-		for col := chess.Col(chess.FirstCol); col <= chess.Col(chess.LastCol); col++ {
-			piece := board.Get(col, rank)
-			if piece != chess.Empty && piece != chess.Off {
-				actualPieces[piece]++
-			}
-		}
-	}
-
-	// Compare actual vs expected
-	for piece, expected := range expectedPieces {
-		if actualPieces[piece] != expected {
-			return false
-		}
-	}
-
-	return true
-}
-
-// CheckMaterialOdds checks if a game started with material odds.
+// CheckMaterialOdds checks if a game started with unequal material: one side has
+// more or fewer pieces of some kind than the other side.
 func CheckMaterialOdds(game *chess.Game) bool {
 	fenStr := game.FEN()
 	if fenStr == "" {
@@ -135,5 +97,25 @@ func CheckMaterialOdds(game *chess.Game) bool {
 		return false
 	}
 
-	return !isStandardMaterial(board)
+	balance := make(map[chess.Piece]int)
+	for rank := chess.Rank(chess.FirstRank); rank <= chess.Rank(chess.LastRank); rank++ {
+		for col := chess.Col(chess.FirstCol); col <= chess.Col(chess.LastCol); col++ {
+			piece := board.Get(col, rank)
+			if piece == chess.Empty || piece == chess.Off {
+				continue
+			}
+			if chess.ExtractColour(piece) == chess.White {
+				balance[chess.ExtractPiece(piece)]++
+			} else {
+				balance[chess.ExtractPiece(piece)]--
+			}
+		}
+	}
+
+	for _, difference := range balance {
+		if difference != 0 {
+			return true
+		}
+	}
+	return false
 }

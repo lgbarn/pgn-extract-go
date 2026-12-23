@@ -23,7 +23,7 @@ func (e *Evaluator) evalPiece(args []Node) bool {
 		return false
 	}
 
-	squares := e.parseSquareSet(squareArg.Designator)
+	squares := parseSquareSet(squareArg.Designator)
 	if len(squares) == 0 {
 		return false
 	}
@@ -40,7 +40,8 @@ func (e *Evaluator) evalPiece(args []Node) bool {
 	return false
 }
 
-// evalCount counts pieces matching the designator on the board.
+// evalCount counts pieces matching the designator on the board. Only the
+// designator _ counts empty squares, so (count ?) is the number of pieces.
 func (e *Evaluator) evalCount(args []Node) int {
 	if len(args) < 1 {
 		return 0
@@ -52,11 +53,16 @@ func (e *Evaluator) evalCount(args []Node) int {
 	}
 
 	pieces := e.parsePieceDesignator(pieceArg.Designator)
+	countEmpty := pieceArg.Designator == "_"
 	count := 0
 
 	for rank := range chess.Rank(8) {
 		for col := range chess.Col(8) {
-			if containsPiece(pieces, e.getPieceAt(col, rank)) {
+			piece := e.getPieceAt(col, rank)
+			if piece == chess.Empty && !countEmpty {
+				continue
+			}
+			if containsPiece(pieces, piece) {
 				count++
 			}
 		}
@@ -72,19 +78,13 @@ func (e *Evaluator) evalMaterial(args []Node) int {
 		return 0
 	}
 
-	// Get the color argument (can be string "white"/"black" or filter node)
-	var color string
-	switch arg := args[0].(type) {
-	case *StringNode:
-		color = arg.Value
-	case *FilterNode:
-		color = arg.Name
-	default:
+	color, ok := args[0].(*StringNode)
+	if !ok {
 		return 0
 	}
 
 	var targetColour chess.Colour
-	switch color {
+	switch color.Value {
 	case "white":
 		targetColour = chess.White
 	case "black":

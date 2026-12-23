@@ -33,6 +33,7 @@ const (
 	LE // <=
 	GE // >=
 	EQ // ==
+	NE // !=
 )
 
 var tokenNames = map[TokenType]string{
@@ -52,6 +53,7 @@ var tokenNames = map[TokenType]string{
 	LE:        "LE",
 	GE:        "GE",
 	EQ:        "EQ",
+	NE:        "NE",
 }
 
 func (t TokenType) String() string {
@@ -110,8 +112,8 @@ func (l *Lexer) skipWhitespace() {
 func (l *Lexer) NextToken() Token {
 	l.skipWhitespace()
 
-	var tok Token
-	tok.Pos = l.pos
+	start := l.pos
+	tok := Token{Pos: start}
 
 	switch l.ch {
 	case 0:
@@ -156,12 +158,22 @@ func (l *Lexer) NextToken() Token {
 			tok.Literal = string(l.ch)
 			l.readChar()
 		}
+	case '!':
+		if l.peekChar() == '=' {
+			l.readChar()
+			tok.Type = NE
+			tok.Literal = "!="
+		} else {
+			tok.Type = ILLEGAL
+			tok.Literal = "!"
+		}
+		l.readChar()
 	case '"':
-		tok.Type = STRING
-		tok.Literal = l.readString()
+		tok = l.readString()
 	case '[':
 		// Could be piece set [RQ] or square range [a-h]
 		tok = l.readBracketExpr()
+		tok.Pos = start
 	case '.':
 		// Any square
 		tok.Type = SQUARE
@@ -178,6 +190,7 @@ func (l *Lexer) NextToken() Token {
 			tok.Literal = l.readNumber()
 		} else if isLetter(l.ch) {
 			tok = l.readIdentOrPieceOrSquare()
+			tok.Pos = start
 		} else {
 			tok.Type = ILLEGAL
 			tok.Literal = string(l.ch)
@@ -188,7 +201,10 @@ func (l *Lexer) NextToken() Token {
 	return tok
 }
 
-func (l *Lexer) readString() string {
+// readString reads a quoted string. A string without a closing quote is ILLEGAL.
+func (l *Lexer) readString() Token {
+	tok := Token{Type: STRING, Pos: l.pos}
+
 	// Skip opening quote
 	l.readChar()
 
@@ -197,14 +213,15 @@ func (l *Lexer) readString() string {
 		l.readChar()
 	}
 
-	str := l.input[start:l.pos]
-
-	// Skip closing quote
-	if l.ch == '"' {
-		l.readChar()
+	tok.Literal = l.input[start:l.pos]
+	if l.ch != '"' {
+		tok.Type = ILLEGAL
+		return tok
 	}
 
-	return str
+	// Skip closing quote
+	l.readChar()
+	return tok
 }
 
 func (l *Lexer) readNumber() string {

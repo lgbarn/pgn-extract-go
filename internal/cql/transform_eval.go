@@ -187,7 +187,7 @@ func (e *Evaluator) transformFilterNode(f *FilterNode, transform patternTransfor
 // transformSquareNode transforms a square node with the given transform.
 // Squares that leave the board are dropped.
 func (e *Evaluator) transformSquareNode(s *SquareNode, transform patternTransform) *SquareNode {
-	squares := e.parseSquareSet(s.Designator)
+	squares := parseSquareSet(s.Designator)
 	if s.Designator == "." || len(squares) == 0 {
 		return s
 	}

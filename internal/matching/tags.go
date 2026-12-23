@@ -221,7 +221,7 @@ func (tm *TagMatcher) matchValue(tagValue string, c *TagCriterion) bool {
 		return c.Regex.MatchString(tagValue)
 
 	case OpSoundex:
-		return Soundex(tagValue) == c.Soundex
+		return Soundex(tagValue) == c.Soundex || soundexPartsMatch(c.Value, tagValue)
 
 	case OpLessThan, OpLessOrEqual, OpGreaterThan, OpGreaterOrEqual:
 		return tm.compareValues(tagValue, c.Value, c.Operator)

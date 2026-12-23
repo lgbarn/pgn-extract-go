@@ -246,8 +246,8 @@ func TestOutputGameTo_UsesOneWritePerGame(t *testing.T) {
 }
 
 // JSONWriter encodes the complete document with encoding/json, so it is the
-// reference for the bytes that OutputGamesJSON assembles game by game.
-func TestOutputGamesJSON_MatchesSingleDocumentEncoding(t *testing.T) {
+// reference for the bytes that JSONStream assembles game by game.
+func TestJSONStream_MatchesSingleDocumentEncoding(t *testing.T) {
 	const annotated = "[Event \"A <&> B\"]\n\n1. e4 (1. d4 d5) 1... e5 {good} *\n\n"
 	const plain = "[Event \"Second\"]\n\n1. c4 1-0\n"
 	for name, pgn := range map[string]string{"one game": annotated, "two games": annotated + plain} {
@@ -265,7 +265,15 @@ func TestOutputGamesJSON_MatchesSingleDocumentEncoding(t *testing.T) {
 				t.Fatalf("Flush: %v", err)
 			}
 
-			OutputGamesJSON(games, cfg, &got)
+			stream := NewJSONStream(&got, cfg)
+			for _, game := range games {
+				if err := stream.WriteGame(game); err != nil {
+					t.Fatalf("WriteGame: %v", err)
+				}
+			}
+			if err := stream.Close(); err != nil {
+				t.Fatalf("Close: %v", err)
+			}
 
 			if got.String() != want.String() {
 				t.Errorf("got:\n%s\nwant:\n%s", got.String(), want.String())
@@ -274,10 +282,12 @@ func TestOutputGamesJSON_MatchesSingleDocumentEncoding(t *testing.T) {
 	}
 }
 
-func TestOutputGamesJSON_NoGamesWritesEmptyArray(t *testing.T) {
+func TestJSONStream_NoGamesWritesEmptyArray(t *testing.T) {
 	var got bytes.Buffer
 
-	OutputGamesJSON(nil, config.NewConfig(), &got)
+	if err := NewJSONStream(&got, config.NewConfig()).Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
 
 	if want := "{\n  \"games\": []\n}\n"; got.String() != want {
 		t.Errorf("got %q; want %q", got.String(), want)

@@ -3,10 +3,14 @@ package main
 
 import (
 	"container/list"
+	"errors"
 	"fmt"
 	"io"
+	"iter"
 	"os"
 	"runtime"
+	"strings"
+	"sync"
 	"sync/atomic"
 
 	"github.com/lgbarn/pgn-extract-go/internal/chess"
@@ -18,6 +22,7 @@ import (
 	"github.com/lgbarn/pgn-extract-go/internal/matching"
 	"github.com/lgbarn/pgn-extract-go/internal/output"
 	"github.com/lgbarn/pgn-extract-go/internal/parser"
+	"github.com/lgbarn/pgn-extract-go/internal/processing"
 	"github.com/lgbarn/pgn-extract-go/internal/worker"
 )
 
@@ -29,6 +34,24 @@ func withOutputFile(cfg *config.Config, w io.Writer, fn func()) {
 	cfg.OutputFile = w
 	fn()
 	cfg.OutputFile = original
+}
+
+// runFailed records that an input or output operation failed. main then exits with
+// status 1 after it processes the remaining input.
+var runFailed atomic.Bool
+
+var firstWriteError sync.Once
+
+// reportWriteError records a write error and prints the first one. The next errors
+// usually have the same cause, such as a full disk.
+func reportWriteError(err error) {
+	if err == nil {
+		return
+	}
+	runFailed.Store(true)
+	firstWriteError.Do(func() {
+		fmt.Fprintf(os.Stderr, "Error writing output: %v\n", err)
+	})
 }
 
 // ProcessingContext holds all processing state
@@ -53,11 +76,16 @@ type SplitWriter struct {
 	currentFile  *os.File
 	fileNumber   int
 	gameCount    int
+	json         *output.JSONStream // JSON document in the current file, or nil
 }
+
+// defaultSplitPattern is the filename pattern of split files. JSON output replaces .pgn
+// with .json.
+const defaultSplitPattern = "%s_%d.pgn"
 
 // NewSplitWriter creates a new split writer with default pattern
 func NewSplitWriter(baseName string, gamesPerFile int) *SplitWriter {
-	return NewSplitWriterWithPattern(baseName, gamesPerFile, "%s_%d.pgn")
+	return NewSplitWriterWithPattern(baseName, gamesPerFile, defaultSplitPattern)
 }
 
 // NewSplitWriterWithPattern creates a new split writer with a custom filename pattern
@@ -72,19 +100,58 @@ func NewSplitWriterWithPattern(baseName string, gamesPerFile int, pattern string
 
 // Write implements io.Writer
 func (sw *SplitWriter) Write(p []byte) (n int, err error) {
-	if sw.currentFile == nil || sw.gameCount >= sw.gamesPerFile {
-		if sw.currentFile != nil {
-			_ = sw.currentFile.Close() // cleanup before creating new file
-			sw.fileNumber++
-		}
-		filename := fmt.Sprintf(sw.pattern, sw.baseName, sw.fileNumber)
-		sw.currentFile, err = os.Create(filename) //nolint:gosec // G304: filename is derived from user-specified base name
-		if err != nil {
-			return 0, err
-		}
-		sw.gameCount = 0
+	if err := sw.openFile(); err != nil {
+		return 0, err
 	}
 	return sw.currentFile.Write(p)
+}
+
+// openFile opens the first file, or the next file when the current one is full.
+func (sw *SplitWriter) openFile() error {
+	if sw.currentFile != nil {
+		if sw.gameCount < sw.gamesPerFile {
+			return nil
+		}
+		err := sw.Close()
+		sw.currentFile = nil
+		sw.fileNumber++
+		if err != nil {
+			return err
+		}
+	}
+	file, err := openOutput(splitFilename(sw.pattern, sw.baseName, sw.fileNumber))
+	if err != nil {
+		return err
+	}
+	sw.currentFile = file
+	sw.gameCount = 0
+	return nil
+}
+
+// splitFilename fills in a filename pattern. The %s for the base name is optional.
+func splitFilename(pattern, baseName string, number int) string {
+	if strings.Contains(strings.ReplaceAll(pattern, "%%", ""), "%s") {
+		return fmt.Sprintf(pattern, baseName, number)
+	}
+	return fmt.Sprintf(pattern, number)
+}
+
+// WriteGame writes a game to the current file. For JSON output, each file holds one
+// complete document.
+func (sw *SplitWriter) WriteGame(game *chess.Game, cfg *config.Config) error {
+	if !cfg.Output.JSONFormat {
+		err := output.OutputGameTo(game, cfg, sw)
+		sw.IncrementGameCount()
+		return err
+	}
+	if err := sw.openFile(); err != nil {
+		return err
+	}
+	if sw.json == nil {
+		sw.json = output.NewJSONStream(sw.currentFile, cfg)
+	}
+	sw.gameCount++
+	return sw.json.WriteGame(game)
 }
 
 // IncrementGameCount should be called after each game is written
@@ -92,12 +159,17 @@ func (sw *SplitWriter) IncrementGameCount() {
 	sw.gameCount++
 }
 
-// Close closes the current file
+// Close completes the JSON document, if there is one, and closes the current file.
 func (sw *SplitWriter) Close() error {
-	if sw.currentFile != nil {
-		return sw.currentFile.Close()
+	if sw.currentFile == nil {
+		return nil
 	}
-	return nil
+	var jsonErr error
+	if sw.json != nil {
+		jsonErr = sw.json.Close()
+		sw.json = nil
+	}
+	return errors.Join(jsonErr, sw.currentFile.Close())
 }
 
 // lruFileEntry represents an entry in the LRU file handle cache.
@@ -105,6 +177,7 @@ type lruFileEntry struct {
 	ecoPrefix string
 	file      *os.File
 	element   *list.Element
+	json      *output.JSONStream // JSON document in this file, or nil
 }
 
 // ECOSplitWriter writes games to different files based on ECO code.
@@ -133,27 +206,44 @@ func NewECOSplitWriter(baseName string, level int, cfg *config.Config, maxHandle
 	}
 }
 
-// WriteGame writes a game to the appropriate ECO-based file.
-func (ew *ECOSplitWriter) WriteGame(game *chess.Game) error {
-	ecoCode := ew.getECOPrefix(game)
-	file, err := ew.getOrCreateFile(ecoCode)
+// ecoOutput writes to the file of one ECO prefix. It opens the file again if the
+// handle cache closed it.
+type ecoOutput struct {
+	writer    *ECOSplitWriter
+	ecoPrefix string
+}
+
+// Write implements io.Writer
+func (o ecoOutput) Write(p []byte) (int, error) {
+	file, err := o.writer.getOrCreateFile(o.ecoPrefix)
 	if err != nil {
-		return err
+		return 0, err
+	}
+	return file.Write(p)
+}
+
+// WriteGame writes a game to the appropriate ECO-based file. For JSON output, each
+// file holds one document, which Close completes.
+func (ew *ECOSplitWriter) WriteGame(game *chess.Game) error {
+	dst := ecoOutput{ew, ew.getECOPrefix(game)}
+	if !ew.cfg.Output.JSONFormat {
+		return output.OutputGameTo(game, ew.cfg, dst)
 	}
 
-	// Temporarily redirect output to this file
-	originalOutput := ew.cfg.OutputFile
-	ew.cfg.OutputFile = file
-	output.OutputGame(game, ew.cfg)
-	ew.cfg.OutputFile = originalOutput
-
-	return nil
+	if _, err := ew.getOrCreateFile(dst.ecoPrefix); err != nil {
+		return err
+	}
+	entry := ew.files[dst.ecoPrefix]
+	if entry.json == nil {
+		entry.json = output.NewJSONStream(dst, ew.cfg)
+	}
+	return entry.json.WriteGame(game)
 }
 
 // getECOPrefix extracts the ECO prefix based on the configured level.
 func (ew *ECOSplitWriter) getECOPrefix(game *chess.Game) string {
 	eco := game.ECO()
-	if eco == "" {
+	if eco == "" || strings.ContainsAny(eco, "/\\") { // the prefix becomes part of a filename
 		return "unknown"
 	}
 
@@ -190,7 +280,11 @@ func (ew *ECOSplitWriter) getOrCreateFile(ecoPrefix string) (*os.File, error) {
 		return entry.file, nil
 	}
 
-	filename := fmt.Sprintf("%s_%s.pgn", ew.baseName, ecoPrefix)
+	extension := "pgn"
+	if ew.cfg.Output.JSONFormat {
+		extension = "json"
+	}
+	filename := fmt.Sprintf("%s_%s.%s", ew.baseName, ecoPrefix, extension)
 
 	// Case 2: Entry exists but file was evicted (closed) - reopen in append mode
 	if exists && entry.file == nil {
@@ -205,8 +299,8 @@ func (ew *ECOSplitWriter) getOrCreateFile(ecoPrefix string) (*os.File, error) {
 		return file, nil
 	}
 
-	// Case 3: New entry - create file
-	file, err := os.Create(filename) //nolint:gosec // G304: filename is derived from user-specified base name
+	// Case 3: New entry - open file
+	file, err := openOutput(filename)
 	if err != nil {
 		return nil, err
 	}
@@ -251,9 +345,17 @@ func (ew *ECOSplitWriter) evictIfNeeded() {
 	entry.element = nil // Defensive: element is no longer in the list
 }
 
-// Close closes all open files.
+// Close completes the JSON documents, if there are any, and closes all open files.
 func (ew *ECOSplitWriter) Close() error {
 	var lastErr error
+	for _, entry := range ew.files {
+		if entry.json != nil {
+			if err := entry.json.Close(); err != nil {
+				lastErr = err
+			}
+			entry.json = nil
+		}
+	}
 	for _, entry := range ew.files {
 		if entry.file != nil {
 			if err := entry.file.Close(); err != nil {
@@ -287,8 +389,7 @@ const parseBatchSize = 512
 
 // processStream parses and outputs the games from r in batches. It stops
 // reading when -stopafter is satisfied, so total counts only the games read.
-// JSON output is one document, so JSON mode uses a single batch. Split output
-// also does, because a split file can replace the input file.
+// Split output uses a single batch, because a split file can replace the input file.
 func processStream(r io.Reader, name string, ctx *ProcessingContext) (total, outputGames, duplicates int) {
 	cfg := ctx.cfg
 	cfg.CurrentInputFile = name
@@ -296,7 +397,7 @@ func processStream(r io.Reader, name string, ctx *ProcessingContext) (total, out
 	limit := parseBatchSize
 	_, split := cfg.OutputFile.(*SplitWriter)
 	input, canBatch := snapshotInput(r)
-	if cfg.Output.JSONFormat || split || ctx.ecoSplitWriter != nil || !canBatch {
+	if split || ctx.ecoSplitWriter != nil || !canBatch {
 		limit = 0
 	}
 
@@ -310,11 +411,16 @@ func processStream(r io.Reader, name string, ctx *ProcessingContext) (total, out
 		outputGames += out
 		duplicates += dup
 
-		if *stopAfter > 0 && matchedCount.Load() >= int64(*stopAfter) {
+		if stopRequested() {
 			break
 		}
 	}
 	return total, outputGames, duplicates
+}
+
+// stopRequested reports whether the run found the number of games in -stopafter.
+func stopRequested() bool {
+	return *stopAfter > 0 && matchedCount.Load() >= int64(*stopAfter)
 }
 
 // snapshotInput prevents the parser from reading the output of this run. It
@@ -345,6 +451,7 @@ func parseBatch(p *parser.Parser, name string, cfg *config.Config, parsed, limit
 	for limit == 0 || len(games) < limit {
 		game, err := p.ParseGame()
 		if err != nil {
+			runFailed.Store(true)
 			fmt.Fprintf(os.Stderr, "Error parsing %s: %v\n", name, err)
 			return games, false
 		}
@@ -380,14 +487,11 @@ func outputGamesWithProcessing(games []*chess.Game, ctx *ProcessingContext) (int
 
 // outputGamesSequential processes games sequentially (single-threaded).
 func outputGamesSequential(games []*chess.Game, ctx *ProcessingContext) (int, int) {
-	cfg := ctx.cfg
 	outputCount := 0
 	duplicateCount := 0
 
-	var jsonGames []*chess.Game
-
-	for _, game := range games {
-		if *stopAfter > 0 && matchedCount.Load() >= int64(*stopAfter) {
+	for i, game := range games {
+		if stopRequested() {
 			break
 		}
 
@@ -397,39 +501,46 @@ func outputGamesSequential(games []*chess.Game, ctx *ProcessingContext) (int, in
 			continue
 		}
 
-		filterResult := applyFilters(game, ctx)
-
-		if filterResult.SkipOutput {
-			if !*quiet && filterResult.ErrorMessage != "" {
-				fmt.Fprintf(os.Stderr, "Skipping game: %s\n", filterResult.ErrorMessage)
-			}
-			continue
-		}
-
-		if !filterResult.Matched {
-			outputNonMatchingGame(game, cfg)
-			continue
-		}
-
-		if *reportOnly {
-			matchedCount.Add(1)
-			outputCount++
-			continue
-		}
-
-		// Apply move truncation before output
-		truncateMoves(game)
-
-		out, dup := handleGameOutput(game, filterResult.Board, filterResult.GameInfo, ctx, &jsonGames)
+		out, dup := consumeResult(processGameWorker(worker.WorkItem{Game: game, Index: i}, ctx), ctx)
 		outputCount += out
 		duplicateCount += dup
 	}
 
-	if cfg.Output.JSONFormat && len(jsonGames) > 0 {
-		output.OutputGamesJSON(jsonGames, cfg, cfg.OutputFile)
+	return outputCount, duplicateCount
+}
+
+// consumeResult handles one filtered game: it reports problems, detects duplicates
+// and writes the game. The sequential and the parallel path call it from one
+// goroutine and in input order, so both give the same output.
+// Returns (output count, duplicate count).
+func consumeResult(result worker.ProcessResult, ctx *ProcessingContext) (int, int) {
+	game := result.Game
+
+	if result.Skipped {
+		if !*quiet && result.Error != nil {
+			fmt.Fprintf(os.Stderr, "Skipping game: %v\n", result.Error)
+		}
+		return 0, 0
+	}
+	if !*quiet && result.Error != nil {
+		fmt.Fprintf(ctx.cfg.LogFile, "%s: game at line %d: %v\n", ctx.cfg.CurrentInputFile, game.StartLine, result.Error)
 	}
 
-	return outputCount, duplicateCount
+	// The first game with a setup is the one in input order, so this check cannot
+	// be in a worker.
+	sameSetup := ctx.setupDetector != nil && ctx.setupDetector.CheckAndAdd(game)
+
+	if !result.Matched || sameSetup {
+		outputNonMatchingGame(game, ctx.cfg)
+		return 0, 0
+	}
+
+	if *reportOnly {
+		matchedCount.Add(1)
+		return 1, 0
+	}
+
+	return handleGameOutput(game, result.Board, ctx)
 }
 
 // outputNonMatchingGame outputs a game to the non-matching file if configured.
@@ -438,46 +549,80 @@ func outputNonMatchingGame(game *chess.Game, cfg *config.Config) {
 		return
 	}
 	withOutputFile(cfg, cfg.NonMatchingFile, func() {
-		output.OutputGame(game, cfg)
+		reportWriteError(writeGame(game, cfg))
 	})
+}
+
+// writeGame writes one game to cfg.OutputFile. For JSON output, that is a JSONStream
+// or a SplitWriter, which add the game to the document of the file.
+func writeGame(game *chess.Game, cfg *config.Config) error {
+	switch dst := cfg.OutputFile.(type) {
+	case *output.JSONStream:
+		return dst.WriteGame(game)
+	case *SplitWriter:
+		return dst.WriteGame(game, cfg)
+	default:
+		return output.OutputGameTo(game, cfg, dst)
+	}
 }
 
 // handleGameOutput handles duplicate detection and game output.
 // Returns (output count, duplicate count).
-func handleGameOutput(game *chess.Game, board *chess.Board, gameInfo *GameAnalysis, ctx *ProcessingContext, jsonGames *[]*chess.Game) (int, int) {
+func handleGameOutput(game *chess.Game, board *chess.Board, ctx *ProcessingContext) (int, int) {
 	cfg := ctx.cfg
-	detector := ctx.detector
 
-	if detector == nil {
-		outputGameWithECOSplit(game, cfg, gameInfo, jsonGames, ctx.ecoSplitWriter)
-		matchedCount.Add(1)
-		return 1, 0
-	}
-
-	if board == nil {
-		board = replayGame(game)
-	}
-
-	isDuplicate := detector.CheckAndAdd(game, board)
-
-	if isDuplicate {
-		outputDuplicateGame(game, cfg)
-		if cfg.Duplicate.SuppressOriginals {
-			outputGameWithECOSplit(game, cfg, gameInfo, jsonGames, ctx.ecoSplitWriter)
-			matchedCount.Add(1)
-			return 1, 1
+	// Detection uses the complete game, so it comes before the changes for output.
+	isDuplicate := false
+	if ctx.detector != nil {
+		if board == nil {
+			board = replayGame(game)
 		}
-		return 0, 1
+		isDuplicate = ctx.detector.CheckAndAdd(game, board)
 	}
 
-	// Not a duplicate - output if not suppressing or if not outputting only duplicates
-	if shouldOutputUnique(cfg) {
-		outputGameWithECOSplit(game, cfg, gameInfo, jsonGames, ctx.ecoSplitWriter)
+	// -U outputs only the duplicates. All other modes output only the unique games.
+	selected := ctx.detector == nil || isDuplicate != shouldOutputUnique(cfg)
+
+	for g := range gamesToOutput(game, cfg) {
+		if isDuplicate {
+			outputDuplicateGame(g, cfg)
+		}
+		if selected {
+			outputGameWithECOSplit(g, cfg, ctx.ecoSplitWriter)
+		}
+	}
+
+	outputs, duplicates := 0, 0
+	if isDuplicate {
+		duplicates = 1
+	}
+	if selected {
 		matchedCount.Add(1)
-		return 1, 0
+		outputs = 1
 	}
+	return outputs, duplicates
+}
 
-	return 0, 0
+// gamesToOutput applies the -splitvariants option, and then the move truncation to
+// each game. The first game is the main line. It makes one game at a time, because
+// the games of a split repeat their moves and can be much larger than the input.
+func gamesToOutput(game *chess.Game, cfg *config.Config) iter.Seq[*chess.Game] {
+	return func(yield func(*chess.Game) bool) {
+		if !cfg.SplitVariants {
+			if truncateMoves(game) {
+				updateAnnotations(game, cfg)
+			}
+			yield(game)
+			return
+		}
+		for g := range processing.SplitVariations(game) {
+			truncateMoves(g)
+			updateAnnotations(g, cfg)
+			if !yield(g) {
+				return
+			}
+		}
+	}
 }
 
 // shouldOutputUnique returns true if unique (non-duplicate) games should be output.
@@ -491,11 +636,7 @@ func outputDuplicateGame(game *chess.Game, cfg *config.Config) {
 		return
 	}
 	withOutputFile(cfg, cfg.Duplicate.DuplicateFile, func() {
-		if cfg.Output.JSONFormat {
-			output.OutputGameJSON(game, cfg)
-		} else {
-			output.OutputGame(game, cfg)
-		}
+		reportWriteError(writeGame(game, cfg))
 	})
 }
 
@@ -503,12 +644,13 @@ func outputDuplicateGame(game *chess.Game, cfg *config.Config) {
 //
 // Concurrency model: Multiple worker goroutines process games in parallel, but all results
 // are consumed by a single goroutine (the main function body below). This ensures that
-// non-thread-safe components (jsonGames slice, ECOSplitWriter, SplitWriter) are only
+// non-thread-safe components (JSONStream, ECOSplitWriter, SplitWriter) are only
 // accessed from one goroutine, avoiding data races without requiring synchronization.
+// The consumer holds a result until all earlier games are complete, so the output has
+// the order of the input.
 func outputGamesParallel(games []*chess.Game, ctx *ProcessingContext, numWorkers int) (int, int) {
-	cfg := ctx.cfg
-	outputCount := int64(0)
-	duplicateCount := int64(0)
+	outputCount := 0
+	duplicateCount := 0
 
 	processFunc := func(item worker.WorkItem) worker.ProcessResult {
 		return processGameWorker(item, ctx)
@@ -519,8 +661,9 @@ func outputGamesParallel(games []*chess.Game, ctx *ProcessingContext, numWorkers
 	pool.Start()
 
 	go func() {
-		for i, game := range games {
-			if *stopAfter > 0 && matchedCount.Load() >= int64(*stopAfter) {
+		submitted := 0
+		for _, game := range games {
+			if stopRequested() {
 				break
 			}
 
@@ -530,87 +673,63 @@ func outputGamesParallel(games []*chess.Game, ctx *ProcessingContext, numWorkers
 				continue
 			}
 
-			pool.Submit(worker.WorkItem{Game: game, Index: i})
+			pool.Submit(worker.WorkItem{Game: game, Index: submitted})
+			submitted++
 		}
 		pool.Close()
 	}()
 
-	// jsonGames is only appended to from this single consumer goroutine (not thread-safe).
-	var jsonGames []*chess.Game
+	early := make(map[int]worker.ProcessResult) // results that wait for an earlier game
+	next := 0                                   // index of the next game to consume
 
 	for result := range pool.Results() {
-		if *stopAfter > 0 && matchedCount.Load() >= int64(*stopAfter) {
+		if stopRequested() {
 			pool.Stop()
 			continue
 		}
 
-		if !result.Matched {
-			outputNonMatchingGame(result.Game, cfg)
-			continue
+		early[result.Index] = result
+		for !stopRequested() {
+			ready, ok := early[next]
+			if !ok {
+				break
+			}
+			delete(early, next)
+			next++
+
+			out, dup := consumeResult(ready, ctx)
+			outputCount += out
+			duplicateCount += dup
 		}
-
-		if *reportOnly {
-			matchedCount.Add(1)
-			atomic.AddInt64(&outputCount, 1)
-			continue
-		}
-
-		// Apply move truncation before output
-		truncateMoves(result.Game)
-
-		gameInfo, _ := result.GameInfo.(*GameAnalysis) //nolint:errcheck // type assertion ok-bool, nil is valid fallback
-		out, dup := handleGameOutput(result.Game, result.Board, gameInfo, ctx, &jsonGames)
-		atomic.AddInt64(&outputCount, int64(out))
-		atomic.AddInt64(&duplicateCount, int64(dup))
 	}
 
-	if cfg.Output.JSONFormat && len(jsonGames) > 0 {
-		output.OutputGamesJSON(jsonGames, cfg, cfg.OutputFile)
-	}
-
-	return int(atomic.LoadInt64(&outputCount)), int(atomic.LoadInt64(&duplicateCount))
+	return outputCount, duplicateCount
 }
 
-// processGameWorker processes a single game in a worker goroutine.
-// This does all the CPU-intensive work that can be safely parallelized.
+// processGameWorker applies the filters to one game. The parallel path calls it in
+// a worker goroutine, so it must not change shared state.
 func processGameWorker(item worker.WorkItem, ctx *ProcessingContext) worker.ProcessResult {
-	game := item.Game
+	filterResult := applyFilters(item.Game, ctx)
+
 	result := worker.ProcessResult{
-		Game:  game,
-		Index: item.Index,
+		Game:         item.Game,
+		Index:        item.Index,
+		Matched:      filterResult.Matched && !filterResult.SkipOutput,
+		Skipped:      filterResult.SkipOutput,
+		Board:        filterResult.Board,
+		ShouldOutput: filterResult.Matched && !filterResult.SkipOutput && !*reportOnly,
 	}
-
-	// Apply all filters using shared logic
-	filterResult := applyFilters(game, ctx)
-
-	// Map FilterResult to ProcessResult
-	result.Matched = filterResult.Matched && !filterResult.SkipOutput
-	result.Board = filterResult.Board
-	result.GameInfo = filterResult.GameInfo
-	result.ShouldOutput = filterResult.Matched && !filterResult.SkipOutput && !*reportOnly
-
+	if filterResult.ErrorMessage != "" {
+		result.Error = errors.New(filterResult.ErrorMessage)
+	}
 	return result
 }
 
-// outputGameWithECOSplit outputs a game with optional annotations and ECO-based splitting.
-func outputGameWithECOSplit(game *chess.Game, cfg *config.Config, gameInfo *GameAnalysis, jsonGames *[]*chess.Game, ecoWriter *ECOSplitWriter) {
-	// Handle split writer
-	if sw, ok := cfg.OutputFile.(*SplitWriter); ok {
-		defer sw.IncrementGameCount()
-	}
-
-	if cfg.Output.JSONFormat {
-		*jsonGames = append(*jsonGames, game)
-		return
-	}
-
-	// If ECO split writer is configured, use it
+// outputGameWithECOSplit writes a game to its ECO file or to the output file.
+func outputGameWithECOSplit(game *chess.Game, cfg *config.Config, ecoWriter *ECOSplitWriter) {
 	if ecoWriter != nil {
-		if err := ecoWriter.WriteGame(game); err != nil {
-			fmt.Fprintf(os.Stderr, "Error writing game to ECO file: %v\n", err)
-		}
+		reportWriteError(ecoWriter.WriteGame(game))
 		return
 	}
-
-	output.OutputGame(game, cfg)
+	reportWriteError(writeGame(game, cfg))
 }

@@ -1,6 +1,8 @@
 package parser
 
 import (
+	"io"
+	"slices"
 	"strings"
 	"testing"
 
@@ -285,5 +287,37 @@ func TestLexer_MoveNumberValue(t *testing.T) {
 					token.Type, token.MoveNum, MoveNumber, tt.want)
 			}
 		})
+	}
+}
+
+func TestParseErrorsKeepOnlyTheFirstProblems(t *testing.T) {
+	cfg := config.NewConfig()
+	cfg.LogFile = io.Discard
+	p := NewParser(strings.NewReader("[Event \"g\"]\n\n1. e4 "+strings.Repeat(") ", 1000)+"*\n"), cfg)
+
+	game, err := p.ParseGame()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	want := slices.Repeat([]string{"Too many ')' found on line 3."}, 10)
+	if !slices.Equal(game.ParseErrors, want) {
+		t.Errorf("ParseErrors = %q, want %q", game.ParseErrors, want)
+	}
+}
+
+func TestGameWithoutTagsKeepsTheProblemOfItsFirstMove(t *testing.T) {
+	cfg := config.NewConfig()
+	cfg.LogFile = io.Discard
+	p := NewParser(strings.NewReader("1. x4 e5 2. Nf3 *\n"), cfg)
+
+	game, err := p.ParseGame()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	want := []string{"Unknown move text x4 on line 1."}
+	if !slices.Equal(game.ParseErrors, want) {
+		t.Errorf("ParseErrors = %q, want %q", game.ParseErrors, want)
 	}
 }

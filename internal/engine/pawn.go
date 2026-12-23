@@ -16,9 +16,11 @@ func applyPawnMove(board *chess.Board, move *chess.Move) bool {
 	}
 
 	pawn := board.Get(fromCol, fromRank)
+	capturedPiece := board.Get(toCol, toRank)
 
-	// Handle en passant capture
-	if move.Class == chess.EnPassantPawnMove {
+	// Handle en passant capture. PGN does not require a mark for it, so also
+	// compare the move with the en passant square.
+	if move.Class == chess.EnPassantPawnMove || isEnPassantCapture(board, fromCol, toCol, toRank) {
 		capturedRank := toRank - 1
 		if colour == chess.Black {
 			capturedRank = toRank + 1
@@ -32,12 +34,17 @@ func applyPawnMove(board *chess.Board, move *chess.Move) bool {
 	// Handle promotion
 	if move.Class == chess.PawnMoveWithPromotion {
 		promotedPiece := move.PromotedPiece
-		if promotedPiece == chess.Empty {
+		if promotedPiece == chess.Empty || promotedPiece == chess.Off {
 			promotedPiece = chess.Queen
 		}
 		board.Set(toCol, toRank, chess.MakeColouredPiece(colour, promotedPiece))
 	} else {
 		board.Set(toCol, toRank, pawn)
+	}
+
+	// Update castling rights if rook captured
+	if capturedPiece != chess.Empty && chess.ExtractPiece(capturedPiece) == chess.Rook {
+		updateCastlingRightsForRook(board, chess.ExtractColour(capturedPiece), toCol, toRank)
 	}
 
 	// Set en passant square if double pawn push

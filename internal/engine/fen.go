@@ -156,18 +156,39 @@ func parseCastlingRights(board *chess.Board, parts []string) {
 	for _, c := range parts[2] {
 		switch c {
 		case 'K':
-			board.WKingCastle = 'h'
+			board.WKingCastle = outermostRook(board, chess.White, true)
 		case 'Q':
-			board.WQueenCastle = 'a'
+			board.WQueenCastle = outermostRook(board, chess.White, false)
 		case 'k':
-			board.BKingCastle = 'h'
+			board.BKingCastle = outermostRook(board, chess.Black, true)
 		case 'q':
-			board.BQueenCastle = 'a'
+			board.BQueenCastle = outermostRook(board, chess.Black, false)
 		default:
 			// Chess960 notation - column letter
 			parseCastling960(board, c)
 		}
 	}
+}
+
+// outermostRook returns the file of the rook that the letter K, Q, k or q names. As in
+// X-FEN, that is the rook nearest to the corner. It returns the corner file if there is no rook.
+func outermostRook(board *chess.Board, colour chess.Colour, kingside bool) chess.Col {
+	rank, kingCol, _, _ := getCastlingInfo(board, colour)
+	rook := chess.MakeColouredPiece(colour, chess.Rook)
+	if kingside {
+		for col := chess.Col('h'); col >= 'a' && col > kingCol; col-- {
+			if board.Get(col, rank) == rook {
+				return col
+			}
+		}
+		return 'h'
+	}
+	for col := chess.Col('a'); col < kingCol; col++ {
+		if board.Get(col, rank) == rook {
+			return col
+		}
+	}
+	return 'a'
 }
 
 // parseCastling960 handles Chess960 castling notation.
@@ -266,24 +287,27 @@ func writeSideToMove(sb *strings.Builder, board *chess.Board) {
 	}
 }
 
-// writeCastlingRights writes the castling availability to the builder.
+// writeCastlingRights writes the castling availability to the builder. As in X-FEN, it
+// writes the file of the rook if the letters K, Q, k and q would name a different rook.
 func writeCastlingRights(sb *strings.Builder, board *chess.Board) {
 	hasCastling := false
-	if board.WKingCastle != 0 {
-		sb.WriteByte('K')
-		hasCastling = true
-	}
-	if board.WQueenCastle != 0 {
-		sb.WriteByte('Q')
-		hasCastling = true
-	}
-	if board.BKingCastle != 0 {
-		sb.WriteByte('k')
-		hasCastling = true
-	}
-	if board.BQueenCastle != 0 {
-		sb.WriteByte('q')
-		hasCastling = true
+	for _, colour := range []chess.Colour{chess.White, chess.Black} {
+		_, _, kingSideRook, queenSideRook := getCastlingInfo(board, colour)
+		letters, firstFile := "KQ", byte('A')
+		if colour == chess.Black {
+			letters, firstFile = "kq", 'a'
+		}
+		for i, rookCol := range []chess.Col{kingSideRook, queenSideRook} {
+			if rookCol == 0 {
+				continue
+			}
+			hasCastling = true
+			if rookCol == outermostRook(board, colour, i == 0) {
+				sb.WriteByte(letters[i])
+			} else {
+				sb.WriteByte(byte(rookCol-'a') + firstFile)
+			}
+		}
 	}
 	if !hasCastling {
 		sb.WriteByte('-')

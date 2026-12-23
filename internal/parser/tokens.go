@@ -39,6 +39,7 @@ const (
 	Operator
 	NoToken
 	ErrorToken
+	LineComment // ';' starts a comment to the end of the line
 )
 
 // tokenTypeNames maps token types to their string representations.
@@ -72,6 +73,7 @@ var tokenTypeNames = [...]string{
 	Operator:          "OPERATOR",
 	NoToken:           "NO_TOKEN",
 	ErrorToken:        "ERROR_TOKEN",
+	LineComment:       "LINE_COMMENT",
 }
 
 // String returns the string representation of a token type.

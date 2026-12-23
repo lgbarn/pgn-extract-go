@@ -1,11 +1,8 @@
 package output
 
 import (
-	"bufio"
 	"encoding/json"
-	"fmt"
 	"io"
-	"maps"
 
 	"github.com/lgbarn/pgn-extract-go/internal/chess"
 	"github.com/lgbarn/pgn-extract-go/internal/config"
@@ -15,6 +12,7 @@ import (
 // JSONGame represents a game in JSON format.
 type JSONGame struct {
 	Tags       map[string]string `json:"tags"`
+	Comments   []string          `json:"comments,omitempty"` // comments before the first move
 	Moves      []JSONMove        `json:"moves,omitempty"`
 	Result     string            `json:"result,omitempty"`
 	PlyCount   int               `json:"plyCount,omitempty"`
@@ -24,19 +22,22 @@ type JSONGame struct {
 
 // JSONMove represents a move in JSON format.
 type JSONMove struct {
-	MoveNumber int          `json:"moveNumber,omitempty"`
-	Color      string       `json:"color"` // "white" or "black"
-	SAN        string       `json:"san"`
-	UCI        string       `json:"uci,omitempty"`
-	From       string       `json:"from,omitempty"`
-	To         string       `json:"to,omitempty"`
-	Piece      string       `json:"piece,omitempty"`
-	Captured   string       `json:"captured,omitempty"`
-	Promotion  string       `json:"promotion,omitempty"`
-	NAGs       []string     `json:"nags,omitempty"`
-	Comments   []string     `json:"comments,omitempty"`
-	Variations [][]JSONMove `json:"variations,omitempty"`
-	FEN        string       `json:"fen,omitempty"`
+	MoveNumber int      `json:"moveNumber,omitempty"`
+	Color      string   `json:"color"` // "white" or "black"
+	SAN        string   `json:"san"`
+	UCI        string   `json:"uci,omitempty"`
+	From       string   `json:"from,omitempty"`
+	To         string   `json:"to,omitempty"`
+	Piece      string   `json:"piece,omitempty"`
+	Captured   string   `json:"captured,omitempty"`
+	Promotion  string   `json:"promotion,omitempty"`
+	NAGs       []string `json:"nags,omitempty"`
+	Comments   []string `json:"comments,omitempty"`
+	// CommentsBefore holds the comments before the first move of a variation.
+	CommentsBefore []string     `json:"commentsBefore,omitempty"`
+	Variations     [][]JSONMove `json:"variations,omitempty"`
+	FEN            string       `json:"fen,omitempty"`
+	Hash           string       `json:"hash,omitempty"`
 }
 
 // JSONOutput holds multiple games for array output.
@@ -44,46 +45,62 @@ type JSONOutput struct {
 	Games []*JSONGame `json:"games"`
 }
 
-// OutputGameJSON outputs a single game in JSON format.
-func OutputGameJSON(game *chess.Game, cfg *config.Config) {
-	jsonGame := GameToJSON(game, cfg)
-	enc := json.NewEncoder(cfg.OutputFile)
-	enc.SetIndent("", "  ")
-	enc.Encode(jsonGame) //nolint:gosec // G104: error handled via writer
+// JSONStream writes one JSON document, {"games": [...]}, one game at a time.
+// Close completes the document. It does not close the destination.
+type JSONStream struct {
+	w     io.Writer
+	cfg   *config.Config
+	games int
 }
 
-// OutputGamesJSON outputs multiple games as a JSON array.
-func OutputGamesJSON(games []*chess.Game, cfg *config.Config, w io.Writer) {
-	// The text matches an indented JSONOutput. Each game is encoded alone, so
-	// only one converted game is in memory at a time.
-	bw := bufio.NewWriter(w)
-	defer bw.Flush() //nolint:errcheck // write errors are not reported here
+// NewJSONStream creates a JSONStream that writes to w.
+func NewJSONStream(w io.Writer, cfg *config.Config) *JSONStream {
+	return &JSONStream{w: w, cfg: cfg}
+}
 
-	if len(games) == 0 {
-		fmt.Fprint(bw, "{\n  \"games\": []\n}\n")
-		return
-	}
+// Write passes text to the destination without change. With it, a JSONStream can
+// take the place of the output file in a config.
+func (s *JSONStream) Write(p []byte) (int, error) {
+	return s.w.Write(p)
+}
 
-	separator := "{\n  \"games\": [\n    "
-	for _, game := range games {
-		data, err := json.MarshalIndent(GameToJSON(game, cfg), "    ", "  ")
-		if err != nil {
-			return
-		}
-		fmt.Fprintf(bw, "%s%s", separator, data)
-		separator = ",\n    "
+// WriteGame adds a game to the document.
+func (s *JSONStream) WriteGame(game *chess.Game) error {
+	data, err := json.MarshalIndent(GameToJSON(game, s.cfg), "    ", "  ")
+	if err != nil {
+		return err
 	}
-	fmt.Fprint(bw, "\n  ]\n}\n")
+	separator := ",\n    "
+	if s.games == 0 {
+		separator = "{\n  \"games\": [\n    "
+	}
+	s.games++
+	_, err = s.w.Write(append([]byte(separator), data...))
+	return err
+}
+
+// Close writes the end of the document. A document without games has an empty list.
+func (s *JSONStream) Close() error {
+	end := "\n  ]\n}\n"
+	if s.games == 0 {
+		end = "{\n  \"games\": []\n}\n"
+	}
+	_, err := io.WriteString(s.w, end)
+	return err
 }
 
 // GameToJSON converts a chess game to JSON format.
 func GameToJSON(game *chess.Game, cfg *config.Config) *JSONGame {
 	jg := &JSONGame{
-		Tags: copyTags(game.Tags),
+		Tags: copyTags(game.Tags, cfg.Output.TagFormat),
+	}
+	if cfg.Output.KeepComments {
+		jg.Comments = appendComments(nil, game.PrefixComment, cfg)
 	}
 
 	// Get starting position
 	board, initialFEN := getInitialBoard(game)
+	board.Chess960 = cfg.Chess960Mode || engine.IsChess960Game(game)
 	jg.InitialFEN = initialFEN
 
 	// Convert moves and count plies
@@ -105,10 +122,18 @@ func GameToJSON(game *chess.Game, cfg *config.Config) *JSONGame {
 	return jg
 }
 
-// copyTags copies game tags and ensures seven tag roster has values.
-func copyTags(tags map[string]string) map[string]string {
+// copyTags copies the tags that the format includes and ensures that the seven
+// tag roster has values.
+func copyTags(tags map[string]string, format config.TagOutputForm) map[string]string {
 	result := make(map[string]string, len(tags)+len(chess.SevenTagRoster))
-	maps.Copy(result, tags)
+	if format == config.NoTags {
+		return result
+	}
+	for tag, value := range tags {
+		if keepsTag(tag, format) {
+			result[tag] = value
+		}
+	}
 	for _, tag := range chess.SevenTagRoster {
 		if _, ok := result[tag]; !ok {
 			result[tag] = "?"
@@ -152,6 +177,9 @@ func convertMoveList(moves *chess.Move, board *chess.Board, cfg *config.Config, 
 		if includeFEN && cfg.Annotation.AddFENComments {
 			jm.FEN = engine.BoardToFEN(board)
 		}
+		if includeFEN && cfg.Annotation.AddHashComments {
+			jm.Hash = positionHash(board)
+		}
 
 		result = append(result, jm)
 
@@ -178,10 +206,7 @@ func convertSingleMove(move *chess.Move, board *chess.Board, cfg *config.Config,
 	}
 
 	// Source and destination squares
-	fromCol, fromRank := move.FromCol, move.FromRank
-	if fromCol == 0 || fromRank == 0 {
-		fromCol, fromRank = findSourceFromMove(move, board)
-	}
+	fromCol, fromRank := engine.FindSource(board, move)
 	if fromCol != 0 && fromRank != 0 {
 		jm.From = string([]byte{byte(fromCol), byte(fromRank)})
 	}
@@ -190,7 +215,7 @@ func convertSingleMove(move *chess.Move, board *chess.Board, cfg *config.Config,
 	}
 
 	// Captured piece
-	jm.Captured = getCapturedPiece(move, board)
+	jm.Captured = pieceTypeName(engine.CapturedPiece(board, move))
 
 	// Promotion
 	if move.Class == chess.PawnMoveWithPromotion && move.PromotedPiece != chess.Empty {
@@ -204,7 +229,7 @@ func convertSingleMove(move *chess.Move, board *chess.Board, cfg *config.Config,
 
 	// Comments
 	if cfg.Output.KeepComments {
-		jm.Comments = collectComments(move)
+		jm.Comments = collectComments(move, cfg)
 	}
 
 	// Variations
@@ -226,18 +251,6 @@ func colorName(isWhite bool) string {
 	return "black"
 }
 
-// getCapturedPiece returns the name of the captured piece, if any.
-func getCapturedPiece(move *chess.Move, board *chess.Board) string {
-	captured := board.Get(move.ToCol, move.ToRank)
-	if captured != chess.Empty && captured != chess.Off {
-		return pieceTypeName(chess.ExtractPiece(captured))
-	}
-	if move.Class == chess.EnPassantPawnMove {
-		return "pawn"
-	}
-	return ""
-}
-
 // collectNAGs collects all NAG strings from a move.
 func collectNAGs(move *chess.Move) []string {
 	if len(move.NAGs) == 0 {
@@ -250,14 +263,28 @@ func collectNAGs(move *chess.Move) []string {
 	return result
 }
 
-// collectComments collects all comment strings from a move.
-func collectComments(move *chess.Move) []string {
-	if len(move.Comments) == 0 {
-		return nil
+// collectComments collects the comments that follow a move: after its NAGs,
+// after the move, and after its variations.
+func collectComments(move *chess.Move, cfg *config.Config) []string {
+	var result []string
+	for _, nag := range move.NAGs {
+		result = appendComments(result, nag.Comments, cfg)
 	}
-	result := make([]string, len(move.Comments))
-	for i, comment := range move.Comments {
-		result[i] = comment.Text
+	result = appendComments(result, move.Comments, cfg)
+	if cfg.Output.KeepVariations {
+		for _, variation := range move.Variations {
+			result = appendComments(result, variation.SuffixComment, cfg)
+		}
+	}
+	return result
+}
+
+// appendComments appends the comment texts that are not empty.
+func appendComments(result []string, comments []*chess.Comment, cfg *config.Config) []string {
+	for _, comment := range comments {
+		if text := commentText(comment, cfg); text != "" {
+			result = append(result, text)
+		}
 	}
 	return result
 }
@@ -271,6 +298,9 @@ func convertVariationsJSON(variations []*chess.Variation, board *chess.Board, cf
 	for _, v := range variations {
 		varMoves := convertMoveList(v.Moves, board.Copy(), cfg, false)
 		if len(varMoves) > 0 {
+			if cfg.Output.KeepComments {
+				varMoves[0].CommentsBefore = appendComments(nil, v.PrefixComment, cfg)
+			}
 			result = append(result, varMoves)
 		}
 	}
