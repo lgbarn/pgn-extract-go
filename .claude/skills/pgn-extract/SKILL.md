@@ -1,0 +1,67 @@
+---
+name: pgn-extract
+description: Run this repository's pgn-extract program on PGN chess files. Use when the user wants to find games by player, result, opening or position, convert games to UCI, FEN or JSON, remove duplicate games, add ECO codes, split a PGN file, or check games for illegal moves.
+---
+
+# pgn-extract
+
+## Run
+
+1. Build from the repository root. A binary that is already there can be old.
+
+   ```bash
+   go build -o pgn-extract ./cmd/pgn-extract
+   ```
+
+2. Put all options before the input files. The program reads an option after a file name as another file name, and then it does not apply that option.
+3. Write to a new file with `-o`. **`-o` with the name of an input file empties that file, and the program still exits with status 0.**
+4. Read the count on stderr, for example `16 game(s) matched out of 34.` The task is complete when the exit status is 0 and the count agrees with the request. A count of 0, or of all games, usually means that a filter is wrong. `-s` hides the count and the reports about skipped games.
+
+## Commands
+
+```bash
+./pgn-extract -Tw Fischer -Tr 1-0 -o wins.pgn games.pgn           # White player and result
+./pgn-extract -e testdata/eco.pgn -Te B9 -o najdorf.pgn games.pgn # opening, by ECO prefix
+./pgn-extract --cql '(and mate (attack N k))' -o out.pgn games.pgn # position
+./pgn-extract -D -d dups.pgn -o unique.pgn a.pgn b.pgn            # remove duplicates
+./pgn-extract -D -c have.pgn -o new.pgn games.pgn                 # games that are not in have.pgn
+./pgn-extract -J -o games.json games.pgn                          # JSON
+./pgn-extract -s -W uci -notags -C -N -V -w 100000 games.pgn      # UCI moves with move numbers, one line for each game
+./pgn-extract -# 100 -o part.pgn games.pgn                        # part_1.pgn, part_2.pgn, ...
+./pgn-extract -r games.pgn                                        # report illegal moves, write no games
+./pgn-extract -validate -o clean.pgn games.pgn                    # drop games with illegal moves
+```
+
+For other options, run `./pgn-extract -h`. For details of an option, search `docs/README.md`, which calls the program `pgn-extract-go`.
+
+## Filters
+
+- A game must match all filters. `-n` gives the games that do not match the full set.
+- `-p`, `-Tw` and `-Tb` match part of a name and ignore case. `-S` matches names that sound the same.
+- `-Te` reads the `ECO` tag. If the games have no `ECO` tag, add `-e testdata/eco.pgn`.
+- `-Tf` needs a full FEN. It ignores the two move counters.
+- `-t file` reads one criterion on each line: `Tag "value"` (the full value), `Tag >= "value"` (also `>`, `<`, `<=`, `!=`), or `Tag ~ "regex"` (case-sensitive). For part of a value, use `~`, because `-tagsubstr` has no effect. For one name or another, use `White ~ "Fischer|Spassky"`.
+- Two games are duplicates when they have the same start position and the same moves. Tags do not matter.
+
+## Position queries (CQL)
+
+Read `docs/CQL.md` before you write a query that is not a small change to one of these:
+
+```text
+(and (piece K g1) (piece k c8))                      kings on g1 and c8
+(and (== (count [QBN]) 0) (== (count [qbn]) 0))      only rooks, pawns and kings
+(> (material "white") (material "black"))            White has more material
+(and (player "Fischer") (>= (year) 1970))            tags
+```
+
+- Capital letters are White pieces. Small letters are Black pieces.
+- A game matches when **one position** in it matches. Thus `(not check)` matches almost all games. For games without a check, use `-n --cql check`.
+- `player` is case-sensitive, but `-p` is not.
+- Put the query in single quotes in the shell.
+
+## Output
+
+- `-r` exits with status 0 when it finds illegal moves, so read its text. Do not add `-s`.
+- `-strict` also drops games that lack one of the seven standard tags.
+- `-J` ignores `-W`, because JSON contains SAN and UCI. `-J` does not accept `-a`.
+- `-W fen` and `-W epd` write one position on each line, without tags.
