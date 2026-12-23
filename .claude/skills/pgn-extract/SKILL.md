@@ -1,17 +1,15 @@
 ---
 name: pgn-extract
-description: Run this repository's pgn-extract program on PGN chess files. Use when the user wants to find games by player, result, opening or position, convert games to UCI, FEN or JSON, remove duplicate games, add ECO codes, split a PGN file, or check games for illegal moves.
+description: Run the pgn-extract program on PGN chess files. Use when the user wants to find games by player, result, opening or position, convert games to UCI, FEN or JSON, remove duplicate games, add ECO codes, split a PGN file, or check games for illegal moves.
 ---
 
 # pgn-extract
 
 ## Run
 
-1. Build from the repository root. A binary that is already there can be old.
+1. Run `pgn-extract` from any folder. If the shell does not find it, or the source code changed after the last installation, run `go install ./cmd/pgn-extract` from the repository root.
 
-   ```bash
-   go build -o pgn-extract ./cmd/pgn-extract
-   ```
+   The paths `docs/` and `testdata/` in this skill start at the repository root. To find the root from another folder, run `realpath "<base directory of this skill>/../../.."`.
 
 2. Write to a new file with `-o`. The program refuses to write to a file that it also reads.
 3. Read the count on stderr, for example `16 game(s) matched out of 34.` The task is complete when the exit status is 0 and the count agrees with the request. A count of 0, or of all games, usually means that a filter is wrong. `-s` hides the count and the reports about skipped games.
@@ -19,20 +17,20 @@ description: Run this repository's pgn-extract program on PGN chess files. Use w
 ## Commands
 
 ```bash
-./pgn-extract -Tw Fischer -Tr 1-0 -o wins.pgn games.pgn           # White player and result
-./pgn-extract -e testdata/eco.pgn -Te B9 -o najdorf.pgn games.pgn # opening, by ECO prefix
-./pgn-extract --cql '(and mate (attack N k))' -o out.pgn games.pgn # position
-./pgn-extract -D -d dups.pgn -o unique.pgn a.pgn b.pgn            # remove duplicates
-./pgn-extract -D -c have.pgn -o new.pgn games.pgn                 # games that are not in have.pgn
-./pgn-extract -D -c have.pgn -a -o have.pgn games.pgn             # add those games to have.pgn
-./pgn-extract -J -o games.json games.pgn                          # JSON
-./pgn-extract -s -W uci -notags -C -N -V -w 100000 games.pgn      # UCI moves with move numbers, one line for each game
-./pgn-extract -# 100 -o part.pgn games.pgn                        # part_1.pgn, part_2.pgn, ...
-./pgn-extract -r games.pgn                                        # report illegal moves, write no games
-./pgn-extract -validate -o clean.pgn games.pgn                    # drop games with illegal moves
+pgn-extract -Tw Fischer -Tr 1-0 -o wins.pgn games.pgn           # White player and result
+pgn-extract -e testdata/eco.pgn -Te B9 -o najdorf.pgn games.pgn # opening, by ECO prefix
+pgn-extract --cql '(and mate (attack N k))' -o out.pgn games.pgn # position
+pgn-extract -D -d dups.pgn -o unique.pgn a.pgn b.pgn            # remove duplicates
+pgn-extract -D -c have.pgn -o new.pgn games.pgn                 # games that are not in have.pgn
+pgn-extract -D -c have.pgn -a -o have.pgn games.pgn             # add those games to have.pgn
+pgn-extract -J -o games.json games.pgn                          # JSON
+pgn-extract -s -W uci -notags -C -N -V -w 100000 games.pgn      # UCI moves with move numbers, one line for each game
+pgn-extract -# 100 -o part.pgn games.pgn                        # part_1.pgn, part_2.pgn, ...
+pgn-extract -r games.pgn                                        # report illegal moves, write no games
+pgn-extract -validate -o clean.pgn games.pgn                    # drop games with illegal moves
 ```
 
-For other options, run `./pgn-extract -h`. For details of an option, search `docs/README.md`, which calls the program `pgn-extract-go`.
+For other options, run `pgn-extract -h`. For details of an option, search `docs/README.md`, which calls the program `pgn-extract-go`.
 
 ## Filters
 
