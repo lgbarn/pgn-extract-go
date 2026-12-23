@@ -1473,3 +1473,45 @@ func TestProcessStream_SplitOutputThatReplacesInputKeepsEveryGame(t *testing.T) 
 		})
 	}
 }
+
+// The writer acts like "cat games.pgn out.pgn | pgn-extract -o out.pgn".
+func TestProcessStream_PipeReadsAllInputBeforeWritingToFile(t *testing.T) {
+	resetGlobalState(t)
+	defer saveFlagPointers(t)()
+	const count = 40 * parseBatchSize // larger than the pipe buffer
+	path := filepath.Join(t.TempDir(), "out.pgn")
+	outFile, err := os.Create(path)
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	defer outFile.Close()
+	pipeReader, pipeWriter, err := os.Pipe()
+	if err != nil {
+		t.Fatalf("Pipe: %v", err)
+	}
+	defer pipeReader.Close()
+	catErr := make(chan error, 1)
+	go func() {
+		defer pipeWriter.Close()
+		if _, err := pipeWriter.WriteString(numberedStreamGames(count)); err != nil {
+			catErr <- err
+			return
+		}
+		written, err := os.ReadFile(path)
+		if err == nil {
+			_, err = pipeWriter.Write(written)
+		}
+		catErr <- err
+	}()
+	ctx := newTestContext(&bytes.Buffer{})
+	ctx.cfg.OutputFile = outFile
+
+	total, out, _ := processStream(pipeReader, "stdin", ctx)
+
+	if err := <-catErr; err != nil {
+		t.Fatalf("write to pipe: %v", err)
+	}
+	if total != count || out != count {
+		t.Errorf("total, out = %d, %d; want %d, %d", total, out, count, count)
+	}
+}

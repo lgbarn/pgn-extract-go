@@ -288,14 +288,16 @@ const parseBatchSize = 512
 // processStream parses and outputs the games from r in batches. It stops
 // reading when -stopafter is satisfied, so total counts only the games read.
 // JSON output is one document, so JSON mode uses a single batch. Split output
-// also does, because a split file can replace the input file.
+// also does, because a split file can replace the input file. So does a pipe
+// with output to a file, because "cat *.pgn" can send that file back as input.
 func processStream(r io.Reader, name string, ctx *ProcessingContext) (total, outputGames, duplicates int) {
 	cfg := ctx.cfg
 	cfg.CurrentInputFile = name
 
 	limit := parseBatchSize
 	_, split := cfg.OutputFile.(*SplitWriter)
-	if cfg.Output.JSONFormat || split || ctx.ecoSplitWriter != nil {
+	pipeToFile := !isRegularFile(r) && (isRegularFile(cfg.OutputFile) || isRegularFile(cfg.Duplicate.DuplicateFile))
+	if cfg.Output.JSONFormat || split || ctx.ecoSplitWriter != nil || pipeToFile {
 		limit = 0
 	}
 
@@ -314,6 +316,16 @@ func processStream(r io.Reader, name string, ctx *ProcessingContext) (total, out
 		}
 	}
 	return total, outputGames, duplicates
+}
+
+// isRegularFile reports whether stream, a reader or a writer, is a regular file.
+func isRegularFile(stream any) bool {
+	file, ok := stream.(*os.File)
+	if !ok || file == nil {
+		return false
+	}
+	info, err := file.Stat()
+	return err == nil && info.Mode().IsRegular()
 }
 
 // limitToCurrentSize stops a regular file at its current size. Output can go to
