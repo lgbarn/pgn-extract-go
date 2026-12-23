@@ -245,7 +245,7 @@ func (l *Lexer) getNextSymbol() *Token {
 		for l.pos < len(l.line) && chTab[l.currentChar()] == CheckSymbol {
 			l.advance()
 		}
-		return &Token{Type: CheckSymbol}
+		return &Token{Type: CheckSymbol, TokenString: l.line[symbolStart:l.pos]}
 
 	case Dot:
 		// Skip dots

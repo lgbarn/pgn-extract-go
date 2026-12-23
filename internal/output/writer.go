@@ -39,12 +39,7 @@ func NewPGNWriter(w io.Writer, cfg *config.Config) *PGNWriter {
 
 // WriteGame writes a game in PGN format.
 func (pw *PGNWriter) WriteGame(game *chess.Game) error {
-	// Use the existing OutputGame function with a temporary config
-	originalOutput := pw.cfg.OutputFile
-	pw.cfg.OutputFile = pw.w
-	OutputGame(game, pw.cfg)
-	pw.cfg.OutputFile = originalOutput
-	return nil
+	return OutputGameTo(game, pw.cfg, pw.w)
 }
 
 // Flush flushes the PGN writer (no-op for PGN as it writes immediately).
@@ -112,12 +107,14 @@ func (jw *JSONWriter) Flush() error {
 
 	enc := json.NewEncoder(jw.w)
 	enc.SetIndent("", "  ")
-	err := enc.Encode(&JSONOutput{Games: jsonGames})
+	if err := enc.Encode(&JSONOutput{Games: jsonGames}); err != nil {
+		return err
+	}
 
 	// Clear buffer after writing
 	jw.games = jw.games[:0]
 
-	return err
+	return nil
 }
 
 // Close flushes and closes the JSON writer.

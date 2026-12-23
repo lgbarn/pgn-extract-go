@@ -85,6 +85,14 @@ func TestFilterConfig_Validate(t *testing.T) {
 			wantErr: false,
 		},
 		{
+			name: "lower bound without upper bound",
+			cfg: FilterConfig{
+				CheckMoveBounds: true,
+				LowerMoveBound:  50,
+			},
+			wantErr: false,
+		},
+		{
 			name: "invalid move bounds - lower > upper",
 			cfg: FilterConfig{
 				CheckMoveBounds: true,

@@ -833,8 +833,8 @@ func TestShouldOutputUnique(t *testing.T) {
 	}{
 		{false, false, true},
 		{true, false, true},
-		{false, true, true},
-		{true, true, false}, // only case where unique games are suppressed
+		{false, true, false}, // -U alone suppresses unique games
+		{true, true, false},
 	}
 
 	for _, tt := range tests {

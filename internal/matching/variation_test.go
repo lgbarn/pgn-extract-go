@@ -343,10 +343,37 @@ func TestMatchMoveSequence_MatchAnywhere(t *testing.T) {
 	game := testutil.MustParseGame(t, italianGamePGN)
 
 	vm := NewVariationMatcher()
+	vm.SetMatchAnywhere(true)
 
 	// Sequence later in the game: Nf3 Nc6 Bc4
 	if !vm.matchMoveSequence(game, []string{"Nf3", "Nc6", "Bc4"}) {
 		t.Error("expected match for mid-game sequence Nf3 Nc6 Bc4")
+	}
+}
+
+func TestMatchMoveSequence_DefaultRejectsMidGameSequence(t *testing.T) {
+	game := testutil.MustParseGame(t, italianGamePGN)
+	vm := NewVariationMatcher()
+
+	if vm.matchMoveSequence(game, []string{"Nf3", "Nc6", "Bc4"}) {
+		t.Error("mid-game sequence matched although matchAnywhere is off")
+	}
+}
+
+func TestVariationMatcher_PositionSequenceUsesFENTag(t *testing.T) {
+	game := testutil.MustParseGame(t, `[SetUp "1"]
+[FEN "4k3/8/8/8/8/8/4P3/4K3 w - - 0 1"]
+
+1. e4 *
+`)
+	path := writeTempFile(t, t.TempDir(), "positions.txt", "4k3/8/8/8/4P3/8/8/4K3\n")
+	vm := NewVariationMatcher()
+	if err := vm.LoadPositionalFromFile(path); err != nil {
+		t.Fatalf("LoadPositionalFromFile: %v", err)
+	}
+
+	if !vm.MatchGame(game) {
+		t.Error("position reached from the FEN tag start position did not match")
 	}
 }
 
@@ -404,6 +431,7 @@ func TestMatchMoveSequence_ResetOnMismatch(t *testing.T) {
 	// After matching e4 (no), e5 should start matching
 	game := testutil.MustParseGame(t, italianGamePGN)
 	vm := NewVariationMatcher()
+	vm.SetMatchAnywhere(true)
 
 	if !vm.matchMoveSequence(game, []string{"e5", "Nf3", "Nc6"}) {
 		t.Error("expected match for sequence starting at move 2")
@@ -431,6 +459,7 @@ func TestMatchMoveSequence_ResetRestartsFromCurrent(t *testing.T) {
 	}
 
 	vm := NewVariationMatcher()
+	vm.SetMatchAnywhere(true)
 	// a3 a6 b3 is NOT contiguous in the game -- the actual sequence is a3 a6 a3 a6 b3
 	// After first a3, a6 matches. Then a3 mismatches b3, reset. a3 matches, a6 matches, b3 matches!
 	// Actually: positions a3(match a3) -> a6(match a6) -> a3(mismatch b3, reset, check a3==a3 yes, seqIdx=1)

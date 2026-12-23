@@ -1,9 +1,12 @@
 package cql
 
 import (
+	"errors"
+	"strings"
 	"testing"
 
 	"github.com/lgbarn/pgn-extract-go/internal/engine"
+	pgnerrors "github.com/lgbarn/pgn-extract-go/internal/errors"
 )
 
 func TestTransformFlipHorizontal(t *testing.T) {
@@ -80,9 +83,9 @@ func TestTransformFlipColor(t *testing.T) {
 		cql      string
 		expected bool
 	}{
-		// White king on e1, flipcolor should also check for black king on e1
+		// White king on e1 matches the original pattern
 		{"(flipcolor (piece K e1))", true},
-		// Check for white pawn on e2 or black pawn on e2
+		// White pawn on e2 matches the original pattern
 		{"(flipcolor (piece P e2))", true},
 		// There's no queen on e1 (neither white nor black)
 		{"(flipcolor (piece Q e1))", false},
@@ -227,6 +230,80 @@ func TestTransformCombined(t *testing.T) {
 
 			if result != tt.expected {
 				t.Errorf("expected %v, got %v", tt.expected, result)
+			}
+		})
+	}
+}
+
+func TestTransformSquaresAndColors(t *testing.T) {
+	tests := []struct {
+		name string
+		fen  string
+		cql  string
+		want bool
+	}{
+		{"flipcolor finds black king on mirrored square", "4k3/8/8/8/8/8/8/K7 w - - 0 1", "(flipcolor (piece K e1))", true},
+		{"flipcolor does not find black king on same square", "K7/8/8/8/8/8/8/4k3 w - - 0 1", "(flipcolor (piece K e1))", false},
+		{"horizontal shift keeps piece color", "K7/8/8/8/8/8/8/4k3 w - - 0 1", "(shifthorizontal (piece K e1))", false},
+		{"vertical shift keeps piece color", "K7/8/8/8/8/8/8/4k3 w - - 0 1", "(shiftvertical (piece K e1))", false},
+		{"shift drops squares that leave the board", "4k3/8/8/8/8/8/4K3/8 w - - 0 1", "(shift (and (piece K e1) (piece k e8)))", false},
+		{"flipvertical mirrors a file range", "k6R/8/8/8/8/8/8/K7 w - - 0 1", "(flipvertical (piece R [a-h]1))", true},
+		{"flipvertical range rejects other ranks", "k7/8/8/7R/8/8/8/K7 w - - 0 1", "(flipvertical (piece R [a-h]1))", false},
+		{"flip mirrors a square block", "k7/8/8/8/8/6N1/8/K7 w - - 0 1", "(flip (piece N [a-c][1-4]))", true},
+		{"shiftvertical moves a rank range", "k7/8/8/8/8/8/8/K6R w - - 0 1", "(shiftvertical (piece R h[3-4]))", true},
+		{"flipcolor swaps the side to move", "4k3/8/8/8/8/8/8/K7 b - - 0 1", "(flipcolor (and wtm (piece K e1)))", true},
+		{"flipcolor rejects the wrong side to move", "4k3/8/8/8/8/8/8/K7 w - - 0 1", "(flipcolor (and wtm (piece K e1)))", false},
+		{"flipcolor applies inside a comparison", "kqq5/8/8/8/8/8/8/K7 w - - 0 1", "(flipcolor (> (count Q) 1))", true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			node, err := Parse(tt.cql)
+			if err != nil {
+				t.Fatalf("Parse(%q): %v", tt.cql, err)
+			}
+			board := engine.MustBoardFromFEN(tt.fen)
+			if got := NewEvaluator(board).Evaluate(node); got != tt.want {
+				t.Errorf("Evaluate(%q) on %q = %v; want %v", tt.cql, tt.fen, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestComparisonWithNonNumericOperandNeverMatches(t *testing.T) {
+	board := engine.MustBoardFromFEN(engine.InitialFEN)
+	for _, cql := range []string{"(< K 3)", "(> 3 K)", "(== mate 0)"} {
+		t.Run(cql, func(t *testing.T) {
+			node, err := Parse(cql)
+			if err != nil {
+				t.Fatalf("Parse: %v", err)
+			}
+			if NewEvaluator(board).Evaluate(node) {
+				t.Errorf("Evaluate(%q) = true; want false", cql)
+			}
+		})
+	}
+}
+
+func TestParseTransformNestingCost(t *testing.T) {
+	tests := []struct {
+		name    string
+		cql     string
+		wantErr bool
+	}{
+		{"all flips around one shift", "(flip (flipvertical (flipcolor (shift (piece K e1)))))", false},
+		{"horizontal and vertical shift", "(shifthorizontal (shiftvertical (piece K e1)))", false},
+		{"many sequential shifts", "(and (shift (piece K e1)) (shift (piece k e8)) (shift (piece Q d1)))", false},
+		{"twelve flips are at the limit", strings.Repeat("(flip ", 12) + "(piece K e1)" + strings.Repeat(")", 12), false},
+		{"thirteen flips exceed the limit", strings.Repeat("(flip ", 13) + "(piece K e1)" + strings.Repeat(")", 13), true},
+		{"nested full shifts", "(shift (shift (piece K e1)))", true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := Parse(tt.cql)
+			if got := errors.Is(err, pgnerrors.ErrCQLSyntax); got != tt.wantErr {
+				t.Errorf("Parse(%q) error = %v; want syntax error: %v", tt.cql, err, tt.wantErr)
 			}
 		})
 	}

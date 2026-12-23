@@ -220,8 +220,9 @@ func TestOutputDupsOnly(t *testing.T) {
 
 	// With -U, should output only duplicates
 	stdout, _ := runPgnExtract(t, "-s", "-U", tmpPath)
-	count := countGames(stdout)
-	t.Logf("-U (output dups only): found %d duplicate games", count)
+	if count := countGames(stdout); count != 2 {
+		t.Errorf("-U output %d games; want only the 2 duplicates", count)
+	}
 }
 
 // TestCheckFile tests the -c flag for checkfile
@@ -498,5 +499,44 @@ func TestStrictWithFixable(t *testing.T) {
 	}
 	if countBoth != 1 {
 		t.Error("Expected fixable+strict to accept game after fixing tags")
+	}
+}
+
+func TestInvalidBoundsAreReported(t *testing.T) {
+	tests := []struct {
+		name string
+		args []string
+		want string
+	}{
+		{"ply range is not a number", []string{"--plyrange", "abc"}, "invalid --plyrange \"abc\""},
+		{"ply range bound is not a number", []string{"--plyrange", "1-x"}, "invalid --plyrange \"1-x\""},
+		{"move range is reversed", []string{"--moverange", "20-10"}, "invalid --moverange \"20-10\""},
+		{"minimum moves above maximum", []string{"--minmoves", "50", "--maxmoves", "10"}, "lower move bound (50) > upper move bound (10)"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			stdout, stderr := runPgnExtract(t, append(tt.args, inputFile("test-checkmate.pgn"))...)
+			if !strings.Contains(stderr, tt.want) {
+				t.Errorf("stderr = %q; want it to contain %q", stderr, tt.want)
+			}
+			if stdout != "" {
+				t.Errorf("stdout = %q; want no games", stdout)
+			}
+		})
+	}
+}
+
+func TestInvalidFENTagIsReported(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "bad-fen.pgn")
+	pgn := "[Event \"Bad\"]\n[FEN \"not a fen\"]\n\n1. e4 *\n"
+	if err := os.WriteFile(path, []byte(pgn), 0o600); err != nil {
+		t.Fatalf("WriteFile: %v", err)
+	}
+
+	_, stderr := runPgnExtract(t, path)
+
+	if want := "game 1: invalid FEN tag"; !strings.Contains(stderr, want) {
+		t.Errorf("stderr = %q; want it to contain %q", stderr, want)
 	}
 }

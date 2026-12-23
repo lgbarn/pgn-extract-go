@@ -16,7 +16,7 @@ type VariationMatcher struct {
 	moveSequences [][]string
 	// Positional variations (FEN positions to match in sequence)
 	positionSequences [][]string
-	// If true, match patterns anywhere in the game (not just from the beginning)
+	// If true, match move sequences anywhere in the game (not just from the beginning)
 	matchAnywhere bool
 }
 
@@ -111,7 +111,8 @@ func (vm *VariationMatcher) MatchGame(game *chess.Game) bool {
 	return len(vm.moveSequences) == 0 && len(vm.positionSequences) == 0
 }
 
-// matchMoveSequence checks if the game contains the move sequence.
+// matchMoveSequence checks if the game starts with the move sequence, or contains
+// it at any point when matchAnywhere is set.
 func (vm *VariationMatcher) matchMoveSequence(game *chess.Game, seq []string) bool {
 	if len(seq) == 0 {
 		return true
@@ -129,6 +130,9 @@ func (vm *VariationMatcher) matchMoveSequence(game *chess.Game, seq []string) bo
 				return true // Found complete sequence
 			}
 		} else {
+			if !vm.matchAnywhere {
+				return false
+			}
 			// Reset if this isn't a contiguous match
 			seqIdx = 0
 			// Check if current move starts the sequence
@@ -147,7 +151,7 @@ func (vm *VariationMatcher) matchPositionSequence(game *chess.Game, seq []string
 		return true
 	}
 
-	board := engine.MustBoardFromFEN(engine.InitialFEN)
+	board := engine.NewBoardForGame(game)
 	seqIdx := 0
 
 	// Check initial position
@@ -217,7 +221,7 @@ func (vm *VariationMatcher) HasCriteria() bool {
 	return len(vm.moveSequences) > 0 || len(vm.positionSequences) > 0
 }
 
-// SetMatchAnywhere enables matching patterns anywhere in the game.
+// SetMatchAnywhere enables matching move sequences anywhere in the game.
 func (vm *VariationMatcher) SetMatchAnywhere(anywhere bool) {
 	vm.matchAnywhere = anywhere
 }

@@ -3,6 +3,7 @@ package parser
 import (
 	"fmt"
 	"io"
+	"strings"
 
 	"github.com/lgbarn/pgn-extract-go/internal/chess"
 	"github.com/lgbarn/pgn-extract-go/internal/config"
@@ -198,10 +199,17 @@ func (p *Parser) parseMoveUnit() *chess.Move {
 	p.nextToken()
 
 	// Handle check symbol (sometimes + is followed by #)
+	checkSuffix := ""
 	for p.currentToken.Type == CheckSymbol {
-		move.Text += "+"
+		if checkSuffix != "#" {
+			checkSuffix = "+"
+			if strings.Contains(p.currentToken.TokenString, "#") {
+				checkSuffix = "#"
+			}
+		}
 		p.nextToken()
 	}
+	move.Text += checkSuffix
 
 	// Check for null move restriction
 	if move.Class == chess.NullMove && p.ravLevel == 0 && !p.cfg.AllowNullMoves {

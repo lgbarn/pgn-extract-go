@@ -158,23 +158,32 @@ func TestParseIntSet(t *testing.T) {
 
 func TestParseRange(t *testing.T) {
 	tests := []struct {
-		name  string
-		input string
-		want  [2]int
+		name    string
+		input   string
+		want    [2]int
+		wantErr bool
 	}{
-		{"valid range", "20-40", [2]int{20, 40}},
-		{"single digit", "1-5", [2]int{1, 5}},
-		{"with spaces", " 10 - 20 ", [2]int{10, 20}},
-		{"missing dash", "2040", [2]int{0, 0}},
-		{"empty string", "", [2]int{0, 0}},
-		{"extra parts", "1-2-3", [2]int{0, 0}},
-		{"zero range", "0-0", [2]int{0, 0}},
-		{"same values", "10-10", [2]int{10, 10}},
+		{"valid range", "20-40", [2]int{20, 40}, false},
+		{"single digit", "1-5", [2]int{1, 5}, false},
+		{"with spaces", " 10 - 20 ", [2]int{10, 20}, false},
+		{"missing dash", "2040", [2]int{0, 0}, true},
+		{"empty string", "", [2]int{0, 0}, true},
+		{"extra parts", "1-2-3", [2]int{0, 0}, true},
+		{"minimum is not a number", "x-5", [2]int{0, 0}, true},
+		{"maximum is not a number", "5-x", [2]int{0, 0}, true},
+		{"negative minimum", "-5-10", [2]int{0, 0}, true},
+		{"minimum above maximum", "11-10", [2]int{0, 0}, true},
+		{"zero maximum means no upper limit", "20-0", [2]int{20, 0}, false},
+		{"zero range", "0-0", [2]int{0, 0}, false},
+		{"same values", "10-10", [2]int{10, 10}, false},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := parseRange(tt.input)
+			got, err := parseRange(tt.input)
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("parseRange(%q) error = %v; wantErr %v", tt.input, err, tt.wantErr)
+			}
 			if got != tt.want {
 				t.Errorf("parseRange(%q) = %v; want %v", tt.input, got, tt.want)
 			}
@@ -1158,7 +1167,9 @@ func TestInitSelectionSets(t *testing.T) {
 		*moveRange = ""
 		selectOnlySet = nil
 		skipMatchingSet = nil
-		initSelectionSets()
+		if err := initSelectionSets(); err != nil {
+			t.Fatalf("initSelectionSets: %v", err)
+		}
 		if len(selectOnlySet) != 3 {
 			t.Errorf("selectOnlySet has %d entries; want 3", len(selectOnlySet))
 		}
@@ -1174,7 +1185,9 @@ func TestInitSelectionSets(t *testing.T) {
 		*moveRange = ""
 		selectOnlySet = nil
 		skipMatchingSet = nil
-		initSelectionSets()
+		if err := initSelectionSets(); err != nil {
+			t.Fatalf("initSelectionSets: %v", err)
+		}
 		if len(skipMatchingSet) != 2 {
 			t.Errorf("skipMatchingSet has %d entries; want 2", len(skipMatchingSet))
 		}
@@ -1188,7 +1201,9 @@ func TestInitSelectionSets(t *testing.T) {
 		selectOnlySet = nil
 		skipMatchingSet = nil
 		parsedPlyRange = [2]int{0, 0}
-		initSelectionSets()
+		if err := initSelectionSets(); err != nil {
+			t.Fatalf("initSelectionSets: %v", err)
+		}
 		if parsedPlyRange != [2]int{10, 20} {
 			t.Errorf("parsedPlyRange = %v; want [10, 20]", parsedPlyRange)
 		}
@@ -1202,7 +1217,9 @@ func TestInitSelectionSets(t *testing.T) {
 		selectOnlySet = nil
 		skipMatchingSet = nil
 		parsedMoveRange = [2]int{0, 0}
-		initSelectionSets()
+		if err := initSelectionSets(); err != nil {
+			t.Fatalf("initSelectionSets: %v", err)
+		}
 		if parsedMoveRange != [2]int{5, 15} {
 			t.Errorf("parsedMoveRange = %v; want [5, 15]", parsedMoveRange)
 		}
@@ -1215,7 +1232,9 @@ func TestInitSelectionSets(t *testing.T) {
 		*moveRange = ""
 		selectOnlySet = nil
 		skipMatchingSet = nil
-		initSelectionSets()
+		if err := initSelectionSets(); err != nil {
+			t.Fatalf("initSelectionSets: %v", err)
+		}
 		if selectOnlySet != nil {
 			t.Error("expected nil selectOnlySet")
 		}

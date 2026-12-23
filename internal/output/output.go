@@ -4,7 +4,9 @@ package output
 import (
 	"fmt"
 	"io"
+	"maps"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/lgbarn/pgn-extract-go/internal/chess"
@@ -72,9 +74,32 @@ func (o *OutputWriter) NewLine() {
 	o.needsSpace = false
 }
 
-// OutputGame outputs a game in the configured format.
+// errorWriter keeps the first write error and ignores later writes.
+type errorWriter struct {
+	w   io.Writer
+	err error
+}
+
+func (ew *errorWriter) Write(p []byte) (int, error) {
+	if ew.err != nil {
+		return 0, ew.err
+	}
+	n, err := ew.w.Write(p)
+	ew.err = err
+	return n, err
+}
+
+// OutputGame outputs a game to cfg.OutputFile and logs a write error.
 func OutputGame(game *chess.Game, cfg *config.Config) {
-	w := cfg.OutputFile
+	if err := OutputGameTo(game, cfg, cfg.OutputFile); err != nil {
+		fmt.Fprintf(cfg.LogFile, "Error writing game: %v\n", err)
+	}
+}
+
+// OutputGameTo outputs a game to dst in the configured format.
+// It returns the first write error.
+func OutputGameTo(game *chess.Game, cfg *config.Config, dst io.Writer) error {
+	w := &errorWriter{w: dst}
 
 	// Output tags
 	outputTags(game, cfg, w)
@@ -87,6 +112,8 @@ func OutputGame(game *chess.Game, cfg *config.Config) {
 
 	// Blank line between games
 	fmt.Fprintln(w)
+
+	return w.err
 }
 
 // outputTags outputs the game tags.
@@ -104,11 +131,12 @@ func outputTags(game *chess.Game, cfg *config.Config, w io.Writer) {
 		fmt.Fprintf(w, "[%s \"%s\"]\n", tag, escapeTagValue(value))
 	}
 
-	// Output additional tags if not restricted to seven tag roster
+	// Output additional tags if not restricted to seven tag roster.
+	// Sort them because Go map order changes on each run.
 	if cfg.Output.TagFormat != config.SevenTagRoster {
-		for tag, value := range game.Tags {
+		for _, tag := range slices.Sorted(maps.Keys(game.Tags)) {
 			if !chess.IsSevenTagRosterTag(tag) {
-				fmt.Fprintf(w, "[%s \"%s\"]\n", tag, escapeTagValue(value))
+				fmt.Fprintf(w, "[%s \"%s\"]\n", tag, escapeTagValue(game.Tags[tag]))
 			}
 		}
 	}
