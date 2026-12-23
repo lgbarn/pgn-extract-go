@@ -241,3 +241,27 @@ func TestParseUnclosedExcessVariationKeepsNextGame(t *testing.T) {
 		t.Errorf("second game Event = %q, want %q", got, "B")
 	}
 }
+
+func TestParseCheckSuffix(t *testing.T) {
+	tests := []struct {
+		name string
+		move string
+		want string
+	}{
+		{"check stays check", "Qh4+", "Qh4+"},
+		{"mate stays mate", "Qh4#", "Qh4#"},
+		{"double check symbol becomes one check", "Qh4++", "Qh4+"},
+		{"check then mate becomes mate", "Qh4+#", "Qh4#"},
+		{"separated check and mate becomes mate", "Qh4+ #", "Qh4#"},
+		{"no suffix stays bare", "Qh4", "Qh4"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			game := parseTestGame(t, "1. f3 e5 2. g4 "+tt.move+" 0-1\n")
+			if got := game.LastMove().Text; got != tt.want {
+				t.Errorf("last move text = %q; want %q", got, tt.want)
+			}
+		})
+	}
+}

@@ -47,8 +47,9 @@ func NewFilterConfig() *FilterConfig {
 }
 
 // Validate checks that the filter configuration is valid.
+// An UpperMoveBound of 0 means no upper limit.
 func (f *FilterConfig) Validate() error {
-	if f.CheckMoveBounds && f.LowerMoveBound > f.UpperMoveBound {
+	if f.CheckMoveBounds && f.UpperMoveBound > 0 && f.LowerMoveBound > f.UpperMoveBound {
 		return fmt.Errorf("lower move bound (%d) > upper move bound (%d): %w",
 			f.LowerMoveBound, f.UpperMoveBound, errors.ErrInvalidConfig)
 	}

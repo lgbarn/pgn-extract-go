@@ -1,6 +1,8 @@
 package processing
 
 import (
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/lgbarn/pgn-extract-go/internal/chess"
@@ -199,5 +201,34 @@ func TestValidationResult_Fields(t *testing.T) {
 	}
 	if len(result.ParseErrors) != 2 {
 		t.Errorf("ParseErrors length = %d, want 2", len(result.ParseErrors))
+	}
+}
+
+// TestSplitVariationsNested checks that a variation replaces the move it follows,
+// so each split game holds only the moves of its own line.
+func TestSplitVariationsNested(t *testing.T) {
+	game := testutil.MustParseGame(t, `[Event "Test"]
+
+1. e4 e5 (1... c5 2. Nf3 (2. c3 d5) 2... d6 (2... e6 3. d4)) 2. Nc3 *
+`)
+
+	splits := SplitVariations(game)
+	got := make([]string, 0, len(splits))
+	for _, split := range splits {
+		var moves []string
+		for m := split.Moves; m != nil; m = m.Next {
+			moves = append(moves, m.Text)
+		}
+		got = append(got, strings.Join(moves, " "))
+	}
+
+	want := []string{
+		"e4 e5 Nc3",
+		"e4 c5 Nf3 d6",
+		"e4 c5 c3 d5",
+		"e4 c5 Nf3 e6 d4",
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("split games = %q; want %q", got, want)
 	}
 }

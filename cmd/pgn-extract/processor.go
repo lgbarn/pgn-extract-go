@@ -13,6 +13,7 @@ import (
 	"github.com/lgbarn/pgn-extract-go/internal/config"
 	"github.com/lgbarn/pgn-extract-go/internal/cql"
 	"github.com/lgbarn/pgn-extract-go/internal/eco"
+	"github.com/lgbarn/pgn-extract-go/internal/engine"
 	"github.com/lgbarn/pgn-extract-go/internal/hashing"
 	"github.com/lgbarn/pgn-extract-go/internal/matching"
 	"github.com/lgbarn/pgn-extract-go/internal/output"
@@ -283,6 +284,14 @@ func processInput(r io.Reader, name string, cfg *config.Config) []*chess.Game {
 		fmt.Fprintf(os.Stderr, "Error parsing %s: %v\n", name, err)
 	}
 
+	for i, game := range games {
+		if fen, ok := game.Tags["FEN"]; ok {
+			if _, err := engine.NewBoardFromFEN(fen); err != nil {
+				fmt.Fprintf(cfg.LogFile, "%s: game %d: invalid FEN tag, using the standard initial position: %v\n", name, i+1, err)
+			}
+		}
+	}
+
 	return games
 }
 
@@ -406,7 +415,7 @@ func handleGameOutput(game *chess.Game, board *chess.Board, gameInfo *GameAnalys
 
 // shouldOutputUnique returns true if unique (non-duplicate) games should be output.
 func shouldOutputUnique(cfg *config.Config) bool {
-	return !cfg.Duplicate.Suppress || !cfg.Duplicate.SuppressOriginals
+	return !cfg.Duplicate.SuppressOriginals
 }
 
 // outputDuplicateGame outputs a game to the duplicate file if configured.

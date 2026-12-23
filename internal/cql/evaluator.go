@@ -118,8 +118,11 @@ func (e *Evaluator) evalLogical(l *LogicalNode) bool {
 }
 
 func (e *Evaluator) evalComparison(c *ComparisonNode) bool {
-	left := e.evalNumeric(c.Left)
-	right := e.evalNumeric(c.Right)
+	left, leftOK := e.evalNumeric(c.Left)
+	right, rightOK := e.evalNumeric(c.Right)
+	if !leftOK || !rightOK {
+		return false
+	}
 
 	switch c.Op {
 	case "<":
@@ -137,23 +140,25 @@ func (e *Evaluator) evalComparison(c *ComparisonNode) bool {
 	}
 }
 
-func (e *Evaluator) evalNumeric(node Node) int {
+// evalNumeric returns the value of a numeric node, or false if the node has no
+// numeric value.
+func (e *Evaluator) evalNumeric(node Node) (int, bool) {
 	switch n := node.(type) {
 	case *NumberNode:
-		return n.Value
+		return n.Value, true
 	case *FilterNode:
 		switch n.Name {
 		case "count":
-			return e.evalCount(n.Args)
+			return e.evalCount(n.Args), true
 		case "material":
-			return e.evalMaterial(n.Args)
+			return e.evalMaterial(n.Args), true
 		case "year":
-			return e.evalYear()
+			return e.evalYear(), true
 		case "elo":
-			return e.evalElo(n.Args)
+			return e.evalElo(n.Args), true
 		}
 	}
-	return 0
+	return 0, false
 }
 
 // Helper types and functions

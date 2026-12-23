@@ -3,6 +3,7 @@ package matching
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/lgbarn/pgn-extract-go/internal/chess"
@@ -434,5 +435,31 @@ Result = "1-0"
 	}
 	if gf.MatchGame(partialGame) {
 		t.Error("Should not match when Result does not match (AND mode)")
+	}
+}
+
+func TestGameFilter_LoadTagFile_ReportsInvalidLine(t *testing.T) {
+	tests := []struct {
+		name    string
+		content string
+		want    string
+	}{
+		{"bad regex", "White \"Fischer\"\nBlack ~ \"[bad\"\n", "line 2: "},
+		{"bad FEN", "# comment\n\nFEN \"xyz/8/8/8/8/8/8/8 w - - 0 1\"\n", "line 3: "},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			filename := filepath.Join(t.TempDir(), "criteria.txt")
+			if err := os.WriteFile(filename, []byte(tt.content), 0644); err != nil {
+				t.Fatalf("WriteFile: %v", err)
+			}
+
+			err := NewGameFilter().LoadTagFile(filename)
+
+			if err == nil || !strings.HasPrefix(err.Error(), tt.want) {
+				t.Errorf("LoadTagFile error = %v; want prefix %q", err, tt.want)
+			}
+		})
 	}
 }

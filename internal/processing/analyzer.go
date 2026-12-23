@@ -4,6 +4,7 @@ package processing
 import (
 	"fmt"
 	"maps"
+	"slices"
 
 	"github.com/lgbarn/pgn-extract-go/internal/chess"
 	"github.com/lgbarn/pgn-extract-go/internal/engine"
@@ -324,8 +325,9 @@ func extractVariations(moves *chess.Move, original *chess.Game, games *[]*chess.
 			varGame.Moves = head
 			*games = append(*games, varGame)
 
-			// Recursively extract nested variations
-			extractVariations(variation.Moves, original, games, append(prefix, copyMoveWithoutVariations(m)))
+			// Recursively extract nested variations. The variation replaces m, so m
+			// is not part of the prefix. Clip stops the calls from sharing storage.
+			extractVariations(variation.Moves, original, games, slices.Clip(prefix))
 		}
 
 		// Add current move to prefix for nested variations

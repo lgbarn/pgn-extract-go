@@ -16,7 +16,8 @@ import (
 	"github.com/lgbarn/pgn-extract-go/internal/matching"
 )
 
-const programVersion = "0.1.0"
+// programVersion is a variable so that release builds can set it with -ldflags -X.
+var programVersion = "0.1.0"
 
 func main() {
 	flag.Usage = usage
@@ -48,9 +49,16 @@ func main() {
 
 	cfg := config.NewConfig()
 	applyFlags(cfg)
+	if err := cfg.Filter.Validate(); err != nil {
+		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
+		os.Exit(1)
+	}
 
 	// Initialize selection sets for selectOnly/skipMatching flags
-	initSelectionSets()
+	if err := initSelectionSets(); err != nil {
+		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
+		os.Exit(1)
+	}
 
 	// Set up logging and output files
 	setupLogFile(cfg)

@@ -2,6 +2,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -23,19 +24,26 @@ var (
 )
 
 // initSelectionSets parses the selection flags into sets for O(1) lookup.
-func initSelectionSets() {
+// It returns an error if a range flag is not valid.
+func initSelectionSets() error {
 	if *selectOnly != "" {
 		selectOnlySet = parseIntSet(*selectOnly)
 	}
 	if *skipMatching != "" {
 		skipMatchingSet = parseIntSet(*skipMatching)
 	}
+	var err error
 	if *plyRange != "" {
-		parsedPlyRange = parseRange(*plyRange)
+		if parsedPlyRange, err = parseRange(*plyRange); err != nil {
+			return fmt.Errorf("invalid --plyrange %q: %w", *plyRange, err)
+		}
 	}
 	if *moveRange != "" {
-		parsedMoveRange = parseRange(*moveRange)
+		if parsedMoveRange, err = parseRange(*moveRange); err != nil {
+			return fmt.Errorf("invalid --moverange %q: %w", *moveRange, err)
+		}
 	}
+	return nil
 }
 
 // parseIntSet parses a comma-separated list of integers into a set.
@@ -51,14 +59,24 @@ func parseIntSet(s string) map[int]bool {
 }
 
 // parseRange parses a range string like "20-40" into [min, max].
-func parseRange(s string) [2]int {
+// A maximum of 0 means no upper limit.
+func parseRange(s string) ([2]int, error) {
 	parts := strings.Split(s, "-")
 	if len(parts) != 2 {
-		return [2]int{0, 0}
+		return [2]int{}, errors.New("want MIN-MAX")
 	}
-	min, _ := strconv.Atoi(strings.TrimSpace(parts[0]))
-	max, _ := strconv.Atoi(strings.TrimSpace(parts[1]))
-	return [2]int{min, max}
+	var bounds [2]int
+	for i, part := range parts {
+		n, err := strconv.Atoi(strings.TrimSpace(part))
+		if err != nil {
+			return [2]int{}, err
+		}
+		bounds[i] = n
+	}
+	if bounds[1] > 0 && bounds[0] > bounds[1] {
+		return [2]int{}, errors.New("minimum is greater than maximum")
+	}
+	return bounds, nil
 }
 
 // FilterResult holds the result of applying all filters to a game.

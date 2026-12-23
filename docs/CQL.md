@@ -404,7 +404,7 @@ pgn-extract-go --cql "(flipvertical (piece R [a-h]1))" games.pgn
 
 ### flipcolor - Swap Colors
 
-Swaps white and black pieces:
+Swaps white and black pieces, swaps `wtm` and `btm`, and mirrors the ranks:
 
 ```bash
 # Pattern for either color
@@ -430,6 +430,9 @@ Shift pattern only left/right or only up/down:
 # Rook on any square of the first rank
 pgn-extract-go --cql "(shifthorizontal (piece R a1))" games.pgn
 ```
+
+A transformation can contain another transformation. The parser rejects a query when nested
+transformations need more than 4096 evaluations of one pattern, for example a `shift` inside a `shift`.
 
 ---
 
@@ -705,7 +708,7 @@ pgn-extract-go --cql "(and (player \"Fischer\") (result \"1-0\"))" games.pgn
 |-----------|-----------|-------------|
 | `flip` | pattern | Mirror left-right |
 | `flipvertical` | pattern | Mirror top-bottom |
-| `flipcolor` | pattern | Swap white/black |
+| `flipcolor` | pattern | Swap white/black and mirror top-bottom |
 | `shift` | pattern | Try all board positions |
 | `shifthorizontal` | pattern | Shift left/right only |
 | `shiftvertical` | pattern | Shift up/down only |

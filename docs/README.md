@@ -566,6 +566,8 @@ echo "1. e4 e5 2. Nf3 Nc6 3. Bb5" > italian.txt
 pgn-extract-go -v italian.txt games.pgn
 ```
 
+A sequence must start at the first move of the game. Add `--vanywhere` to match it at any point in the game.
+
 ### Position Sequence Matching
 
 Use `-x` with a file containing FEN positions:
@@ -872,7 +874,8 @@ pgn-extract-go --fixable --validate -o verified.pgn dirty.pgn
 
 | Flag | Description |
 |------|-------------|
-| `-v <file>` | Match games containing move sequences from file |
+| `-v <file>` | Match games that start with a move sequence from file |
+| `--vanywhere` | Match the `-v` move sequences at any point in the game |
 | `-x <file>` | Match games containing positional sequences from file |
 
 ### CQL Options

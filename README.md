@@ -206,7 +206,8 @@ pgn-extract --validate games.pgn
 |------|-------------|
 | `-z pattern` | Material balance to match (e.g., 'QR:qrr') |
 | `-y pattern` | Exact material balance to match |
-| `-v file` | File with move sequences to match |
+| `-v file` | File with move sequences to match from the first move |
+| `--vanywhere` | Match the `-v` move sequences at any point in the game |
 | `-x file` | File with positional variations to match |
 
 ### Duplicate Detection

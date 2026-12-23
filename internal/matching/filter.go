@@ -2,6 +2,7 @@ package matching
 
 import (
 	"bufio"
+	"fmt"
 	"os"
 	"strings"
 
@@ -38,7 +39,7 @@ func (gf *GameFilter) LoadTagFile(filename string) error {
 	defer file.Close()
 
 	scanner := bufio.NewScanner(file)
-	for scanner.Scan() {
+	for lineNum := 1; scanner.Scan(); lineNum++ {
 		line := strings.TrimSpace(scanner.Text())
 		if line == "" || strings.HasPrefix(line, "#") {
 			continue
@@ -56,12 +57,12 @@ func (gf *GameFilter) LoadTagFile(filename string) error {
 				gf.PositionMatcher.AddPattern(rest, "", false)
 			} else {
 				if err := gf.PositionMatcher.AddFEN(rest, ""); err != nil {
-					continue // skip invalid FEN lines
+					return fmt.Errorf("line %d: %w", lineNum, err)
 				}
 			}
 		} else {
 			if err := gf.TagMatcher.ParseCriterion(line); err != nil {
-				continue // skip unparseable criterion lines
+				return fmt.Errorf("line %d: %w", lineNum, err)
 			}
 		}
 	}

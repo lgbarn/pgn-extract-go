@@ -100,7 +100,7 @@ var (
 	cqlFile  = flag.String("cql-file", "", "File containing CQL query")
 
 	// Variation matching
-	variationFile = flag.String("v", "", "File with move sequences to match")
+	variationFile = flag.String("v", "", "File with move sequences to match from the first move (see -vanywhere)")
 	positionFile  = flag.String("x", "", "File with positional variations to match")
 
 	// Material matching
@@ -109,7 +109,7 @@ var (
 	pieceCount         = flag.Int("piececount", 0, "Match games reaching exactly N pieces on board")
 
 	// Variation matching options
-	varAnywhere = flag.Bool("vanywhere", false, "Match variation patterns throughout entire game")
+	varAnywhere = flag.Bool("vanywhere", false, "Match -v move sequences at any point in the game")
 
 	// Annotations
 	addPlyCount     = flag.Bool("plycount", false, "Add PlyCount tag")

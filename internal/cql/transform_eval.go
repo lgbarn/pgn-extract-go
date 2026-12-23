@@ -2,8 +2,17 @@ package cql
 
 import "strings"
 
-// Transform functions
+// squareTransform maps a square to its transformed square.
 type squareTransform func(col, rank int) (int, int)
+
+// patternTransform describes how to transform a pattern.
+type patternTransform struct {
+	square     squareTransform
+	swapColors bool
+}
+
+// noSquares is a designator that parseSquareSet reads as an empty set.
+const noSquares = "-"
 
 // colorSwapMap maps piece characters to their opposite color equivalents.
 var colorSwapMap = map[rune]rune{
@@ -20,12 +29,6 @@ func flipVertical(col, rank int) (int, int) {
 	return col, 7 - rank // 1↔8, 2↔7, etc.
 }
 
-func flipColor(col, rank int) (int, int) {
-	// Color flip doesn't change squares, just piece colors
-	// Handled specially in transformNode
-	return col, rank
-}
-
 // evalFlip evaluates the child expression with horizontal flip transformation.
 // Tries both the original pattern and its horizontal mirror (a↔h files).
 func (e *Evaluator) evalFlip(args []Node) bool {
@@ -39,7 +42,7 @@ func (e *Evaluator) evalFlip(args []Node) bool {
 	}
 
 	// Try horizontal flip - transform the pattern and evaluate
-	flippedNode := e.transformNode(args[0], flipHorizontal)
+	flippedNode := e.transformNode(args[0], patternTransform{square: flipHorizontal})
 	return e.Evaluate(flippedNode)
 }
 
@@ -55,7 +58,7 @@ func (e *Evaluator) evalFlipVertical(args []Node) bool {
 	}
 
 	// Try vertical flip
-	flippedNode := e.transformNode(args[0], flipVertical)
+	flippedNode := e.transformNode(args[0], patternTransform{square: flipVertical})
 	return e.Evaluate(flippedNode)
 }
 
@@ -70,8 +73,9 @@ func (e *Evaluator) evalFlipColor(args []Node) bool {
 		return true
 	}
 
-	// Try color flip
-	flippedNode := e.transformNode(args[0], flipColor)
+	// Try color flip. White plays up the board and Black plays down, so the
+	// ranks are mirrored too.
+	flippedNode := e.transformNode(args[0], patternTransform{square: flipVertical, swapColors: true})
 	return e.Evaluate(flippedNode)
 }
 
@@ -84,9 +88,9 @@ func (e *Evaluator) evalShift(args []Node) bool {
 	// Try all possible shifts
 	for dCol := -7; dCol <= 7; dCol++ {
 		for dRank := -7; dRank <= 7; dRank++ {
-			shiftedNode := e.transformNode(args[0], func(col, rank int) (int, int) {
+			shiftedNode := e.transformNode(args[0], patternTransform{square: func(col, rank int) (int, int) {
 				return col + dCol, rank + dRank
-			})
+			}})
 			if e.Evaluate(shiftedNode) {
 				return true
 			}
@@ -103,9 +107,9 @@ func (e *Evaluator) evalShiftHorizontal(args []Node) bool {
 
 	// Try all horizontal shifts
 	for dCol := -7; dCol <= 7; dCol++ {
-		shiftedNode := e.transformNode(args[0], func(col, rank int) (int, int) {
+		shiftedNode := e.transformNode(args[0], patternTransform{square: func(col, rank int) (int, int) {
 			return col + dCol, rank
-		})
+		}})
 		if e.Evaluate(shiftedNode) {
 			return true
 		}
@@ -121,9 +125,9 @@ func (e *Evaluator) evalShiftVertical(args []Node) bool {
 
 	// Try all vertical shifts
 	for dRank := -7; dRank <= 7; dRank++ {
-		shiftedNode := e.transformNode(args[0], func(col, rank int) (int, int) {
+		shiftedNode := e.transformNode(args[0], patternTransform{square: func(col, rank int) (int, int) {
 			return col, rank + dRank
-		})
+		}})
 		if e.Evaluate(shiftedNode) {
 			return true
 		}
@@ -132,7 +136,7 @@ func (e *Evaluator) evalShiftVertical(args []Node) bool {
 }
 
 // transformNode creates a transformed copy of an AST node.
-func (e *Evaluator) transformNode(node Node, transform squareTransform) Node {
+func (e *Evaluator) transformNode(node Node, transform patternTransform) Node {
 	switch n := node.(type) {
 	case *FilterNode:
 		return e.transformFilterNode(n, transform)
@@ -144,24 +148,15 @@ func (e *Evaluator) transformNode(node Node, transform squareTransform) Node {
 		return &LogicalNode{Op: n.Op, Children: children}
 	case *SquareNode:
 		return e.transformSquareNode(n, transform)
-	case *PieceNode:
-		// For flipColor, we need to swap piece colors
-		if transform == nil {
-			return n
+	case *ComparisonNode:
+		return &ComparisonNode{
+			Op:    n.Op,
+			Left:  e.transformNode(n.Left, transform),
+			Right: e.transformNode(n.Right, transform),
 		}
-		// Check if this is a color flip by testing a known point
-		testCol, testRank := transform(0, 0)
-		if testCol == 0 && testRank == 0 {
-			// This could be flipColor - check by comparing with flipHorizontal
-			hCol, hRank := flipHorizontal(0, 0)
-			if hCol != 0 || hRank != 0 {
-				// Not flipHorizontal, check flipVertical
-				vCol, vRank := flipVertical(0, 0)
-				if vCol != 0 || vRank != 0 {
-					// Must be flipColor - swap piece colors
-					return e.transformPieceNodeColor(n)
-				}
-			}
+	case *PieceNode:
+		if transform.swapColors {
+			return e.transformPieceNodeColor(n)
 		}
 		return n
 	default:
@@ -170,38 +165,53 @@ func (e *Evaluator) transformNode(node Node, transform squareTransform) Node {
 }
 
 // transformFilterNode transforms a filter node with the given transform.
-func (e *Evaluator) transformFilterNode(f *FilterNode, transform squareTransform) *FilterNode {
+func (e *Evaluator) transformFilterNode(f *FilterNode, transform patternTransform) *FilterNode {
+	name := f.Name
+	if transform.swapColors {
+		switch name {
+		case "wtm":
+			name = "btm"
+		case "btm":
+			name = "wtm"
+		}
+	}
+
 	// Transform arguments
 	args := make([]Node, len(f.Args))
 	for i, arg := range f.Args {
 		args[i] = e.transformNode(arg, transform)
 	}
-	return &FilterNode{Name: f.Name, Args: args}
+	return &FilterNode{Name: name, Args: args}
 }
 
 // transformSquareNode transforms a square node with the given transform.
-func (e *Evaluator) transformSquareNode(s *SquareNode, transform squareTransform) *SquareNode {
-	// Parse the square designator, transform, and create new designator
+// Squares that leave the board are dropped.
+func (e *Evaluator) transformSquareNode(s *SquareNode, transform patternTransform) *SquareNode {
 	squares := e.parseSquareSet(s.Designator)
-	if len(squares) == 0 {
+	if s.Designator == "." || len(squares) == 0 {
 		return s
 	}
 
-	// For single squares, transform and create new designator
-	if len(squares) == 1 {
-		sq := squares[0]
-		newCol, newRank := transform(int(sq.col), int(sq.rank))
-		if newCol >= 0 && newCol < 8 && newRank >= 0 && newRank < 8 {
-			newDesig := string(rune('a'+newCol)) + string(rune('1'+newRank))
-			return &SquareNode{Designator: newDesig}
+	// Each square set is a set of files combined with a set of ranks, and each
+	// transform keeps that shape. parseSquareSet reads the file and rank letters
+	// back as the same combination.
+	var files, ranks strings.Builder
+	for _, sq := range squares {
+		col, rank := transform.square(int(sq.col), int(sq.rank))
+		if col < 0 || col > 7 || rank < 0 || rank > 7 {
+			continue
 		}
-		// Out of bounds - return original (won't match)
-		return s
+		if file := string(rune('a' + col)); !strings.Contains(files.String(), file) {
+			files.WriteString(file)
+		}
+		if r := string(rune('1' + rank)); !strings.Contains(ranks.String(), r) {
+			ranks.WriteString(r)
+		}
 	}
-
-	// For complex square sets, transform each square
-	// This is more complex - for now, just return original
-	return s
+	if files.Len() == 0 {
+		return &SquareNode{Designator: noSquares}
+	}
+	return &SquareNode{Designator: files.String() + ranks.String()}
 }
 
 // transformPieceNodeColor swaps piece colors in a piece node.
