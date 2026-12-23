@@ -338,7 +338,7 @@ Output games in JSON format instead of PGN:
 pgn-extract-go -J games.pgn
 ```
 
-This produces structured data that's easy to process with other programs. One run writes one document, and all input files go into it. With `-#` or `-E`, each split file is one document.
+This produces structured data that's easy to process with other programs. One run writes one document, and all input files go into it. With `-#` or `-E`, each split file is one document. For this reason, `-J` does not accept `-a`.
 
 ### Tag Options
 
@@ -801,7 +801,7 @@ pgn-extract-go --fixable --validate -o verified.pgn dirty.pgn
 | Flag | Description |
 |------|-------------|
 | `-o <file>` | Write output to file (default: stdout) |
-| `-a` | Append to the output file or split files instead of overwriting |
+| `-a` | Append to the output file or split files instead of overwriting (not with `-J`) |
 | `-7` | Output only Seven Tag Roster |
 | `--notags` | Don't output any tags |
 | `-w <n>` | Maximum line length (default: 80) |

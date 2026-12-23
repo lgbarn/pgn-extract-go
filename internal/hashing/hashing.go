@@ -15,6 +15,8 @@ import (
 // Both DuplicateDetector and ThreadSafeDuplicateDetector implement this interface.
 type DuplicateChecker interface {
 	// CheckAndAdd checks if a game is a duplicate and adds it to the hash table.
+	// Replay the game first (processing.ReplayGame or AnalyzeGame): the check reads
+	// the final position and the CumulativeHashValue that the replay sets.
 	// Returns true if the game is a duplicate.
 	CheckAndAdd(game *chess.Game, board *chess.Board) bool
 	// DuplicateCount returns the number of duplicates detected.
@@ -51,6 +53,8 @@ func NewDuplicateDetector(exactMatch bool, maxCapacity int) *DuplicateDetector {
 }
 
 // CheckAndAdd checks if a game is a duplicate and adds it to the hash table.
+// Replay the game first and pass its final board: the check also compares the
+// CumulativeHashValue that the replay sets.
 // Returns true if the game is a duplicate.
 func (d *DuplicateDetector) CheckAndAdd(game *chess.Game, board *chess.Board) bool {
 	if board == nil {

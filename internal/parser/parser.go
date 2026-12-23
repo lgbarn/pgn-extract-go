@@ -263,6 +263,8 @@ func (p *Parser) parseMoveAndVariants() *chess.Move {
 		switch p.currentToken.Type {
 		case NAGToken:
 			p.parseOptNAGList(move)
+		case CheckSymbol:
+			p.parseCheckSymbols(move)
 		case CommentToken:
 			addCommentsAfter(move, p.parseOptCommentList())
 		case RAVStart:
@@ -282,18 +284,7 @@ func (p *Parser) parseMoveUnit() *chess.Move {
 	move := p.currentToken.MoveDetails
 	p.nextToken()
 
-	// Handle check symbol (sometimes + is followed by #)
-	checkSuffix := ""
-	for p.currentToken.Type == CheckSymbol {
-		if checkSuffix != "#" {
-			checkSuffix = "+"
-			if strings.Contains(p.currentToken.TokenString, "#") {
-				checkSuffix = "#"
-			}
-		}
-		p.nextToken()
-	}
-	move.Text += checkSuffix
+	p.parseCheckSymbols(move)
 
 	// Check for null move restriction
 	if move.Class == chess.NullMove && p.ravLevel == 0 && !p.cfg.AllowNullMoves {
@@ -301,6 +292,20 @@ func (p *Parser) parseMoveUnit() *chess.Move {
 	}
 
 	return move
+}
+
+// parseCheckSymbols adds the check or mate symbol to the move. Some files write a +
+// and then a #, also with an annotation between them.
+func (p *Parser) parseCheckSymbols(move *chess.Move) {
+	for p.currentToken.Type == CheckSymbol {
+		text := strings.TrimRight(move.Text, "+#")
+		if strings.Contains(move.Text[len(text):]+p.currentToken.TokenString, "#") {
+			move.Text = text + "#"
+		} else {
+			move.Text = text + "+"
+		}
+		p.nextToken()
+	}
 }
 
 // parseOptCommentList parses zero or more comments.

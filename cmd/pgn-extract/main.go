@@ -3,6 +3,7 @@ package main
 
 import (
 	"bufio"
+	"errors"
 	"flag"
 	"fmt"
 	"os"
@@ -137,7 +138,7 @@ func main() {
 
 	// All input files go into one JSON document. Split files have their own documents.
 	if cfg.Output.JSONFormat && splitWriter == nil && ecoSplitWriter == nil && !*reportOnly {
-		ctx.jsonOut = output.NewJSONStream(cfg.OutputFile, cfg)
+		cfg.OutputFile = output.NewJSONStream(cfg.OutputFile, cfg)
 	}
 
 	// Process input files or stdin
@@ -166,6 +167,9 @@ func validateFlags() error {
 	if *ecoSplit < 0 || *ecoSplit > 3 {
 		return fmt.Errorf("invalid -E %d: use 1, 2 or 3", *ecoSplit)
 	}
+	if *jsonOutput && *appendOutput {
+		return errors.New("-a cannot be used with -J, because a JSON file holds one document")
+	}
 	if err := matching.ValidateMaterialPattern(*materialMatch); err != nil {
 		return fmt.Errorf("invalid -z: %w", err)
 	}
@@ -182,8 +186,8 @@ func validateFlags() error {
 // error can mean that data was not written, so it makes the run fail.
 func closeOutputs(ctx *ProcessingContext, splitWriter *SplitWriter) {
 	cfg := ctx.cfg
-	if ctx.jsonOut != nil {
-		reportWriteError(ctx.jsonOut.Close())
+	if stream, ok := cfg.OutputFile.(*output.JSONStream); ok {
+		reportWriteError(stream.Close())
 	}
 	if splitWriter != nil {
 		reportWriteError(splitWriter.Close())

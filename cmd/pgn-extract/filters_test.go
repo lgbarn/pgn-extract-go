@@ -123,7 +123,7 @@ func TestMatchedCountOperations(t *testing.T) {
 // Task 1: Pure helper function tests
 // ============================================================
 
-func TestParseIntSet(t *testing.T) {
+func TestParseGameNumbers(t *testing.T) {
 	tests := []struct {
 		name     string
 		input    string
@@ -134,23 +134,42 @@ func TestParseIntSet(t *testing.T) {
 		{"single value", "5", []int{5}, 1},
 		{"multiple values", "1,2,3", []int{1, 2, 3}, 3},
 		{"with whitespace", " 1 , 2 , 3 ", []int{1, 2, 3}, 3},
-		{"invalid entries skipped", "1,abc,3", []int{1, 3}, 2},
-		{"all invalid", "abc,def", nil, 0},
 		{"duplicates", "1,1,2", []int{1, 2}, 2},
-		{"negative values", "-1,2", []int{-1, 2}, 2},
-		{"zero", "0", []int{0}, 1},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := parseIntSet(tt.input)
+			got, err := parseGameNumbers(tt.input)
+			if err != nil {
+				t.Fatalf("parseGameNumbers(%q) error: %v", tt.input, err)
+			}
 			if len(got) != tt.wantLen {
-				t.Errorf("parseIntSet(%q) has %d entries; want %d", tt.input, len(got), tt.wantLen)
+				t.Errorf("parseGameNumbers(%q) has %d entries; want %d", tt.input, len(got), tt.wantLen)
 			}
 			for _, k := range tt.wantKeys {
 				if !got[k] {
-					t.Errorf("parseIntSet(%q) missing key %d", tt.input, k)
+					t.Errorf("parseGameNumbers(%q) missing key %d", tt.input, k)
 				}
+			}
+		})
+	}
+}
+
+func TestParseGameNumbersRejectsOtherText(t *testing.T) {
+	tests := []struct {
+		name  string
+		input string
+		want  string
+	}{
+		{"word in the list", "1,abc,3", `"abc" is not a game number`},
+		{"negative number", "-1,2", `"-1" is not a game number`},
+		{"zero", "0", `"0" is not a game number`},
+		{"empty item", "1,,2", `"" is not a game number`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if _, err := parseGameNumbers(tt.input); err == nil || err.Error() != tt.want {
+				t.Errorf("parseGameNumbers(%q) error = %v; want %s", tt.input, err, tt.want)
 			}
 		})
 	}

@@ -26,19 +26,13 @@ var (
 // initSelectionSets parses the selection flags into sets for O(1) lookup.
 // It returns an error if a range flag is not valid.
 func initSelectionSets() error {
-	if err := checkGameNumbers(*selectOnly); err != nil {
+	var err error
+	if selectOnlySet, err = parseGameNumbers(*selectOnly); err != nil {
 		return fmt.Errorf("invalid -selectonly %q: %w", *selectOnly, err)
 	}
-	if err := checkGameNumbers(*skipMatching); err != nil {
+	if skipMatchingSet, err = parseGameNumbers(*skipMatching); err != nil {
 		return fmt.Errorf("invalid -skipmatching %q: %w", *skipMatching, err)
 	}
-	if *selectOnly != "" {
-		selectOnlySet = parseIntSet(*selectOnly)
-	}
-	if *skipMatching != "" {
-		skipMatchingSet = parseIntSet(*skipMatching)
-	}
-	var err error
 	if *plyRange != "" {
 		if parsedPlyRange, err = parseRange(*plyRange); err != nil {
 			return fmt.Errorf("invalid --plyrange %q: %w", *plyRange, err)
@@ -52,29 +46,22 @@ func initSelectionSets() error {
 	return nil
 }
 
-// checkGameNumbers reports an item in a comma-separated list that is not a game number.
-func checkGameNumbers(list string) error {
+// parseGameNumbers parses a comma-separated list of game numbers into a set.
+// An empty list gives a nil set.
+func parseGameNumbers(list string) (map[int]bool, error) {
 	if list == "" {
-		return nil
+		return nil, nil
 	}
+	numbers := make(map[int]bool)
 	for part := range strings.SplitSeq(list, ",") {
-		if n, err := strconv.Atoi(strings.TrimSpace(part)); err != nil || n < 1 {
-			return fmt.Errorf("%q is not a game number", strings.TrimSpace(part))
-		}
-	}
-	return nil
-}
-
-// parseIntSet parses a comma-separated list of integers into a set.
-func parseIntSet(s string) map[int]bool {
-	result := make(map[int]bool)
-	for part := range strings.SplitSeq(s, ",") {
 		part = strings.TrimSpace(part)
-		if n, err := strconv.Atoi(part); err == nil {
-			result[n] = true
+		n, err := strconv.Atoi(part)
+		if err != nil || n < 1 {
+			return nil, fmt.Errorf("%q is not a game number", part)
 		}
+		numbers[n] = true
 	}
-	return result
+	return numbers, nil
 }
 
 // parseRange parses a range string like "20-40" into [min, max].

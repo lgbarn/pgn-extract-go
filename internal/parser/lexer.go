@@ -144,21 +144,25 @@ func NewLexer(r io.Reader, cfg *config.Config) *Lexer {
 	}
 }
 
+// utf8BOM is the byte order mark that some editors write at the start of a file.
+const utf8BOM = "\xef\xbb\xbf"
+
+// lineCommentBraces removes braces. The output puts each comment in braces, so a
+// brace in the text would end the comment there.
+var lineCommentBraces = strings.NewReplacer("{", "", "}", "")
+
 // readLine reads the next line from input.
 func (l *Lexer) readLine() bool {
 	line, err := l.reader.ReadString('\n')
-	if err != nil {
-		if err == io.EOF && len(line) > 0 {
-			l.line = line
-			l.pos = 0
-			l.lineNum++
-			return true
-		}
+	if err != nil && (err != io.EOF || line == "") {
 		if err != io.EOF {
 			l.err = err
 		}
 		l.eof = true
 		return false
+	}
+	if l.lineNum == 0 {
+		line = strings.TrimPrefix(line, utf8BOM)
 	}
 	l.line = line
 	l.pos = 0
@@ -254,7 +258,7 @@ func (l *Lexer) getNextSymbol() *Token {
 		// The comment continues to the end of the line
 		text := l.line[l.pos:]
 		l.pos = len(l.line)
-		return l.makeCommentToken(text)
+		return l.makeCommentToken(lineCommentBraces.Replace(text))
 
 	case CommentEnd:
 		l.report("Unmatched comment end on line %d.", l.lineNum)
@@ -493,6 +497,20 @@ func (l *Lexer) gatherAlpha(ch byte, symbolStart int) *Token {
 	}
 
 	moveText := l.line[symbolStart:l.pos]
+
+	// Remove the en passant suffix (ep, e.p or e.p.), attached or separate. The
+	// board shows that the move is an en passant capture.
+	if strings.HasSuffix(moveText, "e") && strings.HasPrefix(l.line[l.pos:], ".p") {
+		l.pos += len(".p")
+		if l.currentChar() == '.' {
+			l.advance()
+		}
+		moveText += "p"
+	}
+	moveText = strings.TrimSuffix(moveText, "ep")
+	if moveText == "" {
+		return noToken
+	}
 
 	if moveSeemValid(moveText) {
 		if move := DecodeMove(moveText); move != nil {

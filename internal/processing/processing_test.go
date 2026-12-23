@@ -212,7 +212,7 @@ func TestSplitVariationsNested(t *testing.T) {
 1. e4 e5 (1... c5 2. Nf3 (2. c3 d5) 2... d6 (2... e6 3. d4)) 2. Nc3 *
 `)
 
-	splits := SplitVariations(game)
+	splits := slices.Collect(SplitVariations(game))
 	got := make([]string, 0, len(splits))
 	for _, split := range splits {
 		var moves []string

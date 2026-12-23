@@ -45,25 +45,6 @@ type JSONOutput struct {
 	Games []*JSONGame `json:"games"`
 }
 
-// OutputGameJSON outputs a single game in JSON format.
-func OutputGameJSON(game *chess.Game, cfg *config.Config) error {
-	jsonGame := GameToJSON(game, cfg)
-	enc := json.NewEncoder(cfg.OutputFile)
-	enc.SetIndent("", "  ")
-	return enc.Encode(jsonGame)
-}
-
-// OutputGamesJSON outputs multiple games as one JSON document.
-func OutputGamesJSON(games []*chess.Game, cfg *config.Config, w io.Writer) error {
-	stream := NewJSONStream(w, cfg)
-	for _, game := range games {
-		if err := stream.WriteGame(game); err != nil {
-			return err
-		}
-	}
-	return stream.Close()
-}
-
 // JSONStream writes one JSON document, {"games": [...]}, one game at a time.
 // Close completes the document. It does not close the destination.
 type JSONStream struct {

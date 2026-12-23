@@ -136,7 +136,7 @@ pgn-extract --validate games.pgn
 | Flag | Description |
 |------|-------------|
 | `-o file` | Output file (default: stdout) |
-| `-a` | Append to the output file or split files instead of overwrite |
+| `-a` | Append to the output file or split files instead of overwrite (not with `-J`) |
 | `-7` | Output only the Seven Tag Roster |
 | `--notags` | Don't output any tags |
 | `-w N` | Maximum line length (default: 80) |
@@ -360,7 +360,7 @@ Standard PGN format with configurable tag and move output:
 
 ### JSON
 
-Structured JSON with full game data. One run writes one document, and all input files go into it. With `-#` or `-E`, each split file is one document:
+Structured JSON with full game data. One run writes one document, and all input files go into it. With `-#` or `-E`, each split file is one document. For this reason, `-J` does not accept `-a`:
 
 ```json
 {

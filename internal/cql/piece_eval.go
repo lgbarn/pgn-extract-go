@@ -78,19 +78,13 @@ func (e *Evaluator) evalMaterial(args []Node) int {
 		return 0
 	}
 
-	// Get the color argument (can be string "white"/"black" or filter node)
-	var color string
-	switch arg := args[0].(type) {
-	case *StringNode:
-		color = arg.Value
-	case *FilterNode:
-		color = arg.Name
-	default:
+	color, ok := args[0].(*StringNode)
+	if !ok {
 		return 0
 	}
 
 	var targetColour chess.Colour
-	switch color {
+	switch color.Value {
 	case "white":
 		targetColour = chess.White
 	case "black":

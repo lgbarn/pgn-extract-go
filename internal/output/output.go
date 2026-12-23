@@ -76,13 +76,6 @@ func (o *OutputWriter) NewLine() {
 	o.needsSpace = false
 }
 
-// OutputGame outputs a game to cfg.OutputFile and logs a write error.
-func OutputGame(game *chess.Game, cfg *config.Config) {
-	if err := OutputGameTo(game, cfg, cfg.OutputFile); err != nil {
-		fmt.Fprintf(cfg.LogFile, "Error writing game: %v\n", err)
-	}
-}
-
 // OutputGameTo outputs a game to dst in the configured format.
 // It sends the complete game to dst in one write, because dst is usually an
 // unbuffered file. It returns the write error.
@@ -478,7 +471,7 @@ func formatUCICastle(board *chess.Board, kingside bool) string {
 	if !kingside {
 		usualRookCol, toCol = 'a', 'c'
 	}
-	if rookCol == 0 {
+	if rookCol == 0 || kingCol == 0 {
 		return ""
 	}
 	if board.Chess960 || kingCol != 'e' || rookCol != usualRookCol {

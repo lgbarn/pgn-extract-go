@@ -20,7 +20,6 @@ type ProcessResult struct {
 	Index        int
 	Matched      bool
 	Board        *chess.Board // Final board position (may be nil)
-	GameInfo     any          // Opaque analysis payload; typed by consumer
 	ShouldOutput bool         // Whether to output this game
 	OutputToDup  bool         // Whether to output to duplicate file
 	Skipped      bool         // Whether validation rejected the game

@@ -75,10 +75,14 @@ func TestGameSelection(t *testing.T) {
 		noQueenFEN  = `[FEN "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNB1KBNR w KQkq - 0 1"]`
 		promoteFEN  = `[FEN "7k/P7/8/8/8/8/8/K7 w - - 0 1"]`
 		rookPairFEN = `[FEN "4k3/8/8/8/8/8/8/R3K3 w - - 0 1"]`
+		chess960FEN = `[FEN "bqnbrkrn/pppppppp/8/8/8/8/PPPPPPPP/BQNBRKRN w KQkq - 0 1"]`
+		utf8BOM     = "\xef\xbb\xbf"
 	)
 	plain := pgnGame("plain", "1. e4 e5 *")
 	tagged := pgnGame("tagged", "1. e4 e5 1-0", `[Date "1972.07.11"]`, `[White "Spassky, Boris"]`,
 		`[Black "Fischer, Robert"]`, `[Result "1-0"]`, `[WhiteElo "2660"]`, `[BlackElo "2785"]`)
+
+	allTags := []string{`[Site "a"]`, `[Date "1972.07.11"]`, `[Round "1"]`, `[White "b"]`, `[Black "c"]`, `[Result "1-0"]`}
 
 	tests := []struct {
 		name string
@@ -89,7 +93,22 @@ func TestGameSelection(t *testing.T) {
 		// Legal games.
 		{"validate accepts a move through the square of an en passant victim", []string{"-validate"},
 			pgnGame("ep", "1. e4 a6 2. e5 d5 3. exd6 Qxd6 4. Nc3 Qd4 *"), []string{"ep"}},
+		{"validate accepts queenside castling when b1 is attacked", []string{"-validate"},
+			pgnGame("g", "1. O-O-O *", `[FEN "1r2k3/8/8/8/8/8/8/R3K3 w Q - 0 1"]`), []string{"g"}},
+		{"validate accepts KQkq for Chess960 rooks that are not in the corners", []string{"-validate"},
+			pgnGame("a", "1. O-O e5 2. e4 d6 3. a3 *", chess960FEN) + pgnGame("b", "1. O-O h5 2. d4 a6 3. b3 *", chess960FEN), []string{"a", "b"}},
 		// Illegal games.
+		{"validate rejects castling across an attacked square", []string{"-validate"},
+			pgnGame("g", "1. O-O *", `[FEN "4k3/8/8/8/8/5r2/8/4K2R w K - 0 1"]`), []string{}},
+		{"validate rejects queenside castling when b1 is occupied", []string{"-validate"},
+			pgnGame("g", "1. O-O-O *", `[FEN "4k3/8/8/8/8/8/8/RN2K3 w Q - 0 1"]`), []string{}},
+		{"validate rejects a pawn push onto a piece", []string{"-validate"},
+			pgnGame("g", "1. e3 *", `[FEN "4k3/8/8/8/8/4n3/4P3/K7 w - - 0 1"]`), []string{}},
+		{"validate rejects a double pawn push over a piece", []string{"-validate"},
+			pgnGame("g", "1. e2e4 *", `[FEN "4k3/8/8/8/8/4n3/4P3/K7 w - - 0 1"]`), []string{}},
+		{"validate rejects a pawn on the last rank without a promotion", []string{"-validate"}, pgnGame("g", "1. a8 *", promoteFEN), []string{}},
+		{"validate rejects an en passant capture that exposes the king", []string{"-validate"},
+			pgnGame("g", "1. exd6 *", `[FEN "8/8/8/K2pP2r/8/8/8/7k w - d6 0 1"]`), []string{}},
 		{"validate rejects castling through pieces", []string{"-validate"}, pgnGame("g", "1. e4 e5 2. O-O *"), []string{}},
 		{"validate rejects castling after the king moved", []string{"-validate"},
 			pgnGame("g", "1. e4 e5 2. Nf3 Nf6 3. Bc4 Bc5 4. Ke2 d6 5. Ke1 a6 6. O-O *"), []string{}},
@@ -103,7 +122,17 @@ func TestGameSelection(t *testing.T) {
 
 		// Strict mode.
 		{"strict rejects a game with an unterminated comment", []string{"-strict"},
-			pgnGame("open", "1. e4 {no end e5 1-0", `[Site "a"]`, `[Date "1972.07.11"]`, `[Round "1"]`, `[White "b"]`, `[Black "c"]`, `[Result "1-0"]`), []string{}},
+			pgnGame("open", "1. e4 {no end e5 1-0", allTags...), []string{}},
+		{"strict accepts a byte order mark at the start of the file", []string{"-strict"},
+			utf8BOM + pgnGame("first", "1. e4 e5 1-0", allTags...) + pgnGame("second", "1. d4 d5 1-0", allTags...), []string{"first", "second"}},
+		{"strict rejects a byte order mark in the moves", []string{"-strict"},
+			pgnGame("first", "1. e4\n"+utf8BOM+"e5 1-0", allTags...), []string{}},
+		{"strict accepts the en passant suffix", []string{"-strict"},
+			pgnGame("dots", "1. e4 a6 2. e5 d5 3. exd6 e.p. Qxd6 1-0", allTags...) + pgnGame("plain", "1. e4 a6 2. e5 d5 3. exd6 ep Qxd6 1-0", allTags...), []string{"dots", "plain"}},
+		{"strict rejects a word that starts with the en passant suffix", []string{"-strict"},
+			pgnGame("g", "1. e4 a6 2. e5 d5 3. exd6 epic Qxd6 1-0", allTags...), []string{}},
+		{"strict accepts a mate symbol after an annotation", []string{"-strict"},
+			pgnGame("g", "1. e4 e5 2. Bc4 Nc6 3. Qh5 Nf6 4. Qxf7+!# 1-0", allTags...), []string{"g"}},
 
 		// Duplicates.
 		{"duplicates are games with the same moves", []string{"-D"}, pgnGame("a", "1. e4 e5 *") + pgnGame("b", "1. e4 e5 *"), []string{"a"}},
@@ -113,6 +142,10 @@ func TestGameSelection(t *testing.T) {
 		{"games without moves and with equal tags are duplicates", []string{"-D"}, pgnGame("a", "*") + pgnGame("a", "*"), []string{"a"}},
 		{"fuzzydepth compares the position at the given ply", []string{"-D", "-fuzzydepth", "2"},
 			pgnGame("a", "1. e4 e5 2. Nf3 *") + pgnGame("b", "1. e4 e5 2. Nc3 *") + pgnGame("c", "1. d4 d5 *"), []string{"a", "c"}},
+
+		{"a repeated Chess960 game with castling is a duplicate only of itself", []string{"-D"},
+			pgnGame("a", "1. O-O e5 2. e4 d6 3. a3 *", chess960FEN) + pgnGame("b", "1. O-O h5 2. d4 a6 3. b3 *", chess960FEN) +
+				pgnGame("c", "1. O-O e5 2. e4 d6 3. a3 *", chess960FEN), []string{"a", "b"}},
 
 		// CQL game filters and operators.
 		{"cql result", []string{"-cql", `result "1-0"`}, plain + tagged, []string{"tagged"}},
@@ -242,6 +275,15 @@ func TestMoveTextOutput(t *testing.T) {
 			pgnGame("g", "1. e4 e5 2. {b} Nf3 Nc6 *"), "1. e4 e5 {b} 2. Nf3 Nc6 *"},
 		{"comments before the first move and after a NAG stay", nil,
 			pgnGame("g", "{pre} 1. e4 $1 {after nag} e5 {plain} *"), "{pre} 1. e4 $1 {after nag} e5 {plain} *"},
+		{"semicolon comment with braces stays one comment", nil,
+			pgnGame("g", "1. e4 e5 ; old {move} [x] } 2. d4 d5\n2. Nf3 Nc6 *"), "1. e4 e5 {old move [x] 2. d4 d5} 2. Nf3 Nc6 *"},
+		{"uci keeps the text of a castling move without a king", []string{"-W", "uci"},
+			pgnGame("g", "1. O-O *", `[FEN "4k3/8/8/8/8/8/8/7R w K - 0 1"]`), "1. O-O *"},
+		{"en passant suffix is not part of the move", nil,
+			pgnGame("g", "1. e4 a6 2. e5 d5 3. exd6e.p. Qxd6 4. d4 e5 5. dxe6ep+ *"), "1. e4 a6 2. e5 d5 3. exd6 Qxd6 4. d4 e5 5. dxe6+ *"},
+		{"variation before the first move is skipped", nil, pgnGame("g", "(1. d4 d5) 1. e4 e5 *"), "1. e4 e5 *"},
+		{"mate symbol after an annotation belongs to the move", nil,
+			pgnGame("g", "1. e4 e5 2. Bc4 Nc6 3. Qh5 Nf6 4. Qxf7+!# 1-0", `[Result "1-0"]`), "1. e4 e5 2. Bc4 Nc6 3. Qh5 Nf6 4. Qxf7# $1 1-0"},
 		{"semicolon comment ends at the end of the line", nil,
 			pgnGame("g", "1. e4 e5 ; e4 is good\n2. Nf3 Nc6 *"), "1. e4 e5 {e4 is good} 2. Nf3 Nc6 *"},
 		{"uci uses the knight that is not pinned", []string{"-W", "uci"},
@@ -317,6 +359,13 @@ func TestTagOutput(t *testing.T) {
 			`[FEN "rnbqkb1r/pppppppp/5n2/8/8/5N2/PPPPPPPP/RNBQKB1R w KQkq - 2 2"]`},
 		{"startply starts at the named ply", []string{"-startply", "3"}, pgnGame("g", "1. Nf3 Nf6 2. Ng1 *"),
 			`[FEN "rnbqkb1r/pppppppp/5n2/8/8/5N2/PPPPPPPP/RNBQKB1R w KQkq - 2 2"]`},
+		{"dropply uses the letters KQkq for the outer rooks of a Chess960 game", []string{"-dropply", "2"},
+			pgnGame("g", "1. a3 e6 2. O-O d6 *", `[FEN "bqnbrkrn/pppppppp/8/8/8/8/PPPPPPPP/BQNBRKRN w GEge - 0 1"]`),
+			`[FEN "bqnbrkrn/pppp1ppp/4p3/8/8/P7/1PPPPPPP/BQNBRKRN w KQkq - 0 2"]`},
+		{"dropply names the file of an inner castling rook", []string{"-dropply", "2"},
+			pgnGame("g", "1. a3 Ke7 2. O-O *", `[FEN "4k3/8/8/8/8/8/P7/5KRR w G - 0 1"]`), `[FEN "8/4k3/8/8/8/P7/8/5KRR w G - 1 2"]`},
+		{"dropply keeps standard castling letters after a king moved", []string{"-dropply", "3"}, pgnGame("g", "1. d4 d5 2. Kd2 a6 *"),
+			`[FEN "rnbqkbnr/ppp1pppp/8/3p4/3P4/8/PPPKPPPP/RNBQ1BNR b kq - 1 2"]`},
 		{"seven tag roster keeps the start position", []string{"-7"}, pgnGame("g", "1. Kb2 *", setupFEN), setupFEN},
 		{"fixresulttags uses the result of the moves", []string{"-fixresulttags"}, pgnGame("g", "1. e4 e5 1-0", `[Result "*"]`), `[Result "1-0"]`},
 		{"fixtagstrings removes outer spaces", []string{"-fixtagstrings"}, pgnGame("g", "1. e4 *", `[White "  Tal "]`), `[White "Tal"]`},
@@ -389,18 +438,83 @@ func TestSplitVariantsWritesEachLineAsAGame(t *testing.T) {
 	}
 }
 
+func TestCastlingWhenTheKingAndTheRookExchangeSquares(t *testing.T) {
+	stdout, _, _ := runForStatus(t, "-s", "-W", "fen", writeTestFile(t, "in.pgn", pgnGame("g", "1. O-O *", `[FEN "4k3/8/8/8/8/8/8/5KR1 w G - 0 1"]`)))
+
+	want := []string{"4k3/8/8/8/8/8/8/5KR1 w K - 0 1", "4k3/8/8/8/8/8/8/5RK1 b - - 1 1"}
+	if got := strings.Split(strings.TrimSpace(stdout), "\n"); !reflect.DeepEqual(got, want) {
+		t.Errorf("positions = %q, want %q", got, want)
+	}
+}
+
+func TestDropPlyOfAChess960GameIsStillLegal(t *testing.T) {
+	const fen = `[FEN "bqnbrkrn/pppppppp/8/8/8/8/PPPPPPPP/BQNBRKRN w GEge - 0 1"]`
+	dropped, _, _ := runForStatus(t, "-s", "-dropply", "2", writeTestFile(t, "in.pgn", pgnGame("g", "1. a3 e5 2. O-O d6 3. h3 *", fen)))
+
+	stdout, stderr, _ := runForStatus(t, "-s", "-validate", writeTestFile(t, "dropped.pgn", dropped))
+
+	if got, want := moveText(stdout), "2. O-O d6 3. h3 *"; got != want {
+		t.Errorf("valid moves = %q, want %q\nstderr: %s", got, want, stderr)
+	}
+}
+
+func TestPlyOptionsApplyToEachSplitVariation(t *testing.T) {
+	tests := []struct {
+		name string
+		args []string
+		want []string
+	}{
+		{"plylimit", []string{"-plylimit", "4"}, []string{"1. e4 e5 2. Nf3 Nc6 *", "1. e4 e5 2. Bc4 Bc5 *"}},
+		{"startply after the start of the variation", []string{"-startply", "4"}, []string{"2... Nc6 *", "2... Bc5 3. Qh5 *"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			input := writeTestFile(t, "in.pgn", pgnGame("g", "1. e4 e5 2. Nf3 (2. Bc4 Bc5 3. Qh5) 2... Nc6 *"))
+
+			stdout, _, _ := runForStatus(t, append(append([]string{"-s", "-splitvariants"}, tt.args...), input)...)
+
+			var got []string
+			for i, part := range strings.Split(strings.TrimSpace(stdout), "\n\n") {
+				if i%2 == 1 { // each game is a tag section and a move section
+					got = append(got, part)
+				}
+			}
+			if !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("moves = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestFuzzyDepthFindsADuplicateOfACheckFileGame(t *testing.T) {
+	check := writeTestFile(t, "check.pgn", pgnGame("old", "1. e4 e5 2. Nf3 *"))
+
+	stdout, _, _ := runForStatus(t, "-s", "-D", "-fuzzydepth", "2", "-c", check,
+		writeTestFile(t, "in.pgn", pgnGame("same", "1. e4 e5 2. Nc3 *")+pgnGame("new", "1. d4 d5 *")))
+
+	if got, want := eventsIn(stdout), []string{"new"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("selected %q, want %q", got, want)
+	}
+}
+
 // jsonDocument is the part of the documented JSON shape that the tests read.
 type jsonDocument struct {
 	Games []struct {
-		Tags  map[string]string `json:"tags"`
-		Moves []struct {
-			SAN      string   `json:"san"`
-			UCI      string   `json:"uci"`
-			FEN      string   `json:"fen"`
-			Hash     string   `json:"hash"`
-			Comments []string `json:"comments"`
-		} `json:"moves"`
+		Tags     map[string]string `json:"tags"`
+		Comments []string          `json:"comments"`
+		Moves    []jsonMove        `json:"moves"`
 	} `json:"games"`
+}
+
+type jsonMove struct {
+	SAN            string       `json:"san"`
+	UCI            string       `json:"uci"`
+	Captured       string       `json:"captured"`
+	FEN            string       `json:"fen"`
+	Hash           string       `json:"hash"`
+	Comments       []string     `json:"comments"`
+	CommentsBefore []string     `json:"commentsBefore"`
+	Variations     [][]jsonMove `json:"variations"`
 }
 
 // decodeJSON fails the test unless text is exactly one JSON document.
@@ -469,6 +583,49 @@ func TestJSONMoveOptions(t *testing.T) {
 	}
 }
 
+func TestJSONCommentsBeforeMoves(t *testing.T) {
+	stdout, _, _ := runForStatus(t, "-s", "-J", writeTestFile(t, "in.pgn",
+		pgnGame("a", "{start} 1. e4 e5 ({before} 1... c5) *")+"{for b}\n"+pgnGame("b", "1. d4 *")))
+
+	games := decodeJSON(t, stdout).Games
+	if len(games) != 2 {
+		t.Fatalf("got %d games, want 2", len(games))
+	}
+	got := [][]string{games[0].Comments, games[0].Moves[1].Variations[0][0].CommentsBefore, games[1].Comments}
+	if want := [][]string{{"start"}, {"before"}, {"for b"}}; !reflect.DeepEqual(got, want) {
+		t.Errorf("comments = %q, want %q", got, want)
+	}
+}
+
+func TestJSONNamesThePawnCapturedEnPassant(t *testing.T) {
+	stdout, _, _ := runForStatus(t, "-s", "-J", writeTestFile(t, "in.pgn", pgnGame("g", "1. e4 a6 2. e5 d5 3. exd6 *")))
+
+	moves := decodeJSON(t, stdout).Games[0].Moves
+	if got := []string{moves[3].Captured, moves[4].Captured}; !reflect.DeepEqual(got, []string{"", "pawn"}) {
+		t.Errorf("captured by d5 and exd6 = %q, want nothing and pawn", got)
+	}
+}
+
+func TestJSONSplitVariationsAreGamesInOneDocument(t *testing.T) {
+	stdout, _, _ := runForStatus(t, "-s", "-J", "-splitvariants", writeTestFile(t, "in.pgn", pgnGame("g", "1. e4 (1. d4) *")))
+
+	games := decodeJSON(t, stdout).Games
+	if len(games) != 2 || games[0].Moves[0].SAN != "e4" || games[1].Moves[0].SAN != "d4" {
+		t.Errorf("games = %+v, want e4 then d4", games)
+	}
+}
+
+func TestJSONECOFilesAreDocuments(t *testing.T) {
+	base := filepath.Join(t.TempDir(), "out")
+	runForStatus(t, "-s", "-J", "-E", "1", "-o", base+".json", writeTestFile(t, "in.pgn",
+		pgnGame("a", "1. e4 *", `[ECO "C20"]`)+pgnGame("b", "1. d4 *", `[ECO "D00"]`)+pgnGame("c", "1. e4 e5 *", `[ECO "C20"]`)))
+
+	c, d := decodeJSON(t, readTestFile(t, base+"_C.json")), decodeJSON(t, readTestFile(t, base+"_D.json"))
+	if len(c.Games) != 2 || c.Games[0].Tags["Event"] != "a" || c.Games[1].Tags["Event"] != "c" || len(d.Games) != 1 || d.Games[0].Tags["Event"] != "b" {
+		t.Errorf("files hold %+v and %+v, want a and c, then b", c.Games, d.Games)
+	}
+}
+
 func TestJSONSplitFilesAreDocuments(t *testing.T) {
 	base := filepath.Join(t.TempDir(), "out.json")
 	runForStatus(t, "-s", "-J", "-#", "2", "-o", base,
@@ -514,6 +671,33 @@ func TestSplitOutputKeepsAnExistingOutputFile(t *testing.T) {
 	}
 	if got := eventsIn(readTestFile(t, strings.TrimSuffix(base, ".pgn")+"_1.pgn")); !reflect.DeepEqual(got, []string{"a"}) {
 		t.Errorf("split file holds %q, want a", got)
+	}
+}
+
+func TestRunsWithoutAMainOutputKeepAnExistingOutputFile(t *testing.T) {
+	for name, args := range map[string][]string{"report mode": {"-r"}, "ECO split": {"-E", "1"}} {
+		t.Run(name, func(t *testing.T) {
+			base := filepath.Join(t.TempDir(), "out.pgn")
+			if err := os.WriteFile(base, []byte("keep"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+
+			_, stderr, status := runForStatus(t, append(args, "-o", base, writeTestFile(t, "in.pgn", pgnGame("a", "1. e4 *", `[ECO "C20"]`)))...)
+
+			if got := readTestFile(t, base); got != "keep" || status != 0 {
+				t.Errorf("existing file = %q with status %d, want it unchanged with status 0\nstderr: %s", got, status, stderr)
+			}
+		})
+	}
+}
+
+func TestSplitPatternWithAnEscapedPercentSign(t *testing.T) {
+	dir := t.TempDir()
+
+	runForStatus(t, "-s", "-#", "1", "-splitpattern", filepath.Join(dir, "%%s_%d.pgn"), writeTestFile(t, "in.pgn", pgnGame("a", "1. e4 *")))
+
+	if got := eventsIn(readTestFile(t, filepath.Join(dir, "%s_1.pgn"))); !reflect.DeepEqual(got, []string{"a"}) {
+		t.Errorf("file holds %q, want a", got)
 	}
 }
 
@@ -574,26 +758,30 @@ func TestInvalidRequestsFail(t *testing.T) {
 		t.Fatal(err)
 	}
 	tests := []struct {
-		name string
-		args []string
+		name    string
+		args    []string
+		wantErr string
 	}{
-		{"missing input file", []string{input + ".missing"}},
-		{"directory as input file", []string{filepath.Dir(input)}},
-		{"unknown output format", []string{"-W", "xyz", input}},
-		{"selectonly is not a number", []string{"-selectonly", "abc", input}},
-		{"splitpattern without a number", []string{"-#", "1", "-splitpattern", "same.pgn", input}},
-		{"material pattern with an unknown piece", []string{"-z", "Q:x", input}},
-		{"material pattern with two colons", []string{"-y", "Q:q:q", input}},
-		{"split file has the name of a directory", []string{"-#", "1", "-o", blocked, input}},
-		{"cql unknown filter", []string{"-cql", "foo", input}},
-		{"cql square off the board", []string{"-cql", "piece K z9", input}},
-		{"cql extra parenthesis", []string{"-cql", "mate)", input}},
+		{"missing input file", []string{input + ".missing"}, "Error opening file " + input + ".missing"},
+		{"directory as input file", []string{filepath.Dir(input)}, "Error parsing " + filepath.Dir(input)},
+		{"unknown output format", []string{"-W", "xyz", input}, `invalid -W "xyz": use san,`},
+		{"unknown ECO level", []string{"-E", "9", input}, "invalid -E 9: use 1, 2 or 3"},
+		{"JSON output with append", []string{"-J", "-a", input}, "-a cannot be used with -J"},
+		{"selectonly is not a number", []string{"-selectonly", "abc", input}, `invalid -selectonly "abc": "abc" is not a game number`},
+		{"skipmatching has a zero", []string{"-skipmatching", "1,0", input}, `invalid -skipmatching "1,0": "0" is not a game number`},
+		{"splitpattern without a number", []string{"-#", "1", "-splitpattern", "same.pgn", input}, `invalid -splitpattern "same.pgn"`},
+		{"material pattern with an unknown piece", []string{"-z", "Q:x", input}, "invalid character 'x'"},
+		{"material pattern with two colons", []string{"-y", "Q:q:q", input}, "more than one colon"},
+		{"split file has the name of a directory", []string{"-#", "1", "-o", blocked, input}, "Error writing output"},
+		{"cql unknown filter", []string{"-cql", "foo", input}, `unknown filter "foo"`},
+		{"cql square off the board", []string{"-cql", "piece K z9", input}, `expected a square, got "z9"`},
+		{"cql extra parenthesis", []string{"-cql", "mate)", input}, `expected a filter, got ")"`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			stdout, stderr, status := runForStatus(t, tt.args...)
-			if status != 1 || stderr == "" || stdout != "" {
-				t.Errorf("status %d, stderr %q, stdout %q; want status 1, a message and no output", status, stderr, stdout)
+			if status != 1 || !strings.Contains(stderr, tt.wantErr) || stdout != "" {
+				t.Errorf("status %d, stderr %q, stdout %q; want status 1, %q and no output", status, stderr, stdout, tt.wantErr)
 			}
 		})
 	}

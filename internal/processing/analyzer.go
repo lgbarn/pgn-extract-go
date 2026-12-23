@@ -3,6 +3,7 @@ package processing
 
 import (
 	"fmt"
+	"iter"
 	"maps"
 	"slices"
 
@@ -242,21 +243,18 @@ func isValidResult(result string) bool {
 }
 
 // SplitVariations splits a game with variations into multiple games.
-// Returns the main line game plus a game for each variation.
-// Each split game has the same header tags as the original.
-func SplitVariations(game *chess.Game) []*chess.Game {
-	games := make([]*chess.Game, 0, 1)
-
-	// First, output the main line
-	mainGame := copyGameHeaders(game)
-	mainGame.PrefixComment = copyComments(game.PrefixComment)
-	mainGame.Moves = copyMainLine(game.Moves)
-	games = append(games, mainGame)
-
-	// Then recursively extract variations
-	extractVariations(game.Moves, game, &games, game.PrefixComment, nil)
-
-	return games
+// It gives the main line game, then a game for each variation.
+// Each split game is a copy with the same header tags as the original. It repeats the
+// moves before the variation, so the caller must not collect the games of a large input.
+func SplitVariations(game *chess.Game) iter.Seq[*chess.Game] {
+	return func(yield func(*chess.Game) bool) {
+		mainGame := copyGameHeaders(game)
+		mainGame.PrefixComment = copyComments(game.PrefixComment)
+		mainGame.Moves = copyMainLine(game.Moves)
+		if yield(mainGame) {
+			extractVariations(game.Moves, game, yield, game.PrefixComment, nil)
+		}
+	}
 }
 
 // copyGameHeaders creates a new game with copied header tags.
@@ -337,8 +335,8 @@ func copyComments(comments []*chess.Comment) []*chess.Comment {
 
 // extractVariations recursively extracts all variations from a move list.
 // start is the comments before the first move of the line, and prefix is the
-// moves leading up to the current position.
-func extractVariations(moves *chess.Move, original *chess.Game, games *[]*chess.Game, start []*chess.Comment, prefix []*chess.Move) {
+// moves leading up to the current position. It returns false when yield stops the split.
+func extractVariations(moves *chess.Move, original *chess.Game, yield func(*chess.Game) bool, start []*chess.Comment, prefix []*chess.Move) bool {
 	for m := moves; m != nil; m = m.Next {
 		// Check if this move has variations
 		for _, variation := range m.Variations {
@@ -390,14 +388,19 @@ func extractVariations(moves *chess.Move, original *chess.Game, games *[]*chess.
 			}
 
 			varGame.Moves = head
-			*games = append(*games, varGame)
+			if !yield(varGame) {
+				return false
+			}
 
 			// Recursively extract nested variations. The variation replaces m, so m
 			// is not part of the prefix.
-			extractVariations(variation.Moves, original, games, varStart, varPrefix)
+			if !extractVariations(variation.Moves, original, yield, varStart, varPrefix) {
+				return false
+			}
 		}
 
 		// Add current move to prefix for nested variations
 		prefix = append(prefix, m)
 	}
+	return true
 }
