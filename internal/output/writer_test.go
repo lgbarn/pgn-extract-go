@@ -223,3 +223,63 @@ func TestJSONWriter_FlushKeepsGamesAfterWriteError(t *testing.T) {
 		t.Errorf("second Flush lost the buffered game; output = %q", buf.String())
 	}
 }
+
+type countingWriter struct{ writes int }
+
+func (cw *countingWriter) Write(p []byte) (int, error) {
+	cw.writes++
+	return len(p), nil
+}
+
+// The output file is unbuffered, so each write is one system call.
+func TestOutputGameTo_UsesOneWritePerGame(t *testing.T) {
+	game := testutil.MustParseGame(t, "[Event \"E\"]\n\n1. e4 e5 2. Nf3 {main} Nc6 *\n")
+	cw := &countingWriter{}
+
+	if err := OutputGameTo(game, config.NewConfig(), cw); err != nil {
+		t.Fatalf("OutputGameTo: %v", err)
+	}
+
+	if cw.writes != 1 {
+		t.Errorf("writes = %d; want 1", cw.writes)
+	}
+}
+
+// JSONWriter encodes the complete document with encoding/json, so it is the
+// reference for the bytes that OutputGamesJSON assembles game by game.
+func TestOutputGamesJSON_MatchesSingleDocumentEncoding(t *testing.T) {
+	const annotated = "[Event \"A <&> B\"]\n\n1. e4 (1. d4 d5) 1... e5 {good} *\n\n"
+	const plain = "[Event \"Second\"]\n\n1. c4 1-0\n"
+	for name, pgn := range map[string]string{"one game": annotated, "two games": annotated + plain} {
+		t.Run(name, func(t *testing.T) {
+			games := testutil.MustParseGames(t, pgn)
+			cfg := config.NewConfig()
+			var want, got bytes.Buffer
+			jw := NewJSONWriter(&want, cfg)
+			for _, game := range games {
+				if err := jw.WriteGame(game); err != nil {
+					t.Fatalf("WriteGame: %v", err)
+				}
+			}
+			if err := jw.Flush(); err != nil {
+				t.Fatalf("Flush: %v", err)
+			}
+
+			OutputGamesJSON(games, cfg, &got)
+
+			if got.String() != want.String() {
+				t.Errorf("got:\n%s\nwant:\n%s", got.String(), want.String())
+			}
+		})
+	}
+}
+
+func TestOutputGamesJSON_NoGamesWritesEmptyArray(t *testing.T) {
+	var got bytes.Buffer
+
+	OutputGamesJSON(nil, config.NewConfig(), &got)
+
+	if want := "{\n  \"games\": []\n}\n"; got.String() != want {
+		t.Errorf("got %q; want %q", got.String(), want)
+	}
+}

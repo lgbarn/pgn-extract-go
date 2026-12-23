@@ -2,9 +2,13 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -1290,5 +1294,225 @@ func TestOutputGamesParallel(t *testing.T) {
 	}
 	if buf.Len() == 0 {
 		t.Error("Expected output to be non-empty")
+	}
+}
+
+const streamTestGame = "[Event \"Stream\"]\n\n1. e4 *\n\n"
+
+// numberedStreamGames returns count games with the Event tags "1", "2", and so on.
+func numberedStreamGames(count int) string {
+	var sb strings.Builder
+	for i := range count {
+		fmt.Fprintf(&sb, "[Event \"%d\"]\n\n1. e4 *\n\n", i+1)
+	}
+	return sb.String()
+}
+
+func eventTags(pgn string) []string {
+	return regexp.MustCompile(`\[Event "[^"]*"\]`).FindAllString(pgn, -1)
+}
+
+func TestProcessStream_OutputsEveryGameAcrossBatches(t *testing.T) {
+	for _, count := range []int{0, 1, parseBatchSize - 1, parseBatchSize, parseBatchSize + 1} {
+		t.Run(fmt.Sprintf("%d games", count), func(t *testing.T) {
+			resetGlobalState(t)
+			defer saveFlagPointers(t)()
+			*workers = 1 // parallel output has no fixed order
+			input := numberedStreamGames(count)
+			buf := &bytes.Buffer{}
+
+			total, out, dup := processStream(strings.NewReader(input), "s.pgn", newTestContext(buf))
+
+			if total != count || out != count || dup != 0 {
+				t.Errorf("total, out, dup = %d, %d, %d; want %d, %d, 0", total, out, dup, count, count)
+			}
+			if got, want := eventTags(buf.String()), eventTags(input); !slices.Equal(got, want) {
+				t.Errorf("events written = %v; want %v", got, want)
+			}
+		})
+	}
+}
+
+func TestProcessStream_StopAfterStopsReadingInput(t *testing.T) {
+	resetGlobalState(t)
+	defer saveFlagPointers(t)()
+	*stopAfter = 1
+	input := strings.NewReader(strings.Repeat(streamTestGame, 3*parseBatchSize))
+
+	total, out, _ := processStream(input, "s.pgn", newTestContext(&bytes.Buffer{}))
+
+	if total != parseBatchSize || out != 1 {
+		t.Errorf("total, out = %d, %d; want %d, 1", total, out, parseBatchSize)
+	}
+	if input.Len() == 0 {
+		t.Error("processStream read all of the input after -stopafter was satisfied")
+	}
+}
+
+func TestProcessStream_FENWarningCountsGamesFromStartOfInput(t *testing.T) {
+	resetGlobalState(t)
+	defer saveFlagPointers(t)()
+	input := strings.Repeat(streamTestGame, parseBatchSize) + "[Event \"Bad\"]\n[FEN \"bad\"]\n\n1. e4 *\n"
+	ctx := newTestContext(&bytes.Buffer{})
+	log := &bytes.Buffer{}
+	ctx.cfg.LogFile = log
+
+	processStream(strings.NewReader(input), "s.pgn", ctx)
+
+	if want := fmt.Sprintf("s.pgn: game %d: invalid FEN tag", parseBatchSize+1); !strings.Contains(log.String(), want) {
+		t.Errorf("log = %q; want it to contain %q", log.String(), want)
+	}
+}
+
+func TestProcessStream_JSONIsOneDocumentAboveBatchSize(t *testing.T) {
+	resetGlobalState(t)
+	defer saveFlagPointers(t)()
+	buf := &bytes.Buffer{}
+	ctx := newTestContext(buf)
+	ctx.cfg.Output.JSONFormat = true
+
+	processStream(strings.NewReader(strings.Repeat(streamTestGame, parseBatchSize+1)), "s.pgn", ctx)
+
+	var doc struct{ Games []json.RawMessage }
+	if err := json.Unmarshal(buf.Bytes(), &doc); err != nil {
+		t.Fatalf("output is not one JSON document: %v", err)
+	}
+	if len(doc.Games) != parseBatchSize+1 {
+		t.Errorf("games = %d; want %d", len(doc.Games), parseBatchSize+1)
+	}
+}
+
+func TestProcessStream_FindsDuplicateOfGameInEarlierBatch(t *testing.T) {
+	resetGlobalState(t)
+	defer saveFlagPointers(t)()
+	ctx := newTestContext(&bytes.Buffer{})
+	ctx.detector = hashing.NewDuplicateDetector(false, 0)
+	input := strings.NewReader(strings.Repeat(streamTestGame, parseBatchSize+1))
+
+	total, out, dup := processStream(input, "s.pgn", ctx)
+
+	if total != parseBatchSize+1 || out != 1 || dup != parseBatchSize {
+		t.Errorf("total, out, dup = %d, %d, %d; want %d, 1, %d", total, out, dup, parseBatchSize+1, parseBatchSize)
+	}
+}
+
+// openStreamFile writes count numbered games to path and opens it for reading.
+func openStreamFile(t *testing.T, path string, count int) *os.File {
+	t.Helper()
+	if err := os.WriteFile(path, []byte(numberedStreamGames(count)), 0o600); err != nil {
+		t.Fatalf("WriteFile: %v", err)
+	}
+	file, err := os.Open(path)
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	t.Cleanup(func() { file.Close() })
+	return file
+}
+
+func TestProcessStream_AppendToInputFileReadsOriginalGamesOnce(t *testing.T) {
+	resetGlobalState(t)
+	defer saveFlagPointers(t)()
+	*stopAfter = 5 * parseBatchSize // ends the run if the input grows without limit
+	const count = 2 * parseBatchSize
+	path := filepath.Join(t.TempDir(), "games.pgn")
+	input := openStreamFile(t, path, count)
+	appendFile, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0o600)
+	if err != nil {
+		t.Fatalf("OpenFile: %v", err)
+	}
+	defer appendFile.Close()
+	ctx := newTestContext(&bytes.Buffer{})
+	ctx.cfg.OutputFile = appendFile
+
+	total, out, _ := processStream(input, path, ctx)
+
+	if total != count || out != count {
+		t.Errorf("total, out = %d, %d; want %d, %d", total, out, count, count)
+	}
+}
+
+func TestProcessStream_SplitOutputThatReplacesInputKeepsEveryGame(t *testing.T) {
+	const count = 4 * parseBatchSize
+	tests := []struct {
+		name, file string
+		setUp      func(ctx *ProcessingContext, base string) (closeFiles func() error)
+	}{
+		{"split by game count", "out_1.pgn", func(ctx *ProcessingContext, base string) func() error {
+			sw := NewSplitWriter(base, count)
+			ctx.cfg.OutputFile = sw
+			return sw.Close
+		}},
+		{"split by ECO code", "out_unknown.pgn", func(ctx *ProcessingContext, base string) func() error {
+			ctx.ecoSplitWriter = NewECOSplitWriter(base, 1, ctx.cfg, 0)
+			return ctx.ecoSplitWriter.Close
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			resetGlobalState(t)
+			defer saveFlagPointers(t)()
+			*workers = 1 // parallel output has no fixed order
+			dir := t.TempDir()
+			path := filepath.Join(dir, tt.file)
+			input := openStreamFile(t, path, count)
+			ctx := newTestContext(&bytes.Buffer{})
+			closeFiles := tt.setUp(ctx, filepath.Join(dir, "out"))
+
+			processStream(input, path, ctx)
+
+			if err := closeFiles(); err != nil {
+				t.Fatalf("Close: %v", err)
+			}
+			written, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatalf("ReadFile: %v", err)
+			}
+			if got, want := eventTags(string(written)), eventTags(numberedStreamGames(count)); !slices.Equal(got, want) {
+				t.Errorf("games kept = %d; want all %d in order", len(got), len(want))
+			}
+		})
+	}
+}
+
+// The writer acts like "cat games.pgn out.pgn | pgn-extract | tee out.pgn".
+func TestProcessStream_PipeReadsAllInputBeforeWriting(t *testing.T) {
+	resetGlobalState(t)
+	defer saveFlagPointers(t)()
+	const count = 40 * parseBatchSize // larger than the pipe buffer
+	path := filepath.Join(t.TempDir(), "out.pgn")
+	outFile, err := os.Create(path)
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	defer outFile.Close()
+	pipeReader, pipeWriter, err := os.Pipe()
+	if err != nil {
+		t.Fatalf("Pipe: %v", err)
+	}
+	defer pipeReader.Close()
+	catErr := make(chan error, 1)
+	go func() {
+		defer pipeWriter.Close()
+		if _, err := pipeWriter.WriteString(numberedStreamGames(count)); err != nil {
+			catErr <- err
+			return
+		}
+		written, err := os.ReadFile(path)
+		if err == nil {
+			_, err = pipeWriter.Write(written)
+		}
+		catErr <- err
+	}()
+	ctx := newTestContext(&bytes.Buffer{})
+	ctx.cfg.OutputFile = struct{ io.Writer }{outFile} // hides the file, as a pipe to tee does
+
+	total, out, _ := processStream(pipeReader, "stdin", ctx)
+
+	if err := <-catErr; err != nil {
+		t.Fatalf("write to pipe: %v", err)
+	}
+	if total != count || out != count {
+		t.Errorf("total, out = %d, %d; want %d, %d", total, out, count, count)
 	}
 }

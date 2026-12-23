@@ -372,9 +372,7 @@ func processAllInputs(ctx *ProcessingContext, splitWriter *SplitWriter) (totalGa
 	}
 
 	if len(args) == 0 {
-		games := processInput(os.Stdin, "stdin", ctx.cfg)
-		totalGames = len(games)
-		outputGames, duplicates = outputGamesWithProcessing(games, ctx)
+		totalGames, outputGames, duplicates = processStream(os.Stdin, "stdin", ctx)
 	} else {
 		for _, filename := range args {
 			if *stopAfter > 0 && matchedCount.Load() >= int64(*stopAfter) {
@@ -387,9 +385,8 @@ func processAllInputs(ctx *ProcessingContext, splitWriter *SplitWriter) (totalGa
 				continue
 			}
 
-			games := processInput(file, filename, ctx.cfg)
-			totalGames += len(games)
-			out, dup := outputGamesWithProcessing(games, ctx)
+			total, out, dup := processStream(file, filename, ctx)
+			totalGames += total
 			outputGames += out
 			duplicates += dup
 

@@ -265,3 +265,25 @@ func TestParseCheckSuffix(t *testing.T) {
 		})
 	}
 }
+
+func TestLexer_MoveNumberValue(t *testing.T) {
+	tests := []struct {
+		name, input string
+		want        uint
+	}{
+		{"single digit", "1. e4", 1},
+		{"black move dots", "12... e5", 12},
+		{"no dot", "300 e4", 300},
+		{"too large for uint", "99999999999999999999. e4", 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			token := NewLexer(strings.NewReader(tt.input), nil).NextToken()
+
+			if token.Type != MoveNumber || token.MoveNum != tt.want {
+				t.Errorf("token = {Type: %v, MoveNum: %d}; want {Type: %v, MoveNum: %d}",
+					token.Type, token.MoveNum, MoveNumber, tt.want)
+			}
+		})
+	}
+}

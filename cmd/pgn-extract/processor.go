@@ -278,21 +278,88 @@ func (ew *ECOSplitWriter) OpenHandleCount() int {
 func processInput(r io.Reader, name string, cfg *config.Config) []*chess.Game {
 	cfg.CurrentInputFile = name
 
-	p := parser.NewParser(r, cfg)
-	games, err := p.ParseAllGames()
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "Error parsing %s: %v\n", name, err)
+	games, _ := parseBatch(parser.NewParser(r, cfg), name, cfg, 0, 0)
+	return games
+}
+
+// parseBatchSize is the number of games that processStream holds in memory.
+const parseBatchSize = 512
+
+// processStream parses and outputs the games from r in batches. It stops
+// reading when -stopafter is satisfied, so total counts only the games read.
+// JSON output is one document, so JSON mode uses a single batch. Split output
+// also does, because a split file can replace the input file.
+func processStream(r io.Reader, name string, ctx *ProcessingContext) (total, outputGames, duplicates int) {
+	cfg := ctx.cfg
+	cfg.CurrentInputFile = name
+
+	limit := parseBatchSize
+	_, split := cfg.OutputFile.(*SplitWriter)
+	input, canBatch := snapshotInput(r)
+	if cfg.Output.JSONFormat || split || ctx.ecoSplitWriter != nil || !canBatch {
+		limit = 0
 	}
 
-	for i, game := range games {
+	p := parser.NewParser(input, cfg)
+	for more := true; more; {
+		var games []*chess.Game
+		games, more = parseBatch(p, name, cfg, total, limit)
+		total += len(games)
+
+		out, dup := outputGamesWithProcessing(games, ctx)
+		outputGames += out
+		duplicates += dup
+
+		if *stopAfter > 0 && matchedCount.Load() >= int64(*stopAfter) {
+			break
+		}
+	}
+	return total, outputGames, duplicates
+}
+
+// snapshotInput prevents the parser from reading the output of this run. It
+// stops a regular file at its current size, because output can go to that file.
+// It returns false for a pipe, which the caller must read to the end before it
+// writes, because "cat *.pgn" can send the output file back as input.
+func snapshotInput(r io.Reader) (io.Reader, bool) {
+	file, ok := r.(*os.File)
+	if !ok {
+		return r, true
+	}
+	info, err := file.Stat()
+	if err != nil || !info.Mode().IsRegular() {
+		return r, false
+	}
+	offset, err := file.Seek(0, io.SeekCurrent)
+	if err != nil {
+		return r, false
+	}
+	return io.LimitReader(file, info.Size()-offset), true
+}
+
+// parseBatch parses up to limit games, or all games when limit is 0.
+// parsed is the number of games already read from this input.
+// It returns false when the input has no more games.
+func parseBatch(p *parser.Parser, name string, cfg *config.Config, parsed, limit int) ([]*chess.Game, bool) {
+	var games []*chess.Game
+	for limit == 0 || len(games) < limit {
+		game, err := p.ParseGame()
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "Error parsing %s: %v\n", name, err)
+			return games, false
+		}
+		if game == nil {
+			return games, false
+		}
+		games = append(games, game)
+
 		if fen, ok := game.Tags["FEN"]; ok {
 			if _, err := engine.NewBoardFromFEN(fen); err != nil {
-				fmt.Fprintf(cfg.LogFile, "%s: game %d: invalid FEN tag, using the standard initial position: %v\n", name, i+1, err)
+				fmt.Fprintf(cfg.LogFile, "%s: game %d: invalid FEN tag, using the standard initial position: %v\n", name, parsed+len(games), err)
 			}
 		}
 	}
-
-	return games
+	return games, true
 }
 
 // outputGamesWithProcessing outputs games with optional filtering, ECO classification, and duplicate detection.
