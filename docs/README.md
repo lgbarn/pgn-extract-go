@@ -459,13 +459,21 @@ Use `-W` to change how moves are written:
 |--------|------|---------|-------------|
 | SAN | `-W san` | Nf3 | Standard Algebraic Notation (default) |
 | Long Algebraic | `-W lalg` | g1f3 | Full from-to squares |
-| Hyphenated | `-W halg` | g1-f3 | Long algebraic with hyphen |
+| Hyphenated | `-W halg` | g1-f3, f6xd5 | Long algebraic with a hyphen, or `x` for a capture |
 | Enhanced | `-W elalg` | Ng1f3 | Piece letter + from-to |
+| With captures | `-W xlalg` | Ng1-f3, Nf6xd5, e5xd6ep | Piece letter, `-` or `x`, `ep` for an en passant capture, and check signs. Castling is e1-g1 |
+| | `-W xolalg` | O-O | The same as `xlalg`, but castling is O-O and O-O-O |
+| | `-W xlalgc` | Bb4xNc3 | The same as `xlalg`, with the letter of a captured piece, but not of a pawn |
+| | `-W xolalgc` | Bb4xNc3, O-O | The same as `xolalg`, with the letter of a captured piece, but not of a pawn |
 | UCI | `-W uci` | g1f3 | Universal Chess Interface format. Chess960 castling names the rook square (e1h1) |
 | EPD | `-W epd` | | One EPD position per line, from the start position to the last position |
 | FEN | `-W fen` | | One FEN position per line, from the start position to the last position |
+| Chessmaster | `-W cm` | | The format of the program Chessmaster: the two names, and one line for each pair of moves. It has no variations and no start position |
+| Source | `-W source` | | The text of the moves in the input |
 
-The input can use any of these move formats. It can also use German or Dutch piece letters, and forms such as `e:d5`, `exd`, `Ngf3` or `0-0`. The SAN output has the standard form of each legal move. An illegal move keeps its text.
+`lalg`, `halg`, `elalg` and `uci` have no check signs. The first three write castling as O-O and O-O-O, and a promotion as e7e8=Q.
+
+The input can use any of these move formats, except the two with the letter of a captured piece. It can also use German or Dutch piece letters, and forms such as `e:d5`, `exd`, `Ngf3` or `0-0`. The SAN output has the standard form of each legal move. An illegal move keeps its text.
 
 Examples:
 
@@ -475,6 +483,16 @@ pgn-extract -W uci games.pgn
 
 # Output in long algebraic notation
 pgn-extract -W lalg games.pgn
+```
+
+For piece letters in another language, add six letters after `san`, `elalg`, `xlalg`, `xolalg`, `xlalgc` or `xolalgc`. They are the letters for a pawn, knight, bishop, rook, queen and king, in this order. The chess symbols of Unicode also work:
+
+```bash
+# German piece letters, such as Sf3 and Lxc6
+pgn-extract -W sanBSLTDK games.pgn
+
+# A plus sign joins two characters for one piece, here Sp for the knight
+pgn-extract -W sanBS+pLTDK games.pgn
 ```
 
 ### JSON Output
@@ -1078,7 +1096,7 @@ pgn-extract --fixable --validate -o verified.pgn dirty.pgn
 | `-R <file>` | Output first the tags in this file, in its order (one tag name per line) |
 | `--xroster` | Output only the tags in the `-R` file |
 | `-w <n>` | Maximum line length (default: 80) |
-| `-W <format>` | Output format: san, lalg, halg, elalg, uci, epd, fen |
+| `-W <format>` | Output format: san, lalg, halg, elalg, xlalg, xolalg, xlalgc, xolalgc, uci, epd, fen, cm or source. See [Move Notation Formats](#move-notation-formats) |
 | `-J` | Output in JSON format |
 | `-# <n>` | Split output into files of n games each |
 | `--splitpattern <pattern>` | File names for `-#`: `%s` is the base name and `%d` the file number (default: `%s_%d.pgn`) |

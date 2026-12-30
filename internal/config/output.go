@@ -1,9 +1,14 @@
 package config
 
+import "strings"
+
 // OutputConfig holds settings related to output formatting.
 type OutputConfig struct {
 	// Format specifies the output notation format (SAN, LALG, etc.)
 	Format OutputFormat
+
+	// PieceLetters replaces the English piece letters in the text of a move, if it is not nil
+	PieceLetters *strings.Replacer
 
 	// MaxLineLength is the maximum line length for PGN output
 	MaxLineLength uint

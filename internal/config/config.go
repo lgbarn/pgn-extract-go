@@ -12,17 +12,19 @@ import (
 type OutputFormat int
 
 const (
-	Source OutputFormat = iota // Original source notation
-	SAN                        // Standard Algebraic Notation
-	EPD                        // Extended Position Description
-	FEN                        // Forsyth-Edwards Notation
-	CM                         // Chess Master format
-	LALG                       // Long algebraic (e2e4)
-	HALG                       // Hyphenated long algebraic (e2-e4)
-	ELALG                      // Enhanced long algebraic (Ng1f3)
-	XLALG                      // Extended long algebraic with capture notation
-	XOLALG                     // XLALG with O-O castling notation
-	UCI                        // UCI format (same as LALG)
+	Source  OutputFormat = iota // Original source notation
+	SAN                         // Standard Algebraic Notation
+	EPD                         // Extended Position Description
+	FEN                         // Forsyth-Edwards Notation
+	CM                          // Chess Master format
+	LALG                        // Long algebraic (e2e4)
+	HALG                        // Hyphenated long algebraic (e2-e4)
+	ELALG                       // Enhanced long algebraic (Ng1f3)
+	XLALG                       // Enhanced long algebraic with - or x (Ng1-f3, Nf6xd5, e5xd6ep)
+	XOLALG                      // XLALG with O-O castling notation
+	XLALGC                      // XLALG with the letter of a captured piece (Bb4xNc3)
+	XOLALGC                     // XLALGC with O-O castling notation
+	UCI                         // UCI format (same as LALG)
 )
 
 // EcoDivision specifies how to divide output by ECO code.

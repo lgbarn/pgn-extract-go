@@ -191,10 +191,8 @@ var splitPatternRegex = regexp.MustCompile(`^(?:[^%]|%%)*(?:%s(?:[^%]|%%)*)?%0?[
 
 // validateFlags reports flag values that the program cannot use.
 func validateFlags() error {
-	switch *outputFormat {
-	case "", "san", "lalg", "halg", "elalg", "uci", "epd", "fen":
-	default:
-		return fmt.Errorf("invalid -W %q: use san, lalg, halg, elalg, uci, epd or fen", *outputFormat)
+	if _, _, err := parseOutputFormat(*outputFormat); err != nil {
+		return err
 	}
 	if *ecoSplit < 0 || *ecoSplit > 3 {
 		return fmt.Errorf("invalid -E %d: use 1, 2 or 3", *ecoSplit)
@@ -714,13 +712,21 @@ func usage() {
 	fmt.Fprintf(os.Stderr, "Options:\n")
 	flag.PrintDefaults()
 	fmt.Fprintf(os.Stderr, "\nOutput formats (-W):\n")
-	fmt.Fprintf(os.Stderr, "  san    Standard Algebraic Notation (default)\n")
-	fmt.Fprintf(os.Stderr, "  lalg   Long algebraic (e2e4)\n")
-	fmt.Fprintf(os.Stderr, "  halg   Hyphenated long algebraic (e2-e4)\n")
-	fmt.Fprintf(os.Stderr, "  elalg  Enhanced long algebraic (Ng1f3)\n")
-	fmt.Fprintf(os.Stderr, "  uci    UCI format\n")
-	fmt.Fprintf(os.Stderr, "  epd    Extended Position Description\n")
-	fmt.Fprintf(os.Stderr, "  fen    FEN sequence\n")
+	fmt.Fprintf(os.Stderr, "  san      Standard Algebraic Notation (default)\n")
+	fmt.Fprintf(os.Stderr, "  lalg     Long algebraic (e2e4)\n")
+	fmt.Fprintf(os.Stderr, "  halg     Hyphenated long algebraic (e2-e4)\n")
+	fmt.Fprintf(os.Stderr, "  elalg    Enhanced long algebraic (Ng1f3)\n")
+	fmt.Fprintf(os.Stderr, "  xlalg    Enhanced long algebraic with - or x (Ng1-f3, Nf6xd5, e5xd6ep)\n")
+	fmt.Fprintf(os.Stderr, "  xolalg   The same as xlalg, but O-O and O-O-O for castling\n")
+	fmt.Fprintf(os.Stderr, "  xlalgc   The same as xlalg, but with the letter of a captured piece (Bb4xNc3)\n")
+	fmt.Fprintf(os.Stderr, "  xolalgc  The same as xolalg, but with the letter of a captured piece\n")
+	fmt.Fprintf(os.Stderr, "  uci      UCI format\n")
+	fmt.Fprintf(os.Stderr, "  epd      Extended Position Description\n")
+	fmt.Fprintf(os.Stderr, "  fen      FEN sequence\n")
+	fmt.Fprintf(os.Stderr, "  cm       Chessmaster format\n")
+	fmt.Fprintf(os.Stderr, "  source   The moves as they are in the input\n")
+	fmt.Fprintf(os.Stderr, "After san, elalg, xlalg, xolalg, xlalgc and xolalgc you can add the letters for a pawn,\n")
+	fmt.Fprintf(os.Stderr, "knight, bishop, rook, queen and king in your language, for example sanBSLTDK.\n")
 }
 
 // parseArgs sets the options and returns the input files. The flag package stops at the

@@ -3,6 +3,9 @@ package main
 
 import (
 	"flag"
+	"fmt"
+	"regexp"
+	"strings"
 
 	"github.com/lgbarn/pgn-extract-go/internal/config"
 )
@@ -17,7 +20,7 @@ var (
 	onlyRoster   = flag.Bool("xroster", false, "Output only the tags in the -R file")
 	removedTags  = listFlag("detag", "Don't output this `tag` (repeat the option for more tags)")
 	lineLength   = flag.Int("w", 80, "Maximum line length")
-	outputFormat = flag.String("W", "", "Output format: san, lalg, halg, elalg, uci, epd, fen")
+	outputFormat = flag.String("W", "", "Output format: "+formatNames)
 	jsonOutput   = flag.Bool("J", false, "Output in JSON format")
 	splitGames   = flag.Int("#", 0, "Split output into files of N games each")
 
@@ -258,21 +261,63 @@ func applyContentFlags(cfg *config.Config) {
 	cfg.Output.ECOMaxHandles = *ecoMaxHandles
 }
 
-// applyOutputFormatFlags configures the output format.
-func applyOutputFormatFlags(cfg *config.Config) {
-	formatMap := map[string]config.OutputFormat{
-		"lalg":  config.LALG,
-		"halg":  config.HALG,
-		"elalg": config.ELALG,
-		"uci":   config.UCI,
-		"epd":   config.EPD,
-		"fen":   config.FEN,
-	}
+// formatNames lists the names of the output formats for messages.
+const formatNames = "san, lalg, halg, elalg, xlalg, xolalg, xlalgc, xolalgc, uci, epd, fen, cm or source"
 
-	if format, ok := formatMap[*outputFormat]; ok {
-		cfg.Output.Format = format
-	} else {
-		cfg.Output.Format = config.SAN
+// outputFormats has the output format for each name in -W.
+var outputFormats = map[string]config.OutputFormat{
+	"":        config.SAN,
+	"san":     config.SAN,
+	"lalg":    config.LALG,
+	"halg":    config.HALG,
+	"elalg":   config.ELALG,
+	"xlalg":   config.XLALG,
+	"xolalg":  config.XOLALG,
+	"xlalgc":  config.XLALGC,
+	"xolalgc": config.XOLALGC,
+	"uci":     config.UCI,
+	"epd":     config.EPD,
+	"fen":     config.FEN,
+	"cm":      config.CM,
+	"source":  config.Source,
+}
+
+// formatsWithLetters lists the names that can have piece letters after them. A name stands
+// before the names that are the start of it.
+var formatsWithLetters = []string{"xolalgc", "xolalg", "xlalgc", "xlalg", "elalg", "san"}
+
+// pieceLetterRegex matches the letter of one piece. A plus sign joins two characters.
+var pieceLetterRegex = regexp.MustCompile(`[\pL\p{So}](?:\+[\pL\p{So}])?`)
+
+// parseOutputFormat returns the output format of a -W value. The replacer changes the English
+// piece letters to the letters after the name, and is nil if there are none.
+func parseOutputFormat(value string) (config.OutputFormat, *strings.Replacer, error) {
+	if format, ok := outputFormats[value]; ok {
+		return format, nil, nil
+	}
+	for _, name := range formatsWithLetters {
+		text, ok := strings.CutPrefix(value, name)
+		if !ok {
+			continue
+		}
+		const pieces = "PNBRQK"
+		letters := pieceLetterRegex.FindAllString(text, -1)
+		if len(letters) != len(pieces) || strings.Join(letters, "") != text {
+			return 0, nil, fmt.Errorf("invalid -W %q: use six piece letters, for a pawn, knight, bishop, rook, queen and king, such as sanBSLTDK", value)
+		}
+		var changes []string
+		for i, letter := range letters {
+			changes = append(changes, pieces[i:i+1], strings.Replace(letter, "+", "", 1))
+		}
+		return outputFormats[name], strings.NewReplacer(changes...), nil
+	}
+	return 0, nil, fmt.Errorf("invalid -W %q: use %s", value, formatNames)
+}
+
+// applyOutputFormatFlags configures the output format. validateFlags reports an invalid name.
+func applyOutputFormatFlags(cfg *config.Config) {
+	if format, letters, err := parseOutputFormat(*outputFormat); err == nil {
+		cfg.Output.Format, cfg.Output.PieceLetters = format, letters
 	}
 }
 
