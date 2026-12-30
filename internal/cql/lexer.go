@@ -186,6 +186,8 @@ func (l *lexer) scan() token {
 		return l.scanString(tok)
 	case rest[0] == '\\':
 		return l.scanEscape(tok)
+	case strings.HasPrefix(rest, "/*"):
+		return tok.with(invalidToken, "/*", len("/*")) // a comment without an end
 	case strings.HasPrefix(rest, "///"):
 		return tok.with(remarkToken, "///", len("///"))
 	case isDigit(rest[0]):

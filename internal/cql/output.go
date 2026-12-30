@@ -134,12 +134,12 @@ func isStandardTag(name string) bool {
 // parseSetTag parses settag("Name" value).
 func parseSetTag(p *parser, tok token) *node {
 	if !p.tok.is("(") {
-		p.unexpected("(")
+		p.unexpected(`"("`)
 	}
 	p.advance()
 	name := p.tok
 	if name.kind != stringToken || name.text == "" {
-		p.unexpected("the name of a tag in quotes")
+		p.unexpected("a tag in quotes")
 	}
 	if strings.ContainsFunc(name.text, func(r rune) bool { return r > '~' || !isNameByte(byte(r)) || r == '$' }) {
 		p.fail(name, "the name of a tag can have only letters, digits, and _, not %q", name.text)

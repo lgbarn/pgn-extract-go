@@ -181,6 +181,7 @@ func applyFilters(game *chess.Game, ctx *ProcessingContext) FilterResult {
 	if *negateMatch {
 		result.Matched = !result.Matched
 		result.Positions = nil
+		result.Query = cql.Result{Messages: result.Query.Messages}
 	}
 
 	if result.Matched || ctx.cfg.NonMatchingFile != nil {

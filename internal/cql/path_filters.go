@@ -309,7 +309,7 @@ func parseLine(p *parser, _ token) *node {
 			low, high = p.optionalRange()
 		}
 		if low == nil {
-			p.unexpected("--> or <--")
+			p.unexpected(`"-->" or "<--"`)
 		}
 	}
 	options.backward = p.tok.is("<--")

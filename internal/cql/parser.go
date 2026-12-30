@@ -3,6 +3,7 @@ package cql
 import (
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 
 	"github.com/lgbarn/pgn-extract-go/internal/errors"
@@ -53,6 +54,13 @@ type syntaxError struct {
 	message string
 }
 
+// wrongType is the panic value of the parser if a dictionary has another type of values
+// than the one that the parser expected. Parse then reads the text again.
+type wrongType struct {
+	dictionary string
+	kind       valueKind
+}
+
 // scope holds the names that a query defines.
 type scope struct {
 	variables map[string]*variable
@@ -67,6 +75,7 @@ type parser struct {
 	query *Query
 
 	names     scope
+	types     map[string]valueKind
 	arguments []map[string]*variable // of the functions around the text, the innermost last
 
 	depth   int
@@ -77,6 +86,8 @@ type parser struct {
 	inDash  bool // = starts a promotion
 	listed  bool // a text after a filter is the next argument of a list
 
+	refused refusal // the last operator that could not follow the filter before it
+
 	converts bool         // the text is the argument of ascii or int
 	mixed    map[sum]bool // the sums of a text and a number in such an argument
 
@@ -84,6 +95,14 @@ type parser struct {
 	output     bool // a filter writes comments, tags or messages
 	keeps      bool // a variable keeps its value between games
 	usesGroups bool // a filter uses \1 or a similar name
+}
+
+// refusal is an operator that needs another type of value before it.
+type refusal struct {
+	symbol token
+	left   string // the text of the filter before the operator
+	kind   valueKind
+	needed []valueKind
 }
 
 // sum is a + in the text of the query, with the type of the value before it.
@@ -94,21 +113,30 @@ type sum struct {
 
 // Parse reads a CQL query. It accepts the language of CQL 6.2, and the older form of
 // pgn-extract such as (and (piece K g1) mate). An error wraps errors.ErrCQLSyntax.
-func Parse(text string) (query *Query, err error) {
-	defer func() {
-		problem := recover()
-		if problem == nil {
-			return
-		}
-		syntax, ok := problem.(syntaxError)
-		if !ok {
+func Parse(text string) (*Query, error) {
+	types := map[string]valueKind{}
+	for {
+		query, problem := parse(text, types)
+		switch problem := problem.(type) {
+		case nil:
+			return query, nil
+		case syntaxError:
+			return nil, fmt.Errorf("%s: %w", problem.message, errors.ErrCQLSyntax)
+		case wrongType:
+			types[problem.dictionary] = problem.kind
+		default:
 			panic(problem)
 		}
-		query, err = nil, fmt.Errorf("%s: %w", syntax.message, errors.ErrCQLSyntax)
-	}()
+	}
+}
+
+// parse reads a query. The types are those of the values of dictionaries that the query
+// uses before it assigns a value. It returns the value of a panic.
+func parse(text string, types map[string]valueKind) (query *Query, problem any) {
+	defer func() { problem = recover() }()
 
 	every := interval{math.MinInt, math.MaxInt}
-	p := &parser{query: &Query{options: header{matches: interval{1, math.MaxInt}, games: every}}}
+	p := &parser{query: &Query{options: header{matches: interval{1, math.MaxInt}, games: every}}, types: types}
 	p.names = scope{variables: map[string]*variable{}, functions: map[string]*function{}}
 	p.lex = lexer{text: text, isVariable: func(name string) bool { return p.lookup(name) != nil }}
 	p.advance()
@@ -154,10 +182,28 @@ func (p *parser) unexpected(want string) {
 	}
 	rest := p.lex.text[p.tok.pos:]
 	word := rest[:p.tok.end-p.tok.pos]
-	if p.tok.is("[") {
+	switch {
+	case p.tok.is("["):
 		word = rest[:max(1, strings.IndexAny(rest+" ", " \t\r\n()"))]
+	case p.tok.kind == designatorToken && strings.HasPrefix(want, "the name of"):
+		p.fail(p.tok, "%q stands for pieces or squares, so it cannot be %s", word, want)
+	case p.tok.kind == invalidToken && word[0] == '"':
+		p.fail(p.tok, "a closing quotation mark is missing for the text")
+	case p.tok.kind == invalidToken && isDigit(word[0]):
+		p.fail(p.tok, "the number %s is too large", word)
+	case p.tok.kind == invalidToken && word == "/*":
+		p.fail(p.tok, `"*/" is missing for the comment`)
 	}
 	p.fail(p.tok, "expected %s, got %q", want, word)
+}
+
+// missingFilter reports that the current token does not start a filter.
+func (p *parser) missingFilter() {
+	r := &p.refused
+	if len(r.needed) > 0 && r.symbol.pos == p.tok.pos {
+		p.fail(p.tok, "%q needs %s before it, but %q is %s", r.symbol.text, kindNames(r.needed), r.left, r.kind)
+	}
+	p.unexpected("a filter")
 }
 
 // accept skips a symbol if it is the current token.
@@ -262,11 +308,22 @@ func (p *parser) require(start token, n *node, kinds ...valueKind) {
 			return
 		}
 	}
-	names := make([]string, len(kinds))
+	p.fail(start, "expected %s, but %q is %s", kindNames(kinds), p.lex.text[start.pos:p.last], n.kind)
+}
+
+// kindNames returns a text such as "a number, a set of squares or a text".
+func kindNames(kinds []valueKind) string {
+	text := ""
 	for i, kind := range kinds {
-		names[i] = kind.String()
+		switch {
+		case i > 0 && i == len(kinds)-1:
+			text += " or "
+		case i > 0:
+			text += ", "
+		}
+		text += kind.String()
 	}
-	p.fail(start, "expected %s, but %q is %s", strings.Join(names, " or "), p.lex.text[start.pos:p.last], n.kind)
+	return text
 }
 
 // filter parses a filter and the operators after it that have at least the given level.
@@ -285,11 +342,17 @@ func (p *parser) filter(level int) *node {
 func (p *parser) operators(start token, n *node, level int) *node {
 	for {
 		operator, ok := infixOperators[p.tok.text]
-		if !ok || p.tok.kind != symbolToken && p.tok.kind != nameToken || operator.level < level || !operator.accepts(p, n) {
+		if !ok || p.tok.kind != symbolToken && p.tok.kind != nameToken || operator.level < level || !operator.follows(p) {
 			return n
 		}
 		if p.inPath && p.tok.blank {
 			return n // an empty line ends the path
+		}
+		if operator.kinds != nil && !slices.Contains(operator.kinds, n.kind) {
+			if p.refused.symbol.pos != p.tok.pos || p.refused.needed == nil {
+				p.refused = refusal{p.tok, p.lex.text[start.pos:p.last], n.kind, operator.kinds}
+			}
+			return n
 		}
 		symbol := p.tok
 		p.advance()
@@ -331,7 +394,7 @@ func (p *parser) primary() *node {
 			return parse(p, tok)
 		}
 	}
-	p.unexpected("a filter")
+	p.missingFilter()
 	return nil
 }
 
@@ -352,6 +415,10 @@ func (p *parser) name() *node {
 		if n := p.definition(tok); n != nil {
 			return n
 		}
+	}
+	if _, isOperator := infixOperators[tok.text]; isOperator && !isBuiltin {
+		p.reset(tok.pos)
+		p.missingFilter()
 	}
 	if !isBuiltin {
 		p.fail(tok, "unknown filter %q", tok.text)
@@ -376,6 +443,17 @@ var builtins = map[string]builtin{}
 
 func define(name string, parse func(p *parser, tok token) *node) {
 	builtins[name] = builtin{parse: parse}
+}
+
+// The init function defines the filters of official CQL that this package does not have.
+// They read or write other files, or need to know the number of games before the last one.
+func init() {
+	for _, name := range []string{"hhdb", "lastgamenumber", "readfile", "similarposition", "writefile"} {
+		define(name, func(p *parser, tok token) *node {
+			p.fail(tok, "pgn-extract does not support the filter %q", tok.text)
+			return nil
+		})
+	}
 }
 
 // defineOwn adds a filter that official CQL does not have.

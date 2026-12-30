@@ -18,7 +18,7 @@ func init() {
 	define("tag", func(p *parser, _ token) *node {
 		name := p.tok
 		if name.kind != stringToken || name.text == "" {
-			p.unexpected("the name of a tag in quotes")
+			p.unexpected("a tag in quotes")
 		}
 		p.advance()
 		return p.searchable(p.tag(name.text))

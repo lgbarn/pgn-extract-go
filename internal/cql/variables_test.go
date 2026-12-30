@@ -128,6 +128,9 @@ func TestDictionaries(t *testing.T) {
 		{`local dictionary D D["a"]=1 unbind D["a"] #D == 0`, true},
 		{`local dictionary D D["a"]=1 D["b"]=2 unbind D #D == 0`, true},
 		{`local dictionary D D["a"]=1 D["b"]=5 S=0 key[element]D S+=D[key] S == 6`, true},
+		{`local dictionary D not D["a"] D["a"]=1 D["a"] == 1`, true}, // the value comes after the first use
+		{`local dictionary D not D["a"] D["a"]="b" D["a"] == "b"`, true},
+		{`local dictionary D not D["a"] D["a"]=currentposition D["a"] == currentposition`, true},
 		{`local dictionary D D[ a2 ]=45 D[ b1-8 ]=4 D[a2|a2] == 45`, true},
 	})
 	checkGame(t, italianGame, []matchCase{

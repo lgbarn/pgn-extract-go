@@ -9,13 +9,23 @@ import (
 type infixOperator struct {
 	level int
 
-	// accepts reports whether the filter before the operator can be its operand. If not,
-	// the operator belongs to a filter around it, as in "find all check>20".
-	accepts func(p *parser, left *node) bool
+	// kinds lists the values that the left operand can have, or it is nil if a condition
+	// is enough. If the filter before the operator has another value, the operator belongs
+	// to a filter around it, as in "find all check>20".
+	kinds []valueKind
 
 	// parse reads the right operand. The left one starts at the token start. It returns nil
 	// if the operator belongs to a filter around the left operand.
 	parse func(p *parser, start token, left *node, symbol token) *node
+
+	adjacent bool // the operator needs a left operand without a space between them
+	repeats  bool // the symbol can also repeat a part of a path or a line
+}
+
+// follows reports whether the current token can be this operator, and not the start of
+// another filter.
+func (o *infixOperator) follows(p *parser) bool {
+	return (!o.adjacent || p.isAdjacent()) && (!o.repeats || !p.repeats)
 }
 
 var (
@@ -25,51 +35,37 @@ var (
 
 // The init function avoids a cycle: the parse functions use the maps.
 func init() {
-	anyKind := func(*parser, *node) bool { return true }
-	ofKind := func(kinds ...valueKind) func(*parser, *node) bool {
-		return func(_ *parser, left *node) bool {
-			for _, kind := range kinds {
-				if left.kind == kind {
-					return true
-				}
-			}
-			return false
-		}
-	}
-	unlessRepeat := func(accepts func(*parser, *node) bool) func(*parser, *node) bool {
-		return func(p *parser, left *node) bool { return !p.repeats && accepts(p, left) }
-	}
-	adjacent := func(accepts func(*parser, *node) bool) func(*parser, *node) bool {
-		return func(p *parser, left *node) bool { return p.isAdjacent() && accepts(p, left) }
-	}
+	number, set, text := []valueKind{numberValue}, []valueKind{setValue}, []valueKind{textValue}
+	position := []valueKind{positionValue}
 
 	infixOperators = map[string]infixOperator{
-		"or":         {orLevel, anyKind, (*parser).logic},
-		"and":        {andLevel, anyKind, (*parser).logic},
-		"in":         {inLevel, ofKind(setValue, textValue), (*parser).inclusion},
-		"+":          {addLevel, unlessRepeat(ofKind(numberValue, textValue)), (*parser).arithmetic},
-		"-":          {addLevel, ofKind(numberValue), (*parser).arithmetic},
-		"*":          {multiplyLevel, unlessRepeat(ofKind(numberValue)), (*parser).arithmetic},
-		"/":          {multiplyLevel, ofKind(numberValue), (*parser).arithmetic},
-		"%":          {multiplyLevel, ofKind(numberValue), (*parser).arithmetic},
-		"|":          {unionLevel, ofKind(setValue), (*parser).union},
-		"&":          {intersectLevel, ofKind(setValue, positionValue), (*parser).intersection},
-		"->":         {attackLevel, ofKind(setValue), (*parser).attack},
-		"attacks":    {attackLevel, ofKind(setValue), (*parser).attack},
-		"<-":         {attackLevel, ofKind(setValue), (*parser).attack},
-		"attackedby": {attackLevel, ofKind(setValue), (*parser).attack},
-		"attacked":   {attackLevel, ofKind(setValue), (*parser).attack},
-		"--":         {dashLevel, adjacent(ofKind(setValue)), (*parser).dash},
-		"[x]":        {dashLevel, adjacent(ofKind(setValue)), (*parser).dash},
-		"~~":         {indexLevel, ofKind(textValue), (*parser).patternMatch},
-		"[":          {indexLevel, adjacent(ofKind(textValue)), (*parser).textIndex},
-		":":          {atLevel, ofKind(positionValue), (*parser).at},
+		"or":         {level: orLevel, parse: (*parser).logic},
+		"and":        {level: andLevel, parse: (*parser).logic},
+		"in":         {level: inLevel, kinds: []valueKind{setValue, textValue}, parse: (*parser).inclusion},
+		"+":          {level: addLevel, kinds: []valueKind{numberValue, textValue}, parse: (*parser).arithmetic, repeats: true},
+		"-":          {level: addLevel, kinds: number, parse: (*parser).arithmetic},
+		"*":          {level: multiplyLevel, kinds: number, parse: (*parser).arithmetic, repeats: true},
+		"/":          {level: multiplyLevel, kinds: number, parse: (*parser).arithmetic},
+		"%":          {level: multiplyLevel, kinds: number, parse: (*parser).arithmetic},
+		"|":          {level: unionLevel, kinds: set, parse: (*parser).union},
+		"&":          {level: intersectLevel, kinds: []valueKind{setValue, positionValue}, parse: (*parser).intersection},
+		"->":         {level: attackLevel, kinds: set, parse: (*parser).attack},
+		"attacks":    {level: attackLevel, kinds: set, parse: (*parser).attack},
+		"<-":         {level: attackLevel, kinds: set, parse: (*parser).attack},
+		"attackedby": {level: attackLevel, kinds: set, parse: (*parser).attack},
+		"attacked":   {level: attackLevel, kinds: set, parse: (*parser).attack},
+		"--":         {level: dashLevel, kinds: set, parse: (*parser).dash, adjacent: true},
+		"[x]":        {level: dashLevel, kinds: set, parse: (*parser).dash, adjacent: true},
+		"~~":         {level: indexLevel, kinds: text, parse: (*parser).patternMatch},
+		"[":          {level: indexLevel, kinds: text, parse: (*parser).textIndex, adjacent: true},
+		":":          {level: atLevel, kinds: position, parse: (*parser).at},
 	}
 	for symbol := range comparisons {
-		infixOperators[symbol] = infixOperator{compareLevel, ofKind(numberValue, setValue, textValue, positionValue), (*parser).infixComparison}
+		kinds := []valueKind{numberValue, setValue, textValue, positionValue}
+		infixOperators[symbol] = infixOperator{level: compareLevel, kinds: kinds, parse: (*parser).infixComparison}
 	}
 	for symbol := range relations {
-		infixOperators[symbol] = infixOperator{compareLevel, ofKind(positionValue), (*parser).relation}
+		infixOperators[symbol] = infixOperator{level: compareLevel, kinds: position, parse: (*parser).relation}
 	}
 
 	prefixSymbols = map[string]func(*parser, token) *node{

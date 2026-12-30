@@ -21,6 +21,7 @@ type variable struct {
 // dictionaryType holds the types of a dictionary. They are noValue until the query uses them.
 type dictionaryType struct {
 	key, value valueKind
+	guessed    bool // the query uses a value before it assigns one
 }
 
 // function is a part of the query text with a name and parameters.
@@ -319,7 +320,7 @@ func (p *parser) firstAssignment(tok token) (*variable, *node) {
 	}
 	p.advance()
 	if !p.tok.is("=") {
-		p.unexpected("=")
+		p.unexpected(`"="`)
 	}
 	n := p.assignment(name, nil)
 	return n.variable, n
@@ -457,7 +458,7 @@ func (p *parser) unify(tok token, v *variable, known *valueKind, kind valueKind)
 // entry parses an entry of a dictionary, or an assignment to it.
 func (p *parser) entry(tok token, v *variable) *node {
 	if p.tok.is("[element]") {
-		p.unexpected("[")
+		p.unexpected(`"["`)
 	}
 	if !p.startsIndex() {
 		p.fail(tok, "the dictionary %q needs a key, such as %s[1]", v.name, v.name)
@@ -468,6 +469,9 @@ func (p *parser) entry(tok token, v *variable) *node {
 		start := p.tok
 		operand := p.filter(rootLevel)
 		p.require(start, operand, numberValue, setValue, textValue, positionValue)
+		if _, known := p.types[v.name]; v.dictionary.guessed && !known && v.dictionary.value != operand.kind {
+			panic(wrongType{v.name, operand.kind})
+		}
 		p.unify(start, v, &v.dictionary.value, operand.kind)
 		n := p.newNode("entry=", noValue, buildEntryAssign, key, operand)
 		n.variable = v
@@ -475,7 +479,11 @@ func (p *parser) entry(tok token, v *variable) *node {
 		return n
 	}
 	if v.dictionary.value == noValue {
+		v.dictionary.guessed = true
 		v.dictionary.value = textValue
+		if kind, known := p.types[v.name]; known {
+			v.dictionary.value = kind
+		}
 	}
 	n := p.newNode("entry", v.dictionary.value, buildEntry, key)
 	n.variable = v
@@ -744,7 +752,7 @@ func parseFunction(p *parser, _ token) *node {
 		p.advance()
 	}
 	if !p.tok.is("{") {
-		p.unexpected("{")
+		p.unexpected(`"{"`)
 	}
 	f.body = p.tok.end
 	for open := 0; ; p.advance() {
@@ -754,7 +762,7 @@ func parseFunction(p *parser, _ token) *node {
 			open--
 		}
 		if p.tok.kind == endToken {
-			p.unexpected("}")
+			p.unexpected(`"}"`)
 		}
 		if open == 0 {
 			break
@@ -867,7 +875,7 @@ func choose[T any](condition func(*env) bool, first, second func(*env) (T, bool)
 // regular expression, the filter is evaluated for each text that it finds.
 func parseWhile(p *parser, _ token) *node {
 	if !p.tok.is("(") {
-		p.unexpected("(")
+		p.unexpected(`"("`)
 	}
 	p.advance()
 	var condition *node
