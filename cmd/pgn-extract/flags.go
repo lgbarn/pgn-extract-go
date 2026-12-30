@@ -41,16 +41,19 @@ var (
 	ecoFile = flag.String("e", "", "ECO classification file (PGN format)")
 
 	// Filtering options
-	tagFile      = flag.String("t", "", "Tag criteria file for filtering")
-	playerFilter = flag.String("p", "", "Filter by player name (either color)")
-	whiteFilter  = flag.String("Tw", "", "Filter by White player")
-	blackFilter  = flag.String("Tb", "", "Filter by Black player")
-	ecoFilter    = flag.String("Te", "", "Filter by ECO code prefix")
-	resultFilter = flag.String("Tr", "", "Filter by result (1-0, 0-1, 1/2-1/2)")
-	fenFilter    = flag.String("Tf", "", "Filter by FEN position")
-	negateMatch  = flag.Bool("n", false, "Output games that DON'T match criteria")
-	useSoundex   = flag.Bool("S", false, "Use Soundex for player name matching")
-	tagSubstring = flag.Bool("tagsubstr", false, "Match a part of the tag value for = criteria in the -t file")
+	tagFile         = flag.String("t", "", "Tag criteria file for filtering")
+	playerFilter    = listFlag("p", "Filter by player `name` (either color; repeat the option for more names)")
+	whiteFilter     = listFlag("Tw", "Filter by White player `name` (repeat the option for more names)")
+	blackFilter     = listFlag("Tb", "Filter by Black player `name` (repeat the option for more names)")
+	annotatorFilter = listFlag("Ta", "Filter by annotator `name` (repeat the option for more names)")
+	dateFilter      = listFlag("Td", "Filter by the start of the `date`, or by a date after b (before) or a (after), such as 1962.03 or b1962")
+	ecoFilter       = listFlag("Te", "Filter by the start of the ECO `code` (repeat the option for more codes)")
+	resultFilter    = listFlag("Tr", "Filter by `result`: 1-0, 0-1 or 1/2 (repeat the option for more results)")
+	hashCodeFilter  = listFlag("Th", "Filter by the start of the HashCode tag `value` (repeat the option for more values)")
+	fenFilter       = flag.String("Tf", "", "Filter by FEN position")
+	negateMatch     = flag.Bool("n", false, "Output games that DON'T match criteria")
+	useSoundex      = flag.Bool("S", false, "Also match names that sound the same (players, annotators, events and sites)")
+	tagSubstring    = flag.Bool("tagsubstr", false, "Match any part of the tag values in the -t file, not only the start")
 
 	// Ply/move bounds
 	minPly    = flag.Int("minply", 0, "Minimum ply count")
@@ -175,6 +178,10 @@ var (
 	// Variation splitting
 	splitVariants = flag.Bool("splitvariants", false, "Output each variation as a separate game")
 )
+
+func init() {
+	flag.Var(flag.Lookup("p").Value, "Tp", "Same as -p `name`")
+}
 
 // listFlag defines an option that can occur more than once. It returns all values.
 func listFlag(name, usage string) *[]string {

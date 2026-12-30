@@ -338,7 +338,8 @@ func TestTagMatcher_ParseCriterion_AllOperators(t *testing.T) {
 		{"not equal angle", `Result <> "1/2-1/2"`, OpNotEqual, "Result", "1/2-1/2"},
 		{"not equal bang", `Result != "1/2-1/2"`, OpNotEqual, "Result", "1/2-1/2"},
 		{"regex", `White ~ "^Fischer"`, OpRegex, "White", "^Fischer"},
-		{"implicit equal", `White "Fischer"`, OpEqual, "White", "Fischer"},
+		{"regex as in the C version", `White =~ "^Fischer"`, OpRegex, "White", "^Fischer"},
+		{"no operator", `White "Fischer"`, OpNone, "White", "Fischer"},
 	}
 
 	for _, tt := range tests {
@@ -471,22 +472,29 @@ func TestParseDate(t *testing.T) {
 }
 
 func TestTagMatcher_OpNone(t *testing.T) {
-	// OpNone should behave like OpEqual
-	tm := NewTagMatcher()
-	tm.criteria = append(tm.criteria, &TagCriterion{
-		TagName:  "White",
-		Value:    "Fischer",
-		Operator: OpNone,
-	})
-
-	game := &chess.Game{Tags: map[string]string{"White": "Fischer"}}
-	if !tm.MatchGame(game) {
-		t.Error("OpNone should match like OpEqual")
+	tests := []struct {
+		name  string
+		value string
+		want  bool
+	}{
+		{"complete value", "Fischer, Robert", true},
+		{"start of the value in other letter case", "FISCHER", true},
+		{"end of the value", "Robert", false},
+		{"longer than the value", "Fischer, Robert James", false},
+		{"other value", "Kasparov", false},
+		{"empty value", "", false},
 	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			tm := NewTagMatcher()
+			if err := tm.AddCriterion("White", tt.value, OpNone); err != nil {
+				t.Fatal(err)
+			}
 
-	game2 := &chess.Game{Tags: map[string]string{"White": "Kasparov"}}
-	if tm.MatchGame(game2) {
-		t.Error("OpNone should not match different value")
+			if got := tm.MatchGame(&chess.Game{Tags: map[string]string{"White": "Fischer, Robert"}}); got != tt.want {
+				t.Errorf("match of %q = %v, want %v", tt.value, got, tt.want)
+			}
+		})
 	}
 }
 

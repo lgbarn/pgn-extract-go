@@ -42,7 +42,7 @@ func (gf *GameFilter) LoadTagFile(filename string) error {
 	scanner := bufio.NewScanner(file)
 	for lineNum := 1; scanner.Scan(); lineNum++ {
 		line := strings.TrimSpace(scanner.Text())
-		if line == "" || strings.HasPrefix(line, "#") {
+		if line == "" || IsComment(line) {
 			continue
 		}
 
@@ -82,29 +82,67 @@ func (gf *GameFilter) AddTagCriterion(tagName, value string, op TagOperator) {
 	gf.TagMatcher.AddCriterion(tagName, value, op)
 }
 
-// AddPlayerFilter adds a filter for player name (matches White or Black).
-func (gf *GameFilter) AddPlayerFilter(name string) {
-	gf.TagMatcher.AddPlayerCriterion(name)
+// AddPlayerFilter adds a filter for player names. White or Black must match one of them.
+func (gf *GameFilter) AddPlayerFilter(names ...string) {
+	gf.TagMatcher.AddPlayerCriterion(names...)
 }
 
-// AddWhiteFilter adds a filter for White player.
-func (gf *GameFilter) AddWhiteFilter(name string) {
-	gf.TagMatcher.AddCriterion("White", name, OpContains)
+// AddWhiteFilter adds a filter for White players, of which one must match.
+func (gf *GameFilter) AddWhiteFilter(names ...string) {
+	gf.TagMatcher.AddNames("White", names...)
 }
 
-// AddBlackFilter adds a filter for Black player.
-func (gf *GameFilter) AddBlackFilter(name string) {
-	gf.TagMatcher.AddCriterion("Black", name, OpContains)
+// AddBlackFilter adds a filter for Black players, of which one must match.
+func (gf *GameFilter) AddBlackFilter(names ...string) {
+	gf.TagMatcher.AddNames("Black", names...)
 }
 
-// AddECOFilter adds a filter for ECO code prefix.
-func (gf *GameFilter) AddECOFilter(eco string) {
-	gf.TagMatcher.AddCriterion("ECO", eco, OpContains)
+// AddAnnotatorFilter adds a filter for annotators, of which one must match.
+func (gf *GameFilter) AddAnnotatorFilter(names ...string) {
+	gf.TagMatcher.AddNames("Annotator", names...)
 }
 
-// AddResultFilter adds a filter for game result.
-func (gf *GameFilter) AddResultFilter(result string) {
-	gf.TagMatcher.AddCriterion("Result", result, OpEqual)
+// AddECOFilter adds a filter for the start of the ECO code. One of the texts must match.
+func (gf *GameFilter) AddECOFilter(starts ...string) {
+	gf.TagMatcher.AddStarts("ECO", starts...)
+}
+
+// AddResultFilter adds a filter for the start of the result. One of the texts must match.
+func (gf *GameFilter) AddResultFilter(starts ...string) {
+	gf.TagMatcher.AddStarts("Result", starts...)
+}
+
+// AddHashCodeFilter adds a filter for the start of the hash code. One of the texts must match.
+func (gf *GameFilter) AddHashCodeFilter(starts ...string) {
+	gf.TagMatcher.AddStarts("HashCode", starts...)
+}
+
+// AddDateFilters adds dates as the C version of pgn-extract writes them: b1962 for the
+// dates before 1962, a1962.03.15 for the dates after a day, and 1962.03 for a month. All
+// limits must match, and one of the other dates.
+func (gf *GameFilter) AddDateFilters(dates ...string) error {
+	var starts []string
+	for _, value := range dates {
+		date, op := value, OpNone
+		if rest, found := strings.CutPrefix(value, "b"); found {
+			date, op = rest, OpLessThan
+		} else if rest, found := strings.CutPrefix(value, "a"); found {
+			date, op = rest, OpGreaterThan
+		}
+		if value == "" {
+			continue
+		}
+		if parseDate(date) == 0 {
+			return fmt.Errorf("%q is not a date such as 1962.03.15, b1962 or a1962", value)
+		}
+		if op == OpNone {
+			starts = append(starts, date)
+		} else if err := gf.TagMatcher.AddCriterion("Date", date, op); err != nil {
+			return err
+		}
+	}
+	gf.TagMatcher.AddStarts("Date", starts...)
+	return nil
 }
 
 // AddDateFilter adds a date filter with operator.
@@ -143,7 +181,7 @@ func (gf *GameFilter) HasCriteria() bool {
 	return gf.TagMatcher.CriteriaCount() > 0 || gf.PositionMatcher.PatternCount() > 0
 }
 
-// SetUseSoundex enables soundex matching for player names.
+// SetUseSoundex makes names match that sound the same, in the criteria that are added after it.
 func (gf *GameFilter) SetUseSoundex(use bool) {
 	gf.TagMatcher.SetUseSoundex(use)
 }

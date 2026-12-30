@@ -35,10 +35,12 @@ For other options, run `pgn-extract -h`. For details of an option, search `docs/
 ## Filters
 
 - A game must match all filters. `-n` gives the games that do not match the full set.
-- `-p`, `-Tw` and `-Tb` match part of a name and ignore case. `-S` matches names that sound the same.
+- `-p`, `-Tw`, `-Tb` and `-Ta` (annotator) match part of a name and ignore case. `-S` matches names that sound the same.
+- `-Td 1972.07` matches the start of the date, `-Td b1972` the dates before, and `-Td a1972` the dates after 1 January 1972.
+- Repeat `-p` or a `-T` option for more values, of which one must match, for example `-Tr 1-0 -Tr 0-1`.
 - `-Te` reads the `ECO` tag. If the games have no `ECO` tag, add `-e testdata/eco.pgn`.
 - `-Tf` needs a full FEN. It ignores the two move counters.
-- `-t file` reads one criterion on each line: `Tag "value"` (the full value), `Tag >= "value"` (also `>`, `<`, `<=`, `!=`), or `Tag ~ "regex"` (case-sensitive). For part of a value, add `-tagsubstr`, which also ignores case. If one tag has several values, one of them is sufficient. `Player "value"` means White or Black.
+- `-t file` reads one criterion on each line: `Tag "value"` (the start of the tag value), `Tag = "value"` (the full value), `Tag >= "value"` (also `>`, `<`, `<=`, `!=`), or `Tag ~ "regex"` (case-sensitive). For any part of a value, add `-tagsubstr`. If one tag has several values, one of them is sufficient. `Player "value"` means White or Black, `Elo >= "2700"` the rating of one of them, and `EloDiff < "50"` the difference. `TimeControl >= "600"` compares seconds.
 - Two games are duplicates when they have the same start position and the same moves. Tags do not matter.
 
 ## Position queries (CQL)

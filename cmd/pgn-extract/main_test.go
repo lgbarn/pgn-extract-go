@@ -181,11 +181,11 @@ func saveAndRestoreFilterFlags(t *testing.T) {
 func TestSetupGameFilter(t *testing.T) {
 	t.Run("no flags set returns empty filter", func(t *testing.T) {
 		saveAndRestoreFilterFlags(t)
-		*playerFilter = ""
-		*whiteFilter = ""
-		*blackFilter = ""
-		*ecoFilter = ""
-		*resultFilter = ""
+		*playerFilter = nil
+		*whiteFilter = nil
+		*blackFilter = nil
+		*ecoFilter = nil
+		*resultFilter = nil
 		*fenFilter = ""
 		*tagFile = ""
 		*useSoundex = false
@@ -199,11 +199,11 @@ func TestSetupGameFilter(t *testing.T) {
 
 	t.Run("with playerFilter", func(t *testing.T) {
 		saveAndRestoreFilterFlags(t)
-		*playerFilter = "Fischer"
-		*whiteFilter = ""
-		*blackFilter = ""
-		*ecoFilter = ""
-		*resultFilter = ""
+		*playerFilter = []string{"Fischer"}
+		*whiteFilter = nil
+		*blackFilter = nil
+		*ecoFilter = nil
+		*resultFilter = nil
 		*fenFilter = ""
 		*tagFile = ""
 		*useSoundex = false
@@ -220,11 +220,11 @@ func TestSetupGameFilter(t *testing.T) {
 
 	t.Run("with whiteFilter", func(t *testing.T) {
 		saveAndRestoreFilterFlags(t)
-		*playerFilter = ""
-		*whiteFilter = "Kasparov"
-		*blackFilter = ""
-		*ecoFilter = ""
-		*resultFilter = ""
+		*playerFilter = nil
+		*whiteFilter = []string{"Kasparov"}
+		*blackFilter = nil
+		*ecoFilter = nil
+		*resultFilter = nil
 		*fenFilter = ""
 		*tagFile = ""
 		*useSoundex = false
@@ -241,11 +241,11 @@ func TestSetupGameFilter(t *testing.T) {
 
 	t.Run("with blackFilter", func(t *testing.T) {
 		saveAndRestoreFilterFlags(t)
-		*playerFilter = ""
-		*whiteFilter = ""
-		*blackFilter = "Karpov"
-		*ecoFilter = ""
-		*resultFilter = ""
+		*playerFilter = nil
+		*whiteFilter = nil
+		*blackFilter = []string{"Karpov"}
+		*ecoFilter = nil
+		*resultFilter = nil
 		*fenFilter = ""
 		*tagFile = ""
 		*useSoundex = false
@@ -262,11 +262,11 @@ func TestSetupGameFilter(t *testing.T) {
 
 	t.Run("with ecoFilter", func(t *testing.T) {
 		saveAndRestoreFilterFlags(t)
-		*playerFilter = ""
-		*whiteFilter = ""
-		*blackFilter = ""
-		*ecoFilter = "B90"
-		*resultFilter = ""
+		*playerFilter = nil
+		*whiteFilter = nil
+		*blackFilter = nil
+		*ecoFilter = []string{"B90"}
+		*resultFilter = nil
 		*fenFilter = ""
 		*tagFile = ""
 		*useSoundex = false
@@ -283,11 +283,11 @@ func TestSetupGameFilter(t *testing.T) {
 
 	t.Run("with resultFilter", func(t *testing.T) {
 		saveAndRestoreFilterFlags(t)
-		*playerFilter = ""
-		*whiteFilter = ""
-		*blackFilter = ""
-		*ecoFilter = ""
-		*resultFilter = "1-0"
+		*playerFilter = nil
+		*whiteFilter = nil
+		*blackFilter = nil
+		*ecoFilter = nil
+		*resultFilter = []string{"1-0"}
 		*fenFilter = ""
 		*tagFile = ""
 		*useSoundex = false
@@ -414,11 +414,11 @@ func TestSetupGameFilterWithTagFile(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	*playerFilter = ""
-	*whiteFilter = ""
-	*blackFilter = ""
-	*ecoFilter = ""
-	*resultFilter = ""
+	*playerFilter = nil
+	*whiteFilter = nil
+	*blackFilter = nil
+	*ecoFilter = nil
+	*resultFilter = nil
 	*fenFilter = ""
 	*tagFile = tf
 	*useSoundex = false
@@ -436,11 +436,11 @@ func TestSetupGameFilterWithTagFile(t *testing.T) {
 func TestSetupGameFilterWithFenFilter(t *testing.T) {
 	saveAndRestoreFilterFlags(t)
 
-	*playerFilter = ""
-	*whiteFilter = ""
-	*blackFilter = ""
-	*ecoFilter = ""
-	*resultFilter = ""
+	*playerFilter = nil
+	*whiteFilter = nil
+	*blackFilter = nil
+	*ecoFilter = nil
+	*resultFilter = nil
 	*fenFilter = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR"
 	*tagFile = ""
 	*useSoundex = false
@@ -458,11 +458,11 @@ func TestSetupGameFilterWithFenFilter(t *testing.T) {
 func TestSetupGameFilterWithSoundexAndSubstring(t *testing.T) {
 	saveAndRestoreFilterFlags(t)
 
-	*playerFilter = "Fischer"
-	*whiteFilter = ""
-	*blackFilter = ""
-	*ecoFilter = ""
-	*resultFilter = ""
+	*playerFilter = []string{"Fischer"}
+	*whiteFilter = nil
+	*blackFilter = nil
+	*ecoFilter = nil
+	*resultFilter = nil
 	*fenFilter = ""
 	*tagFile = ""
 	*useSoundex = true

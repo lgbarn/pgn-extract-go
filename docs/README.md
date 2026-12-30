@@ -200,7 +200,14 @@ Find games where a player appears as either White or Black:
 pgn-extract -p "Kasparov" games.pgn
 ```
 
-The search matches partial names and ignores case.
+The search matches partial names and ignores case. Repeat the option to find the games of several players:
+
+```bash
+# Games of Kasparov or Karpov
+pgn-extract -p "Kasparov" -p "Karpov" games.pgn
+```
+
+The options `-Tw`, `-Tb`, `-Ta` (annotator), `-Te`, `-Tr` and `-Td` also accept more than one value in this way.
 
 #### Filter by Color
 
@@ -229,7 +236,27 @@ pgn-extract -Tr "0-1" games.pgn
 
 # Draws
 pgn-extract -Tr "1/2-1/2" games.pgn
+
+# Games with a winner
+pgn-extract -Tr "1-0" -Tr "0-1" games.pgn
 ```
+
+### By Date
+
+Give the start of the date, or a limit with `b` (before) or `a` (after):
+
+```bash
+# Games from July 1972
+pgn-extract -Td 1972.07 games.pgn
+
+# Games before 1972
+pgn-extract -Td b1972 games.pgn
+
+# Games after 11 July 1972 and before September 1972
+pgn-extract -Td a1972.07.11 -Td b1972.09 games.pgn
+```
+
+A limit without a month or a day is the first day of that year or month. So `a1972` also finds the games from February 1972.
 
 ### By ECO Code
 
@@ -275,7 +302,7 @@ For complex filtering, create a file with tag criteria:
 
 ```
 # tags.txt
-White "Carlsen, Magnus"
+White "Carlsen"
 Date >= "2020"
 Result "1-0"
 ```
@@ -286,9 +313,38 @@ Then use it:
 pgn-extract -t tags.txt games.pgn
 ```
 
-A criterion without an operator, or with `=`, compares the full tag value and ignores case. Use `--tagsubstr` to match a part of the value, for example `White "Carlsen"`. The operator `~` compares with a regular expression, for example `White ~ "^Carlsen"`.
+A line that starts with `#` or `%` is a comment. All other lines have the name of a tag, an operator if necessary, and a value in quotes:
 
-A game must match the criteria for each tag in the file. If one tag has several values, one of them is sufficient. The name `Player` stands for White or Black. This file finds the games of two players with either color, from 2023 and 2024:
+| Operator | The game matches if |
+|----------|---------------------|
+| none | The tag value starts with this text. `White "Carlsen"` matches `Carlsen, Magnus`, and `Date "2024"` matches all games from 2024 |
+| `=` | The tag value is equal to this text |
+| `<>` or `!=` | The tag value does not start with this text. The program compares whole numbers as numbers, so `Round <> "1"` leaves out round 1, but not round 10 |
+| `<`, `<=`, `>`, `>=` | The number or the date in the tag is in this range |
+| `~` or `=~` | The tag value matches this regular expression, for example `White ~ "^(Carlsen\|Caruana)"` |
+
+Only a regular expression makes a difference between capital and small letters. With `--tagsubstr`, a text can match any part of the tag value.
+
+Some names have a special meaning:
+
+| Name | Meaning |
+|------|---------|
+| `Player` | White or Black. `Player <> "Carlsen"` leaves out all games of this player |
+| `Elo` | The rating of White or Black. One of the players must match all lines with this name |
+| `EloDiff` | The difference between the two ratings. It needs an operator and a number |
+| `TimeControl` | If you compare it with a number, the program uses the seconds of the first period: 300 for `300+5`, 9000 for `40/9000:20/3600`, and 180 for `*180` |
+
+This file finds the games of at least 10 minutes in which one player has a rating from 2700 to 2799, and the ratings are not very different:
+
+```
+# strong.txt
+Elo >= "2700"
+Elo < "2800"
+EloDiff < "50"
+TimeControl >= "600"
+```
+
+A game must match the criteria for each tag in the file. If one tag has several values, one of them is sufficient. This file finds the games of two players with either color, from 2023 and 2024:
 
 ```
 # players.txt
@@ -948,14 +1004,18 @@ If a game loses its first moves, its `FEN` tag has the new start position.
 | Flag | Description |
 |------|-------------|
 | `-t <file>` | Tag criteria file |
-| `-p <name>` | Filter by player (either color) |
+| `-p <name>` | Filter by player (either color). Repeat this option and the `-T` options for more values, of which one must match |
+| `-Tp <name>` | Same as `-p` |
 | `-Tw <name>` | Filter by White player |
 | `-Tb <name>` | Filter by Black player |
+| `-Ta <name>` | Filter by annotator |
+| `-Td <date>` | Filter by the start of the date, such as `1972.07`, or by a limit, such as `b1972` (before) or `a1972` (after) |
 | `-Te <code>` | Filter by ECO code prefix |
-| `-Tr <result>` | Filter by result |
+| `-Tr <result>` | Filter by result: `1-0`, `0-1` or `1/2` |
+| `-Th <code>` | Filter by the start of the `HashCode` tag that `--addhashcode` writes |
 | `-Tf <fen>` | Filter by FEN position |
-| `--tagsubstr` | Match a part of the tag value for `=` criteria in the `-t` file |
-| `-S` | Use Soundex for player name matching |
+| `--tagsubstr` | Match any part of the tag values in the `-t` file, not only the start |
+| `-S` | Also match names that sound the same (Soundex): players, annotators, and in the `-t` file also events and sites |
 | `-n` | Negate match (output non-matching games) |
 | `--stopafter <n>` | Stop after outputting n games |
 | `--selectonly <list>` | Output only the matched games with these numbers, for example `1:10,15` for the first ten and the 15th |
