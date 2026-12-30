@@ -29,16 +29,17 @@ pgn-extract-go is a complete rewrite of David J. Barnes' pgn-extract tool from C
 
 ### Chess Query Language (CQL)
 
-Full CQL implementation for advanced position pattern matching:
+The language of [CQL 6.2](https://gadycosteff.com/cql/), with some filters of its own:
 
-- Piece placement queries (`piece K g1`)
-- Attack detection (`attack R k`)
-- Position transformations (flip, mirror, shift)
-- Logical operators (and, or, not)
-- Material counting and comparisons
-- Game metadata filters (result, player, year, rating)
+- Pieces, attacks, pins, and lines (`Kg1`, `R -> k`, `pin`)
+- Moves of the game, and moves that a player could have played (`N--e5`, `legal --(mate)`)
+- Series of moves and positions (`path`, `line`, `find`)
+- Mirror images and shifted patterns (`flipcolor`, `flip`, `shift`)
+- Tactics (`fork`, `hanging`, `sacrifice >= 5`, `matein 2`)
+- Pawn structure, repetitions, clock times, and evaluations (`outposts`, `repetition >= 3`, `clock < 10`)
+- Tags, variables, functions, comments in the output, and sorted output
 
-See [docs/CQL.md](docs/CQL.md) for complete CQL documentation.
+See [docs/CQL.md](docs/CQL.md) for the complete guide.
 
 ### Output Formats
 
@@ -321,17 +322,20 @@ pgn-extract --underpromotion games.pgn
 ### Using CQL
 
 ```bash
-# Find checkmate positions
-pgn-extract --cql "mate" games.pgn
+# Find games that end in checkmate
+pgn-extract --cql 'mate' games.pgn
 
 # Find games where White castled kingside
-pgn-extract --cql "piece K g1" games.pgn
+pgn-extract --cql 'castled o-o & K' games.pgn
 
-# Find back rank mates
-pgn-extract --cql "(and mate (piece [RQ] [a-h]8) (piece k [a-h]8))" games.pgn
+# Find back-rank mates
+pgn-extract --cql 'backrankmate' games.pgn
 
 # Find positions with more than 2 queens
-pgn-extract --cql "(> (count [Qq]) 2)" games.pgn
+pgn-extract --cql '[Qq] > 2' games.pgn
+
+# Find games in which a player misses a mate in one
+pgn-extract --cql 'legal --(mate) not --(mate)' games.pgn
 ```
 
 ### Database Cleaning

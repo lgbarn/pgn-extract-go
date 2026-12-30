@@ -331,7 +331,7 @@ pgn-extract -H 823c9b50fd114196 games.pgn
 pgn-extract -Tf "*/*/*/*/???PP*/*/*/*" --markmatches "center" games.pgn
 ```
 
-A game in the output can then start with `1. e4 e6 2. d4 {center} 2... d5`. The text `FEN` stands for the FEN of the position. The option also marks the positions for `-y`, `-z`, `--piececount`, `--fifty`, `--75`, `--repetition` and `--repetition5`, but not for CQL queries.
+A game in the output can then start with `1. e4 e6 2. d4 {center} 2... d5`. The text `FEN` stands for the FEN of the position. The option also marks the positions for `-y`, `-z`, `--piececount`, `--fifty`, `--75`, `--repetition` and `--repetition5`, but not for CQL queries, which have the filter [`comment`](CQL.md#comments-messages-and-sorting) for this.
 
 ### By Game Ending
 
@@ -788,19 +788,19 @@ The program compares the pieces on the board and the side to move. Thus it also 
 
 ## CQL Queries
 
-CQL (Chess Query Language) lets you search for games containing specific positions or patterns. It's much more powerful than simple tag-based filtering.
+CQL (Chess Query Language) finds games by what happens on the board: positions, moves, series of moves, and tactics.
 
 ### Basic Usage
 
 ```bash
 # Find games with checkmate
-pgn-extract --cql "mate" games.pgn
+pgn-extract --cql 'mate' games.pgn
 
-# Find games where white king is on g1
-pgn-extract --cql "piece K g1" games.pgn
+# Find games with the white king on g1 and the black king on c8 in the same position
+pgn-extract --cql 'Kg1 kc8' games.pgn
 
-# Find check positions
-pgn-extract --cql "check" games.pgn
+# Find games in which a white bishop takes on h7 with check
+pgn-extract --cql 'B[x]h7(check)' games.pgn
 ```
 
 ### Using a CQL File
@@ -808,20 +808,21 @@ pgn-extract --cql "check" games.pgn
 For complex queries, save them to a file:
 
 ```bash
-echo "(and mate (piece [RQ] [a-h]8))" > back-rank.cql
-pgn-extract --cql-file back-rank.cql games.pgn
+echo 'flipcolor { mate [RQ]a-h8 -> k }' > last-rank.cql
+pgn-extract --cql-file last-rank.cql games.pgn
 ```
 
 ### Learn More
 
-CQL is a rich language with many features. See the full [CQL Documentation](CQL.md) for:
+See the [CQL guide](CQL.md) for the complete language:
 
-- Piece designators and square notation
-- Logical operators (and, or, not)
-- Counting and material filters
-- Transformations (flip, shift)
-- Game metadata filters (player, year, elo)
-- Advanced pattern matching (pins, rays)
+- [Pieces, squares, and sets](CQL.md#pieces-and-squares)
+- [Attacks, pins, and lines](CQL.md#attacks-and-lines)
+- [Moves](CQL.md#moves) and [series of moves](CQL.md#series-of-moves)
+- [Mirror images and shifted patterns](CQL.md#transformations)
+- [Tags, comments, and text](CQL.md#tags-comments-and-text)
+- [Tactics, pawn structure, clock times, and evaluations](CQL.md#more-filters)
+- [Comments and sorted games in the output](CQL.md#comments-messages-and-sorting)
 
 ---
 
@@ -1548,10 +1549,10 @@ pgn-extract -W uci --notags games.pgn
 
 ### Find Tactical Patterns
 
-Games with knight forks (knight attacking king and another piece):
+Games with a knight that forks the king and another piece:
 
 ```bash
-pgn-extract --cql "(and (attack N k) (attack N [qr]))" games.pgn
+pgn-extract --cql 'flipcolor { fork & N -> k }' games.pgn
 ```
 
 ### Process Tournament Results
@@ -1566,11 +1567,10 @@ pgn-extract -Tr "1/2-1/2" -o draws.pgn tournament.pgn
 
 ### Create a Checkmate Collection
 
-Find all checkmates with back rank patterns:
+Find all back-rank mates:
 
 ```bash
-pgn-extract --cql "(and mate (piece k [a-h]8) (attack [RQ] k))" \
-  -o back-rank-mates.pgn games.pgn
+pgn-extract --cql 'backrankmate' -o back-rank-mates.pgn games.pgn
 ```
 
 ### Combine Multiple Databases
@@ -1594,8 +1594,7 @@ pgn-extract -J -p "Carlsen" games.pgn > carlsen.json
 Search for games reaching the King's Indian setup:
 
 ```bash
-pgn-extract --cql "(and (piece p d6) (piece p g6) (piece b g7) (piece n f6))" \
-  games.pgn
+pgn-extract --cql 'pd6 pg6 bg7 nf6' games.pgn
 ```
 
 ### Find Upsets
@@ -1682,7 +1681,7 @@ pgn-extract -c existing.pgn -o truly-new.pgn new-games.pgn
 - The output order is the input order for every number of workers
 - Process files in batches rather than one at a time when doing duplicate detection
 - Use `-s` (silent mode) when processing large files to avoid output overhead
-- CQL queries check every position, so complex queries on large databases may take time
+- Some CQL filters need much more time than others: see [Speed](CQL.md#speed) in the CQL guide
 
 ### Combining with Unix Tools
 
@@ -1710,7 +1709,7 @@ The program returns 0 on success. It returns 1 if an option is invalid, if a lin
 ```bash
 # Get decisive games from strong players
 pgn-extract -D \
-  --cql "(and (> (elo \"white\") 2600) (> (elo \"black\") 2600))" \
+  --cql 'elo white > 2600 elo black > 2600' \
   -Tr "1-0" -o training.pgn megabase.pgn
 ```
 

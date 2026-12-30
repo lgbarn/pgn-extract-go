@@ -26,12 +26,11 @@ func TestParseRejectsInvalidQueries(t *testing.T) {
 		"(== mate 0)",
 		"count K",
 		"between Q K",
-		"result 1-0",
 	}
 	for _, query := range queries {
 		t.Run(query, func(t *testing.T) {
-			if node, err := Parse(query); !errors.Is(err, pgnerrors.ErrCQLSyntax) {
-				t.Errorf("Parse(%q) = %v, %v; want a CQL syntax error", query, node, err)
+			if parsed, err := Parse(query); !errors.Is(err, pgnerrors.ErrCQLSyntax) {
+				t.Errorf("Parse(%q) = %v, %v; want a CQL syntax error", query, parsed, err)
 			}
 		})
 	}

@@ -6,6 +6,7 @@ import (
 	"sync/atomic"
 
 	"github.com/lgbarn/pgn-extract-go/internal/chess"
+	"github.com/lgbarn/pgn-extract-go/internal/cql"
 )
 
 // WorkItem represents a game to be processed.
@@ -24,6 +25,7 @@ type ProcessResult struct {
 	ShouldOutput bool         // Whether to output this game
 	OutputToDup  bool         // Whether to output to duplicate file
 	Skipped      bool         // Whether validation rejected the game
+	Query        cql.Result   // What the CQL query found
 	Error        error        // Problem found in the game (may be nil)
 }
 

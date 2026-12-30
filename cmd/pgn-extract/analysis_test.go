@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/lgbarn/pgn-extract-go/internal/chess"
+	"github.com/lgbarn/pgn-extract-go/internal/config"
 	"github.com/lgbarn/pgn-extract-go/internal/cql"
 	"github.com/lgbarn/pgn-extract-go/internal/testutil"
 )
@@ -301,15 +302,20 @@ func TestReplayGame(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// matchesCQL
+// CQL queries
 // ---------------------------------------------------------------------------
 
-func TestMatchesCQL(t *testing.T) {
-	mateNode, err := cql.Parse("mate")
+// matchesCQL reports whether the filters of the program accept a game for a query.
+func matchesCQL(t *testing.T, game *chess.Game, query string) bool {
+	t.Helper()
+	parsed, err := cql.Parse(query)
 	if err != nil {
-		t.Fatalf("cql.Parse(\"mate\") error: %v", err)
+		t.Fatalf("cql.Parse(%q) error: %v", query, err)
 	}
+	return applyTagFilters(&FilterResult{}, game, &ProcessingContext{cfg: config.NewConfig(), query: parsed}, true)
+}
 
+func TestMatchesCQL(t *testing.T) {
 	t.Run("checkmate game matches mate", func(t *testing.T) {
 		game := testutil.MustParseGame(t, `[Event "Fool's Mate"]
 [Site "?"]
@@ -321,7 +327,7 @@ func TestMatchesCQL(t *testing.T) {
 
 1. f3 e5 2. g4 Qh4# 0-1
 `)
-		if !matchesCQL(game, mateNode) {
+		if !matchesCQL(t, game, "mate") {
 			t.Error("matchesCQL(checkmate game, mate) = false; want true")
 		}
 	})
@@ -337,18 +343,13 @@ func TestMatchesCQL(t *testing.T) {
 
 1. e4 e5 2. Nf3 Nc6 1-0
 `)
-		if matchesCQL(game, mateNode) {
+		if matchesCQL(t, game, "mate") {
 			t.Error("matchesCQL(non-checkmate game, mate) = true; want false")
 		}
 	})
 }
 
 func TestMatchesCQL_CheckQuery(t *testing.T) {
-	checkNode, err := cql.Parse("check")
-	if err != nil {
-		t.Fatalf("cql.Parse(\"check\") error: %v", err)
-	}
-
 	// Fool's mate ends with Qh4# which is both check and mate
 	game := testutil.MustParseGame(t, `[Event "Test"]
 [Site "?"]
@@ -360,7 +361,7 @@ func TestMatchesCQL_CheckQuery(t *testing.T) {
 
 1. f3 e5 2. g4 Qh4# 0-1
 `)
-	if !matchesCQL(game, checkNode) {
+	if !matchesCQL(t, game, "check") {
 		t.Error("matchesCQL(game with check, check) = false; want true")
 	}
 }

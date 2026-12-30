@@ -116,7 +116,7 @@ func main() {
 	materialMatcher := loadMaterialMatcher()
 
 	// Parse CQL query
-	cqlNode := parseCQLQuery()
+	query := parseCQLQuery()
 
 	// Open the output files last, because this empties existing files. An error in a filter
 	// must not do that.
@@ -163,7 +163,7 @@ func main() {
 		setupDetector:    setupDetector,
 		ecoClassifier:    ecoClassifier,
 		gameFilter:       gameFilter,
-		cqlNode:          cqlNode,
+		query:            query,
 		variationMatcher: variationMatcher,
 		materialMatcher:  materialMatcher,
 		ecoSplitWriter:   ecoSplitWriter,
@@ -176,6 +176,14 @@ func main() {
 
 	// Process input files or stdin
 	totalGames, outputGames, duplicates := processAllInputs(ctx, files)
+	sortedGames, sortedDuplicates := outputSortedGames(ctx)
+	outputGames += sortedGames
+	duplicates += sortedDuplicates
+	if query != nil {
+		for _, line := range query.Summary() {
+			fmt.Fprintln(cfg.LogFile, line)
+		}
+	}
 
 	// Report statistics
 	if *summary || (!*quiet && !*reportOnly) {
@@ -753,7 +761,7 @@ func isMaterialFile(value string) bool {
 }
 
 // parseCQLQuery parses the CQL query from file or command line.
-func parseCQLQuery() cql.Node {
+func parseCQLQuery() *cql.Query {
 	queryStr := *cqlQuery
 
 	if *cqlFile != "" {
@@ -769,13 +777,13 @@ func parseCQLQuery() cql.Node {
 		return nil
 	}
 
-	node, err := cql.Parse(queryStr)
+	query, err := cql.Parse(queryStr)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Error parsing CQL query: %v\n", err)
 		os.Exit(1)
 	}
 
-	return node
+	return query
 }
 
 // processAllInputs processes the input files, or stdin when there are none.

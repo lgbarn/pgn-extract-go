@@ -30,13 +30,12 @@ func TestEvalPieceOnSquare(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.cql, func(t *testing.T) {
-			node, err := Parse(tt.cql)
+			query, err := Parse(tt.cql)
 			if err != nil {
 				t.Fatalf("Parse error: %v", err)
 			}
 
-			eval := NewEvaluator(board)
-			result := eval.Evaluate(node)
+			result := matchesBoard(query, board)
 
 			if result != tt.expected {
 				t.Errorf("expected %v, got %v", tt.expected, result)
@@ -60,13 +59,12 @@ func TestEvalSideToMove(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.cql, func(t *testing.T) {
 			board := engine.MustBoardFromFEN(tt.fen)
-			node, err := Parse(tt.cql)
+			query, err := Parse(tt.cql)
 			if err != nil {
 				t.Fatalf("Parse error: %v", err)
 			}
 
-			eval := NewEvaluator(board)
-			result := eval.Evaluate(node)
+			result := matchesBoard(query, board)
 
 			if result != tt.expected {
 				t.Errorf("FEN %q, CQL %q: expected %v, got %v", tt.fen, tt.cql, tt.expected, result)
@@ -90,13 +88,12 @@ func TestEvalCheck(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			board := engine.MustBoardFromFEN(tt.fen)
-			node, err := Parse("check")
+			query, err := Parse("check")
 			if err != nil {
 				t.Fatalf("Parse error: %v", err)
 			}
 
-			eval := NewEvaluator(board)
-			result := eval.Evaluate(node)
+			result := matchesBoard(query, board)
 
 			if result != tt.expected {
 				t.Errorf("expected %v, got %v", tt.expected, result)
@@ -120,13 +117,12 @@ func TestEvalMate(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			board := engine.MustBoardFromFEN(tt.fen)
-			node, err := Parse("mate")
+			query, err := Parse("mate")
 			if err != nil {
 				t.Fatalf("Parse error: %v", err)
 			}
 
-			eval := NewEvaluator(board)
-			result := eval.Evaluate(node)
+			result := matchesBoard(query, board)
 
 			if result != tt.expected {
 				t.Errorf("expected %v, got %v", tt.expected, result)
@@ -149,13 +145,12 @@ func TestEvalStalemate(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			board := engine.MustBoardFromFEN(tt.fen)
-			node, err := Parse("stalemate")
+			query, err := Parse("stalemate")
 			if err != nil {
 				t.Fatalf("Parse error: %v", err)
 			}
 
-			eval := NewEvaluator(board)
-			result := eval.Evaluate(node)
+			result := matchesBoard(query, board)
 
 			if result != tt.expected {
 				t.Errorf("expected %v, got %v", tt.expected, result)
@@ -179,13 +174,12 @@ func TestEvalLogicalAnd(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.cql, func(t *testing.T) {
-			node, err := Parse(tt.cql)
+			query, err := Parse(tt.cql)
 			if err != nil {
 				t.Fatalf("Parse error: %v", err)
 			}
 
-			eval := NewEvaluator(board)
-			result := eval.Evaluate(node)
+			result := matchesBoard(query, board)
 
 			if result != tt.expected {
 				t.Errorf("expected %v, got %v", tt.expected, result)
@@ -208,13 +202,12 @@ func TestEvalLogicalOr(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.cql, func(t *testing.T) {
-			node, err := Parse(tt.cql)
+			query, err := Parse(tt.cql)
 			if err != nil {
 				t.Fatalf("Parse error: %v", err)
 			}
 
-			eval := NewEvaluator(board)
-			result := eval.Evaluate(node)
+			result := matchesBoard(query, board)
 
 			if result != tt.expected {
 				t.Errorf("expected %v, got %v", tt.expected, result)
@@ -238,13 +231,12 @@ func TestEvalLogicalNot(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.cql, func(t *testing.T) {
-			node, err := Parse(tt.cql)
+			query, err := Parse(tt.cql)
 			if err != nil {
 				t.Fatalf("Parse error: %v", err)
 			}
 
-			eval := NewEvaluator(board)
-			result := eval.Evaluate(node)
+			result := matchesBoard(query, board)
 
 			if result != tt.expected {
 				t.Errorf("expected %v, got %v", tt.expected, result)
@@ -270,13 +262,12 @@ func TestEvalAttack(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			board := engine.MustBoardFromFEN(tt.fen)
-			node, err := Parse(tt.cql)
+			query, err := Parse(tt.cql)
 			if err != nil {
 				t.Fatalf("Parse error: %v", err)
 			}
 
-			eval := NewEvaluator(board)
-			result := eval.Evaluate(node)
+			result := matchesBoard(query, board)
 
 			if result != tt.expected {
 				t.Errorf("expected %v, got %v", tt.expected, result)
@@ -295,19 +286,19 @@ func TestEvalComplexQuery(t *testing.T) {
 	}{
 		{"mate", true},
 		{"(and mate wtm)", true},
+		{"(or mate stalemate)", true},
 		{"(and mate (piece q h4))", true},  // Checkmate AND queen on h4
 		{"(and mate (piece q e4))", false}, // Checkmate but queen not on e4
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.cql, func(t *testing.T) {
-			node, err := Parse(tt.cql)
+			query, err := Parse(tt.cql)
 			if err != nil {
 				t.Fatalf("Parse error: %v", err)
 			}
 
-			eval := NewEvaluator(board)
-			result := eval.Evaluate(node)
+			result := matchesBoard(query, board)
 
 			if result != tt.expected {
 				t.Errorf("expected %v, got %v", tt.expected, result)
@@ -335,13 +326,12 @@ func TestEvalPieceDesignatorAnyWhite(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.cql, func(t *testing.T) {
-			node, err := Parse(tt.cql)
+			query, err := Parse(tt.cql)
 			if err != nil {
 				t.Fatalf("Parse error: %v", err)
 			}
 
-			eval := NewEvaluator(board)
-			result := eval.Evaluate(node)
+			result := matchesBoard(query, board)
 
 			if result != tt.expected {
 				t.Errorf("expected %v, got %v", tt.expected, result)
@@ -367,13 +357,12 @@ func TestEvalPieceDesignatorAnyBlack(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.cql, func(t *testing.T) {
-			node, err := Parse(tt.cql)
+			query, err := Parse(tt.cql)
 			if err != nil {
 				t.Fatalf("Parse error: %v", err)
 			}
 
-			eval := NewEvaluator(board)
-			result := eval.Evaluate(node)
+			result := matchesBoard(query, board)
 
 			if result != tt.expected {
 				t.Errorf("expected %v, got %v", tt.expected, result)
@@ -398,13 +387,12 @@ func TestEvalPieceDesignatorEmpty(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.cql, func(t *testing.T) {
-			node, err := Parse(tt.cql)
+			query, err := Parse(tt.cql)
 			if err != nil {
 				t.Fatalf("Parse error: %v", err)
 			}
 
-			eval := NewEvaluator(board)
-			result := eval.Evaluate(node)
+			result := matchesBoard(query, board)
 
 			if result != tt.expected {
 				t.Errorf("expected %v, got %v", tt.expected, result)
@@ -429,13 +417,12 @@ func TestEvalPieceDesignatorAny(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.cql, func(t *testing.T) {
-			node, err := Parse(tt.cql)
+			query, err := Parse(tt.cql)
 			if err != nil {
 				t.Fatalf("Parse error: %v", err)
 			}
 
-			eval := NewEvaluator(board)
-			result := eval.Evaluate(node)
+			result := matchesBoard(query, board)
 
 			if result != tt.expected {
 				t.Errorf("expected %v, got %v", tt.expected, result)
@@ -463,13 +450,12 @@ func TestEvalPieceSet(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.cql, func(t *testing.T) {
-			node, err := Parse(tt.cql)
+			query, err := Parse(tt.cql)
 			if err != nil {
 				t.Fatalf("Parse error: %v", err)
 			}
 
-			eval := NewEvaluator(board)
-			result := eval.Evaluate(node)
+			result := matchesBoard(query, board)
 
 			if result != tt.expected {
 				t.Errorf("expected %v, got %v", tt.expected, result)
@@ -494,13 +480,12 @@ func TestEvalSquareSetRank(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.cql, func(t *testing.T) {
-			node, err := Parse(tt.cql)
+			query, err := Parse(tt.cql)
 			if err != nil {
 				t.Fatalf("Parse error: %v", err)
 			}
 
-			eval := NewEvaluator(board)
-			result := eval.Evaluate(node)
+			result := matchesBoard(query, board)
 
 			if result != tt.expected {
 				t.Errorf("expected %v, got %v", tt.expected, result)
@@ -526,13 +511,12 @@ func TestEvalSquareSetFile(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.cql, func(t *testing.T) {
-			node, err := Parse(tt.cql)
+			query, err := Parse(tt.cql)
 			if err != nil {
 				t.Fatalf("Parse error: %v", err)
 			}
 
-			eval := NewEvaluator(board)
-			result := eval.Evaluate(node)
+			result := matchesBoard(query, board)
 
 			if result != tt.expected {
 				t.Errorf("expected %v, got %v", tt.expected, result)
@@ -558,13 +542,12 @@ func TestEvalSquareSetQuadrant(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.cql, func(t *testing.T) {
-			node, err := Parse(tt.cql)
+			query, err := Parse(tt.cql)
 			if err != nil {
 				t.Fatalf("Parse error: %v", err)
 			}
 
-			eval := NewEvaluator(board)
-			result := eval.Evaluate(node)
+			result := matchesBoard(query, board)
 
 			if result != tt.expected {
 				t.Errorf("expected %v, got %v", tt.expected, result)
@@ -589,13 +572,12 @@ func TestEvalSquareSetAny(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.cql, func(t *testing.T) {
-			node, err := Parse(tt.cql)
+			query, err := Parse(tt.cql)
 			if err != nil {
 				t.Fatalf("Parse error: %v", err)
 			}
 
-			eval := NewEvaluator(board)
-			result := eval.Evaluate(node)
+			result := matchesBoard(query, board)
 
 			if result != tt.expected {
 				t.Errorf("expected %v, got %v", tt.expected, result)
@@ -619,17 +601,19 @@ func TestEvalCount(t *testing.T) {
 		{"(> (count P) 5)", true},      // More than 5 white pawns
 		{"(< (count P) 3)", false},     // Less than 3 white pawns (false)
 		{"(>= (count [RBN]) 6)", true}, // At least 6 white minor/major pieces
+		{"(>= (count [RBN]) 7)", false},
+		{"(<= (count N) 2)", true},
+		{"(<= (count N) 1)", false},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.cql, func(t *testing.T) {
-			node, err := Parse(tt.cql)
+			query, err := Parse(tt.cql)
 			if err != nil {
 				t.Fatalf("Parse error: %v", err)
 			}
 
-			eval := NewEvaluator(board)
-			result := eval.Evaluate(node)
+			result := matchesBoard(query, board)
 
 			if result != tt.expected {
 				t.Errorf("expected %v, got %v", tt.expected, result)
@@ -656,13 +640,12 @@ func TestEvalMaterial(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.cql, func(t *testing.T) {
-			node, err := Parse(tt.cql)
+			query, err := Parse(tt.cql)
 			if err != nil {
 				t.Fatalf("Parse error: %v", err)
 			}
 
-			eval := NewEvaluator(board)
-			result := eval.Evaluate(node)
+			result := matchesBoard(query, board)
 
 			if result != tt.expected {
 				t.Errorf("expected %v, got %v", tt.expected, result)
@@ -686,13 +669,12 @@ func TestEvalMaterialImbalance(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.cql, func(t *testing.T) {
-			node, err := Parse(tt.cql)
+			query, err := Parse(tt.cql)
 			if err != nil {
 				t.Fatalf("Parse error: %v", err)
 			}
 
-			eval := NewEvaluator(board)
-			result := eval.Evaluate(node)
+			result := matchesBoard(query, board)
 
 			if result != tt.expected {
 				t.Errorf("expected %v, got %v", tt.expected, result)
@@ -702,36 +684,9 @@ func TestEvalMaterialImbalance(t *testing.T) {
 }
 
 func TestEvalPieceSquareRanges(t *testing.T) {
-	// Standard starting position. Parse rejects malformed ranges, so the test
-	// builds the node directly: such a range names no squares and matches nothing.
-	tests := []struct {
-		name     string
-		squares  string
-		expected bool
-	}{
-		{"file with full rank range", "e[1-8]", true},
-		{"file with single-rank range", "e[1-1]", true},
-		{"file with range that excludes the piece", "e[2-8]", false},
-		{"file with empty range start", "e[-3]", false},
-		{"file with empty range end", "e[1-]", false},
-		{"file with unclosed range", "e[1-8", false},
-		{"file with rank below board", "e[1-0]", false},
-		{"file with rank above board", "e[1-9]", false},
-		{"file with reversed range", "e[8-1]", false},
-		{"file set with unclosed empty rank set", "[a-h][", false},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			node := &FilterNode{Name: "piece", Args: []Node{
-				&PieceNode{Designator: "K"},
-				&SquareNode{Designator: tt.squares},
-			}}
-
-			got := NewEvaluator(engine.NewInitialBoard()).Evaluate(node)
-			if got != tt.expected {
-				t.Errorf("Evaluate(piece K %s) = %v, want %v", tt.squares, got, tt.expected)
-			}
-		})
-	}
+	checkPosition(t, engine.InitialFEN, []matchCase{
+		{"piece K e[1-8]", true},
+		{"piece K e[1-1]", true},
+		{"piece K e[2-8]", false},
+	})
 }

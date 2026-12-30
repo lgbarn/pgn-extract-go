@@ -11,6 +11,7 @@ import (
 	"os"
 	"regexp"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -62,10 +63,17 @@ type ProcessingContext struct {
 	setupDetector    *hashing.SetupDuplicateDetector
 	ecoClassifier    *eco.ECOClassifier
 	gameFilter       *matching.GameFilter
-	cqlNode          cql.Node
+	query            *cql.Query
 	variationMatcher *matching.VariationMatcher
 	materialMatcher  *matching.MaterialMatcher
 	ecoSplitWriter   *ECOSplitWriter
+	unsorted         []foundGame // the games that a query with "sort" found
+}
+
+// foundGame is a game that the program writes after it has read all input files.
+type foundGame struct {
+	worker.ProcessResult
+	inputFile string
 }
 
 // SplitWriter handles writing to multiple output files.
@@ -486,7 +494,8 @@ func outputGamesWithProcessing(games []*chess.Game, ctx *ProcessingContext) (int
 	}
 
 	// Use parallel processing for multiple workers and enough games
-	if numWorkers > 1 && len(games) > 2 {
+	inOrder := ctx.query != nil && ctx.query.InOrder()
+	if numWorkers > 1 && len(games) > 2 && !inOrder {
 		return outputGamesParallel(games, ctx, numWorkers)
 	}
 
@@ -519,7 +528,9 @@ func outputGamesSequential(games []*chess.Game, ctx *ProcessingContext) (int, in
 // newWorkItem counts a game of the input and prepares it for a worker. It returns false
 // if -firstgame excludes the game and no file wants the games that do not match.
 func newWorkItem(game *chess.Game, index int, cfg *config.Config) (worker.WorkItem, bool) {
-	excluded := IncrementGamePosition() < int64(*firstGame)
+	position := IncrementGamePosition()
+	game.Number = int(position)
+	excluded := position < int64(*firstGame)
 	return worker.WorkItem{Game: game, Index: index, Excluded: excluded}, !excluded || cfg.NonMatchingFile != nil
 }
 
@@ -539,6 +550,9 @@ func consumeResult(result worker.ProcessResult, ctx *ProcessingContext) (int, in
 	if !*quiet && result.Error != nil {
 		fmt.Fprintf(ctx.cfg.LogFile, "%s: game at line %d: %v\n", ctx.cfg.CurrentInputFile, game.StartLine, result.Error)
 	}
+	for _, message := range result.Query.Messages {
+		fmt.Fprintln(ctx.cfg.LogFile, message)
+	}
 
 	// The first game with a setup is the first matched one in input order, so this check
 	// cannot be in a worker.
@@ -554,7 +568,27 @@ func consumeResult(result worker.ProcessResult, ctx *ProcessingContext) (int, in
 		return 1, 0
 	}
 
+	if ctx.query != nil && ctx.query.Sorts() {
+		ctx.unsorted = append(ctx.unsorted, foundGame{result, ctx.cfg.CurrentInputFile})
+		return 0, 0
+	}
 	return handleGameOutput(game, result.Board, ctx)
+}
+
+// outputSortedGames writes the games of a query with "sort", the best ones first.
+// Returns (output count, duplicate count).
+func outputSortedGames(ctx *ProcessingContext) (outputCount, duplicateCount int) {
+	slices.SortStableFunc(ctx.unsorted, func(a, b foundGame) int { return ctx.query.Compare(a.Query, b.Query) })
+	for _, found := range ctx.unsorted {
+		if stopRequested() {
+			break
+		}
+		ctx.cfg.CurrentInputFile = found.inputFile
+		out, dup := handleGameOutput(found.Game, found.Board, ctx)
+		outputCount += out
+		duplicateCount += dup
+	}
+	return outputCount, duplicateCount
 }
 
 // outputNonMatchingGame outputs a game to the non-matching file if configured.
@@ -745,6 +779,7 @@ func processGameWorker(item worker.WorkItem, ctx *ProcessingContext) worker.Proc
 	matched := filterResult.Matched && !filterResult.SkipOutput && !item.Excluded
 	if matched {
 		addMatchInfo(item.Game, filterResult.Positions, ctx.cfg)
+		filterResult.Query.Annotate(item.Game)
 	}
 
 	result := worker.ProcessResult{
@@ -753,6 +788,7 @@ func processGameWorker(item worker.WorkItem, ctx *ProcessingContext) worker.Proc
 		Matched:      matched,
 		Skipped:      filterResult.SkipOutput,
 		Board:        filterResult.Board,
+		Query:        filterResult.Query,
 		ShouldOutput: matched && !*reportOnly,
 	}
 	if filterResult.ErrorMessage != "" {

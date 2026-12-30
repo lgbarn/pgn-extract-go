@@ -19,7 +19,7 @@ description: Run the pgn-extract program on PGN chess files. Use when the user w
 ```bash
 pgn-extract -Tw Fischer -Tr 1-0 -o wins.pgn games.pgn           # White player and result
 pgn-extract -e testdata/eco.pgn -Te B9 -o najdorf.pgn games.pgn # opening, by ECO prefix
-pgn-extract --cql '(and mate (attack N k))' -o out.pgn games.pgn # position
+pgn-extract --cql 'mate N -> k' -o out.pgn games.pgn            # position
 pgn-extract -D -d dups.pgn -o unique.pgn a.pgn b.pgn            # remove duplicates
 pgn-extract -D -c have.pgn -o new.pgn games.pgn                 # games that are not in have.pgn
 pgn-extract -D -c have.pgn -a -o have.pgn games.pgn             # add those games to have.pgn
@@ -52,14 +52,19 @@ For other options, run `pgn-extract -h`. For details of an option, search `docs/
 Read `docs/CQL.md` before you write a query that is not a small change to one of these:
 
 ```text
-(and (piece K g1) (piece k c8))                      kings on g1 and c8
-(and (== (count [QBN]) 0) (== (count [qbn]) 0))      only rooks, pawns and kings
-(> (material "white") (material "black"))            White has more material
-(and (player "Fischer") (>= (year) 1970))            tags
+Kg1 kc8                               kings on g1 and c8 in the same position
+not [QBNqbn]                          only rooks, pawns and kings
+power A > power a                     White has more material
+player "Fischer" year >= 1970         tags
+B[x]ph7(check)                        a white bishop takes a pawn on h7 with check
+flipcolor { fork & N -> k }           a knight forks the king and another piece, for both colors
+legal --(mate) not --(mate)           a player misses a mate in one
+currentmove Q-- sacrifice >= 5        a queen sacrifice by White
 ```
 
-- Capital letters are White pieces. Small letters are Black pieces.
-- A game matches when **one position** in it matches. Thus `(not check)` matches almost all games. For games without a check, use `-n --cql check`.
+- Capital letters are White pieces. Small letters are Black pieces. `A` is any white piece, `a` any black one.
+- A game matches when **one position** in it matches. Thus `not check` matches almost all games. For games without a check, use `-n --cql check`.
+- `P--e4` looks at the next move, and `currentmove P--e4` at the last one. A move has no spaces between its parts.
 - `player` is case-sensitive, but `-p` is not.
 - Put the query in single quotes in the shell.
 
