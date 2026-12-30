@@ -174,7 +174,8 @@ These are the most important options. The [guide](docs/README.md#command-referen
 | `-Td date` | Filter by date: `1972.07`, `b1972` (before) or `a1972` (after) |
 | `-Te code` | Filter by ECO code prefix |
 | `-Tr result` | Filter by result (1-0, 0-1, 1/2-1/2) |
-| `-Tf fen` | Filter by FEN position |
+| `-Tf fen` | Games with this position, which can have wildcards, such as `*/*/*/*/???PP*/*/*/*` |
+| `-H code` | Games with the position that has this Polyglot hash code |
 | `-n` | Negate match (output games that DON'T match) |
 | `-S` | Also match names that sound the same (Soundex) |
 | `--tagsubstr` | Match any part of the tag values in the `-t` file, not only the start |
@@ -220,7 +221,8 @@ These are the most important options. The [guide](docs/README.md#command-referen
 | `-v file` | File with move sequences to match from the first move, in any move order |
 | `-P` | Match the `-v` move sequences only in the given move order |
 | `--vanywhere` | Match the `-v` move sequences at any point in the game |
-| `-x file` | File with positional variations to match |
+| `-x file` | File with positions to match: a FEN, or the moves to the position |
+| `--markmatches text` | Add this comment at the position that matches |
 
 ### Duplicate Detection
 

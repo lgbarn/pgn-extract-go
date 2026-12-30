@@ -1,6 +1,7 @@
 package matching
 
 import (
+	"os"
 	"testing"
 
 	"github.com/lgbarn/pgn-extract-go/internal/chess"
@@ -8,201 +9,110 @@ import (
 	"github.com/lgbarn/pgn-extract-go/internal/testutil"
 )
 
-// --- pieceToChar tests ---
+// gameFrom returns a game without moves that starts with the pieces of a FEN.
+func gameFrom(placement string) *chess.Game {
+	return &chess.Game{Tags: map[string]string{"FEN": placement + " w - - 0 1"}}
+}
 
-func TestPieceToChar(t *testing.T) {
+// The position has the squares on rank 4, and the pattern of this rank must match them.
+func TestPatternOfARank(t *testing.T) {
 	tests := []struct {
-		name  string
-		piece chess.Piece
-		want  byte
+		name    string
+		squares string // in the notation of a FEN
+		pattern string
+		want    bool
 	}{
-		{"empty", chess.Empty, '_'},
-		{"white pawn", chess.W(chess.Pawn), 'P'},
-		{"white knight", chess.W(chess.Knight), 'N'},
-		{"white bishop", chess.W(chess.Bishop), 'B'},
-		{"white rook", chess.W(chess.Rook), 'R'},
-		{"white queen", chess.W(chess.Queen), 'Q'},
-		{"white king", chess.W(chess.King), 'K'},
-		{"black pawn", chess.B(chess.Pawn), 'p'},
-		{"black knight", chess.B(chess.Knight), 'n'},
-		{"black bishop", chess.B(chess.Bishop), 'b'},
-		{"black rook", chess.B(chess.Rook), 'r'},
-		{"black queen", chess.B(chess.Queen), 'q'},
-		{"black king", chess.B(chess.King), 'k'},
+		// Letters
+		{"same pieces", "RNBQKBNR", "RNBQKBNR", true},
+		{"empty square and not a rook", "RNBQKBNR", "RNBQKBN_", false},
+		{"all white letters", "KQRBNP2", "KQRBNP__", true},
+		{"all black letters", "kqrbnp2", "kqrbnp__", true},
+		{"white letters for black pieces", "kqrbnp2", "KQRBNP__", false},
+		{"black letters for white pieces", "KQRBNP2", "kqrbnp__", false},
+		{"another piece", "R7", "N_______", false},
+		{"piece of the other color", "p7", "P_______", false},
+
+		// ? is any square
+		{"any square with a piece", "RNBQKBNR", "?NBQKBNR", true},
+		{"any square without a piece", "8", "????????", true},
+
+		// ! is any piece
+		{"any piece", "RNBQKBNR", "!NBQKBNR", true},
+		{"any piece on an empty square", "8", "!_______", false},
+		{"any piece on all squares", "RNBQkbnr", "!!!!!!!!", true},
+		{"any piece on the last square", "RNBQKBN1", "*!", false},
+
+		// A is any white piece, a is any black piece
+		{"white piece", "RNBQKBNR", "ANBQKBNR", true},
+		{"white piece for a black one", "rnbqkbnr", "Anbqkbnr", false},
+		{"white piece on an empty square", "8", "A_______", false},
+		{"white piece on the last square", "RNBQKBNr", "*A", false},
+		{"black piece", "rnbqkbnr", "anbqkbnr", true},
+		{"black piece for a white one", "RNBQKBNR", "aNBQKBNR", false},
+		{"black piece on an empty square", "8", "a_______", false},
+		{"black piece on the last square", "rnbqkbnR", "*a", false},
+
+		// _ is an empty square, and a number is several empty squares
+		{"empty squares", "8", "________", true},
+		{"empty square with a piece", "RNBQKBNR", "_NBQKBNR", false},
+		{"empty squares with a piece", "R7", "________", false},
+		{"number", "8", "8", true},
+		{"number and empty squares", "8", "4____", true},
+		{"number with a piece", "R7", "8", false},
+		{"several numbers", "8", "11111111", true},
+		{"number before pieces", "4KBNR", "4KBNR", true},
+		{"number after pieces", "RNBQ4", "RNBQ4", true},
+		{"number with one piece", "R1BQKBNR", "2BQKBNR", false},
+		{"number is larger than the empty part", "3QKBNR", "*8", false},
+
+		// * is any number of squares
+		{"star only", "RNBQKBNR", "*", true},
+		{"star on an empty rank", "8", "*", true},
+		{"star for no square at the end", "RNBQKBNR", "RNBQKBNR*", true},
+		{"star for no square", "RNBQKBNR", "R*NBQKBNR", true},
+		{"star at the start", "RNBQKBNR", "*KBNR", true},
+		{"star in the middle", "RNBQKBNR", "R*R", true},
+		{"star at the end", "RNBQKBNR", "RNB*", true},
+		{"two stars", "RNBQKBNR", "*Q*", true},
+		{"piece after a star occurs more than once", "RNBQKBNR", "*N*R", true},
+		{"two stars together", "RNBQKBNR", "R**R", true},
+		{"piece after a star is not the last one", "RNBQKBNR", "R*Q", false},
+		{"piece after a star is missing", "RNB1KBNR", "*Q*", false},
+		{"square and star", "RNBQKBNR", "?N*NR", true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := pieceToChar(tt.piece)
-			if got != tt.want {
-				t.Errorf("pieceToChar(%v) = %c, want %c", tt.piece, got, tt.want)
+			pm := NewPositionMatcher()
+			if err := pm.AddPattern("*/*/*/*/"+tt.pattern+"/*/*/*", "", false); err != nil {
+				t.Fatal(err)
+			}
+			if got := pm.MatchGame(gameFrom("4k3/8/8/8/"+tt.squares+"/8/8/4K3")) != nil; got != tt.want {
+				t.Errorf("pattern %q for %q = %v, want %v", tt.pattern, tt.squares, got, tt.want)
 			}
 		})
 	}
 }
 
-func TestPieceToChar_OffBoard(t *testing.T) {
-	// chess.Off should return '_'
-	got := pieceToChar(chess.Off)
-	// Off has piece type 0 which hits default case
-	if got != '_' {
-		t.Errorf("pieceToChar(Off) = %c, want '_'", got)
+func TestPatternErrors(t *testing.T) {
+	tests := []struct{ name, pattern, want string }{
+		{"no text", "", `pattern "" has 1 ranks instead of 8`},
+		{"9 ranks", "*/*/*/*/*/*/*/*/*", `pattern "*/*/*/*/*/*/*/*/*" has 9 ranks instead of 8`},
+		{"rank without squares", "*/*/*/*/*/*/*/", `rank "" of pattern "*/*/*/*/*/*/*/" does not have 8 squares`},
+		{"short rank", "RNBQ/*/*/*/*/*/*/*", `rank "RNBQ" of pattern "RNBQ/*/*/*/*/*/*/*" does not have 8 squares`},
+		{"long rank", "RNBQKBNR?/*/*/*/*/*/*/*", `rank "RNBQKBNR?" of pattern "RNBQKBNR?/*/*/*/*/*/*/*" does not have 8 squares`},
+		{"long rank with a star", "8*1/*/*/*/*/*/*/*", `rank "8*1" of pattern "8*1/*/*/*/*/*/*/*" does not have 8 squares`},
+		{"unknown letter", "*é/*/*/*/*/*/*/*", `rank "*é" of pattern "*é/*/*/*/*/*/*/*" has an unknown character 'é'`},
 	}
-}
-
-// --- boardToRanks tests ---
-
-func TestBoardToRanks_InitialPosition(t *testing.T) {
-	board, err := engine.NewBoardFromFEN(engine.InitialFEN)
-	if err != nil {
-		t.Fatal(err)
-	}
-	ranks := boardToRanks(board)
-
-	// Rank 0 = rank 1 (white pieces)
-	if ranks[0] != "RNBQKBNR" {
-		t.Errorf("rank 1 = %q, want RNBQKBNR", ranks[0])
-	}
-	// Rank 1 = rank 2 (white pawns)
-	if ranks[1] != "PPPPPPPP" {
-		t.Errorf("rank 2 = %q, want PPPPPPPP", ranks[1])
-	}
-	// Ranks 2-5 = empty
-	for i := 2; i <= 5; i++ {
-		if ranks[i] != "________" {
-			t.Errorf("rank %d = %q, want ________", i+1, ranks[i])
-		}
-	}
-	// Rank 6 = rank 7 (black pawns)
-	if ranks[6] != "pppppppp" {
-		t.Errorf("rank 7 = %q, want pppppppp", ranks[6])
-	}
-	// Rank 7 = rank 8 (black pieces)
-	if ranks[7] != "rnbqkbnr" {
-		t.Errorf("rank 8 = %q, want rnbqkbnr", ranks[7])
-	}
-}
-
-func TestBoardToRanks_CustomFEN(t *testing.T) {
-	board, err := engine.NewBoardFromFEN("4k3/8/8/8/8/8/8/4K3 w - - 0 1")
-	if err != nil {
-		t.Fatal(err)
-	}
-	ranks := boardToRanks(board)
-
-	if ranks[0] != "____K___" {
-		t.Errorf("rank 1 = %q, want ____K___", ranks[0])
-	}
-	if ranks[7] != "____k___" {
-		t.Errorf("rank 8 = %q, want ____k___", ranks[7])
-	}
-	for i := 1; i <= 6; i++ {
-		if ranks[i] != "________" {
-			t.Errorf("rank %d = %q, want ________", i+1, ranks[i])
-		}
-	}
-}
-
-// --- matchRank tests ---
-
-func TestMatchRank(t *testing.T) {
-	tests := []struct {
-		name        string
-		boardRank   string
-		patternRank string
-		want        bool
-	}{
-		// Exact matches
-		{"exact match", "RNBQKBNR", "RNBQKBNR", true},
-		{"exact mismatch", "RNBQKBNR", "RNBQKBN_", false},
-
-		// ? wildcard (matches any single square)
-		{"question mark any piece", "RNBQKBNR", "?NBQKBNR", true},
-		{"question mark empty", "________", "????????", true},
-		{"question mark wrong length", "RNBQKBNR", "???????", false},
-
-		// ! wildcard (matches non-empty)
-		{"bang matches piece", "RNBQKBNR", "!NBQKBNR", true},
-		{"bang fails on empty", "________", "!_______", false},
-		{"all bang on full rank", "RNBQKBNR", "!!!!!!!!", true},
-
-		// A wildcard (matches any white/uppercase piece)
-		{"A matches white", "RNBQKBNR", "ANBQKBNR", true},
-		{"A fails on black", "rnbqkbnr", "Anbqkbnr", false},
-		{"A fails on empty", "________", "A_______", false},
-
-		// a wildcard (matches any black/lowercase piece)
-		{"a matches black", "rnbqkbnr", "anbqkbnr", true},
-		{"a fails on white", "RNBQKBNR", "aNBQKBNR", false},
-		{"a fails on empty", "________", "a_______", false},
-
-		// _ wildcard (matches empty square)
-		{"underscore matches empty", "________", "________", true},
-		{"underscore fails on piece", "RNBQKBNR", "_NBQKBNR", false},
-
-		// Digit patterns (N empty squares)
-		{"8 empty squares", "________", "8", true},
-		{"4 empty squares prefix", "________", "4____", true},
-		{"digit mismatch", "R_______", "8", false},
-		{"1 empty", "________", "11111111", true},
-
-		// * wildcard (matches zero or more)
-		{"star matches all", "RNBQKBNR", "*", true},
-		{"star matches nothing at end", "RNBQKBNR", "RNBQKBNR*", true},
-		{"star in middle", "RNBQKBNR", "R*R", true},
-		{"star zero chars", "RNBQKBNR", "R*NBQKBNR", true},
-		{"star no match", "RNBQKBNR", "R*X", false},
-		{"star at start", "RNBQKBNR", "*KBNR", true},
-		{"star multiple", "RNBQKBNR", "*Q*", true},
-		{"star empty board", "________", "*", true},
-
-		// Mixed patterns
-		{"mixed wildcards", "RNBQKBNR", "?N*NR", true},
-		{"digit then piece", "____KBNR", "4KBNR", true},
-		{"piece then digit", "RNBQ____", "RNBQ4", true},
-
-		// Edge cases
-		{"empty pattern empty board", "", "", true},
-		{"pattern longer than board", "RN", "RNBQ", false},
-		{"board longer than pattern", "RNBQ", "RN", false},
-	}
-
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := matchRank(tt.boardRank, tt.patternRank)
-			if got != tt.want {
-				t.Errorf("matchRank(%q, %q) = %v, want %v", tt.boardRank, tt.patternRank, got, tt.want)
+			pm := NewPositionMatcher()
+
+			err := pm.AddPattern(tt.pattern, "", true)
+
+			if err == nil || err.Error() != tt.want || pm.PatternCount() != 0 {
+				t.Errorf("error %v and %d patterns, want error %q and no pattern", err, pm.PatternCount(), tt.want)
 			}
 		})
-	}
-}
-
-func TestMatchRank_BangAtEndOfBoard(t *testing.T) {
-	// ! when board index is already at end
-	got := matchRank("", "!")
-	if got != false {
-		t.Error("matchRank('', '!') should be false")
-	}
-}
-
-func TestMatchRank_AAtEndOfBoard(t *testing.T) {
-	got := matchRank("", "A")
-	if got != false {
-		t.Error("matchRank('', 'A') should be false")
-	}
-}
-
-func TestMatchRank_LowercaseAAtEndOfBoard(t *testing.T) {
-	got := matchRank("", "a")
-	if got != false {
-		t.Error("matchRank('', 'a') should be false")
-	}
-}
-
-func TestMatchRank_DigitExceedsBoard(t *testing.T) {
-	// Digit requesting more empty squares than available
-	got := matchRank("___", "8")
-	if got != false {
-		t.Error("matchRank('___', '8') should be false (only 3 empty squares)")
 	}
 }
 
@@ -417,21 +327,6 @@ func TestPositionMatcher_MatchGame_PatternWithWildcards(t *testing.T) {
 	}
 }
 
-func TestPositionMatcher_MatchPattern_EmptyRanks(t *testing.T) {
-	pm := NewPositionMatcher()
-	board, _ := engine.NewBoardFromFEN(engine.InitialFEN)
-
-	pattern := &FENPattern{
-		Pattern: "",
-		IsExact: false,
-		ranks:   []string{},
-	}
-
-	if pm.matchPattern(board, pattern) {
-		t.Error("empty ranks should not match")
-	}
-}
-
 func TestPositionMatcher_GetStartingBoard_WithFENTag(t *testing.T) {
 	game := &chess.Game{
 		Tags: map[string]string{
@@ -467,9 +362,6 @@ func TestPositionMatcher_GetStartingBoard_InvalidFENTag(t *testing.T) {
 }
 
 func TestPositionMatcher_MatchPattern_Wildcards(t *testing.T) {
-	board, _ := engine.NewBoardFromFEN(engine.InitialFEN)
-	pm := NewPositionMatcher()
-
 	tests := []struct {
 		name    string
 		pattern string
@@ -519,34 +411,15 @@ func TestPositionMatcher_MatchPattern_Wildcards(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			p := &FENPattern{
-				Pattern: tt.pattern,
-				IsExact: false,
-				ranks:   splitRanks(tt.pattern),
+			pm := NewPositionMatcher()
+			if err := pm.AddPattern(tt.pattern, "", false); err != nil {
+				t.Fatal(err)
 			}
-			got := pm.matchPattern(board, p)
-			if got != tt.want {
-				t.Errorf("matchPattern(%q) = %v, want %v", tt.pattern, got, tt.want)
+			if got := pm.MatchGame(chess.NewGame()) != nil; got != tt.want {
+				t.Errorf("pattern %q for the start position = %v, want %v", tt.pattern, got, tt.want)
 			}
 		})
 	}
-}
-
-// splitRanks is a test helper to split pattern into ranks
-func splitRanks(pattern string) []string {
-	if pattern == "" {
-		return nil
-	}
-	result := []string{}
-	start := 0
-	for i := 0; i < len(pattern); i++ {
-		if pattern[i] == '/' {
-			result = append(result, pattern[start:i])
-			start = i + 1
-		}
-	}
-	result = append(result, pattern[start:])
-	return result
 }
 
 func TestPositionMatcher_AddPattern_InvertMatchesFlipped(t *testing.T) {
@@ -633,102 +506,98 @@ func TestPositionMatcher_MatchGame_MatchAtInitial(t *testing.T) {
 	}
 }
 
-func TestPositionMatcher_PatternMoreThan8Ranks(t *testing.T) {
-	// Pattern with more than 8 ranks - extras should be ignored
+func TestPositionMatcher_TheFirstPatternGivesTheLabel(t *testing.T) {
 	pm := NewPositionMatcher()
-	board, _ := engine.NewBoardFromFEN(engine.InitialFEN)
-
-	p := &FENPattern{
-		Pattern: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR/extra",
-		IsExact: false,
-		ranks:   splitRanks("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR/extra"),
-	}
-
-	// Should still match (extra ranks beyond 8 are ignored via the break)
-	got := pm.matchPattern(board, p)
-	if !got {
-		t.Error("pattern with >8 ranks should still match (extras ignored)")
-	}
-}
-
-func TestMatchRank_DefaultCase_SpecificPiece(t *testing.T) {
-	// Test matching specific piece characters (default switch case)
-	tests := []struct {
-		board   string
-		pattern string
-		want    bool
-	}{
-		{"R_______", "R_______", true},
-		{"R_______", "N_______", false},
-		{"p_______", "p_______", true},
-		{"p_______", "P_______", false},
-	}
-	for _, tt := range tests {
-		got := matchRank(tt.board, tt.pattern)
-		if got != tt.want {
-			t.Errorf("matchRank(%q, %q) = %v, want %v", tt.board, tt.pattern, got, tt.want)
+	for _, label := range []string{"first", "second"} {
+		if err := pm.AddFEN(engine.InitialFEN, label); err != nil {
+			t.Fatal(err)
 		}
 	}
-}
 
-func TestMatchRank_StarAtEndNoMore(t *testing.T) {
-	// Star at end of pattern with nothing after - should match rest
-	got := matchRank("RNBQKBNR", "RNB*")
-	if !got {
-		t.Error("expected true for 'RNB*' matching 'RNBQKBNR'")
-	}
-}
-
-func TestMatchRank_StarRecursive(t *testing.T) {
-	// Star with specific char after - must find the char
-	got := matchRank("RNBQKBNR", "*N*R")
-	if !got {
-		t.Error("expected true for '*N*R' matching 'RNBQKBNR'")
-	}
-
-	got2 := matchRank("RNBQKBNR", "*Z*")
-	if got2 {
-		t.Error("expected false for '*Z*' matching 'RNBQKBNR'")
-	}
-}
-
-func TestPositionMatcher_FENPattern_IsExact(t *testing.T) {
-	pm := NewPositionMatcher()
-	board, _ := engine.NewBoardFromFEN(engine.InitialFEN)
-
-	// Add both an exact FEN and a pattern
-	err := pm.AddFEN(engine.InitialFEN, "exact")
-	if err != nil {
-		t.Fatal(err)
-	}
-	pm.AddPattern("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR", "pattern", false)
-
-	// matchPosition should find exact hash match first
-	match := pm.matchPosition(board)
+	match := pm.MatchGame(chess.NewGame())
 	if match == nil {
 		t.Fatal("expected match")
 	}
-	if match.Label != "exact" {
-		t.Errorf("label = %q, want %q (hash match should take priority)", match.Label, "exact")
+	if match.Label != "first" {
+		t.Errorf("label = %q, want %q", match.Label, "first")
 	}
 }
 
-func TestMatchRank_UnderscoreFailsOnPiece(t *testing.T) {
-	got := matchRank("R_______", "________")
-	if got {
-		t.Error("underscore should not match piece")
+// loadPositions returns a matcher with the positions of a file that has the content.
+func loadPositions(t *testing.T, content string) *PositionMatcher {
+	t.Helper()
+	pm := NewPositionMatcher()
+	if err := pm.LoadFile(writeTempFile(t, t.TempDir(), "positions.txt", content)); err != nil {
+		t.Fatalf("LoadFile: %v", err)
+	}
+	return pm
+}
+
+const (
+	initialPlacement = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR"
+	placementE4      = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR"
+	placementE4E5    = "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR"
+	placementD4      = "rnbqkbnr/pppppppp/8/8/3P4/8/PPP1PPPP/RNBQKBNR"
+)
+
+func TestPositionMatcher_LoadFile_Count(t *testing.T) {
+	tests := []struct {
+		name    string
+		content string
+		want    int
+	}{
+		{"empty file", "", 0},
+		{"last line without a line end", placementE4, 1},
+		{"two lists", placementE4 + "\n" + placementE4E5 + "\n\n" + placementD4 + "\n", 2},
+		{"comments", "# A positional sequence\n" + placementE4 + "\n\n# Another\n" + placementD4 + "\n", 2},
+		{"several empty lines", placementE4 + "\n\n\n\n" + placementD4 + "\n", 2},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := loadPositions(t, tt.content).PatternCount(); got != tt.want {
+				t.Errorf("PatternCount() = %d, want %d", got, tt.want)
+			}
+		})
 	}
 }
 
-func TestMatchRank_DigitPartialMatch(t *testing.T) {
-	// "2" means 2 empty squares
-	got := matchRank("__NBQKBNR", "2NBQKBNR")
-	if !got {
-		t.Error("expected true for digit matching empty squares")
+func TestPositionMatcher_LoadFile_NonExistentFile(t *testing.T) {
+	if err := NewPositionMatcher().LoadFile("/nonexistent/path/file.txt"); !os.IsNotExist(err) {
+		t.Errorf("LoadFile() = %v, want an error for a missing file", err)
 	}
+}
 
-	got2 := matchRank("R_NBQKBNR", "2NBQKBNR")
-	if got2 {
-		t.Error("expected false - first square is not empty")
+func TestPositionMatcher_LoadFile_Match(t *testing.T) {
+	tests := []struct {
+		name    string
+		content string
+		want    bool
+	}{
+		{"start position", initialPlacement, true},
+		{"complete FEN", engine.InitialFEN, true},
+		{"position after a move", placementE4, true},
+		{"position of another opening", placementD4, false},
+		{"two positions", initialPlacement + "\n" + placementE4, true},
+		{"more positions than the game has", initialPlacement + "\n" + placementE4 + "\n" + placementE4E5 + "\n" + placementD4, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			game := testutil.MustParseGame(t, shortGamePGN)
+			if got := loadPositions(t, tt.content).MatchGame(game) != nil; got != tt.want {
+				t.Errorf("match = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestPositionMatcher_LoadFile_UsesFENTag(t *testing.T) {
+	game := testutil.MustParseGame(t, `[SetUp "1"]
+[FEN "4k3/8/8/8/8/8/4P3/4K3 w - - 0 1"]
+
+1. e4 *
+`)
+
+	if loadPositions(t, "4k3/8/8/8/4P3/8/8/4K3\n").MatchGame(game) == nil {
+		t.Error("position reached from the FEN tag start position did not match")
 	}
 }

@@ -14,6 +14,7 @@ import (
 	"github.com/lgbarn/pgn-extract-go/internal/config"
 	"github.com/lgbarn/pgn-extract-go/internal/engine"
 	"github.com/lgbarn/pgn-extract-go/internal/hashing"
+	"github.com/lgbarn/pgn-extract-go/internal/matching"
 	"github.com/lgbarn/pgn-extract-go/internal/processing"
 )
 
@@ -119,8 +120,9 @@ type FilterResult struct {
 	Board        *chess.Board
 	GameInfo     *GameAnalysis
 	PlyCount     int
-	SkipOutput   bool   // True if validation failed (don't output anywhere)
-	ErrorMessage string // For logging validation errors
+	Positions    []matching.Match // positions that match a filter, for -markmatches and -addlabeltag
+	SkipOutput   bool             // True if validation failed (don't output anywhere)
+	ErrorMessage string           // For logging validation errors
 }
 
 // applyFilters applies all game filters and returns the result.
@@ -158,7 +160,7 @@ func applyFilters(game *chess.Game, ctx *ProcessingContext) FilterResult {
 	}
 
 	// Apply tag and pattern filters
-	result.Matched = applyTagFilters(game, ctx, result.Matched)
+	result.Matched = applyTagFilters(&result, game, ctx, result.Matched)
 	result.Matched = applyPatternFilters(game, ctx, result.Matched)
 
 	// Calculate and check ply/move bounds
@@ -176,6 +178,7 @@ func applyFilters(game *chess.Game, ctx *ProcessingContext) FilterResult {
 
 	if *negateMatch {
 		result.Matched = !result.Matched
+		result.Positions = nil
 	}
 
 	if result.Matched || ctx.cfg.NonMatchingFile != nil {
@@ -215,13 +218,17 @@ func applyValidation(game *chess.Game) *FilterResult {
 }
 
 // applyTagFilters applies tag-based filters (game filter, CQL, variation, material).
-func applyTagFilters(game *chess.Game, ctx *ProcessingContext, matched bool) bool {
+func applyTagFilters(result *FilterResult, game *chess.Game, ctx *ProcessingContext, matched bool) bool {
 	if !matched {
 		return false
 	}
 
-	if ctx.gameFilter != nil && ctx.gameFilter.HasCriteria() && !ctx.gameFilter.MatchGame(game) {
-		return false
+	if ctx.gameFilter != nil {
+		positions, found := ctx.gameFilter.FindMatches(game)
+		if !found {
+			return false
+		}
+		result.Positions = append(result.Positions, positions...)
 	}
 
 	if ctx.cqlNode != nil && !matchesCQL(game, ctx.cqlNode) {
@@ -232,8 +239,12 @@ func applyTagFilters(game *chess.Game, ctx *ProcessingContext, matched bool) boo
 		return false
 	}
 
-	if ctx.materialMatcher != nil && !ctx.materialMatcher.MatchGame(game) {
-		return false
+	if ctx.materialMatcher != nil {
+		position := ctx.materialMatcher.FindMatch(game)
+		if position == nil {
+			return false
+		}
+		result.Positions = append(result.Positions, *position)
 	}
 
 	return true
@@ -329,6 +340,7 @@ func applyFeatureFilters(result *FilterResult, game *chess.Game, matched bool) b
 	if !applyGameInfoFilters(result.GameInfo) {
 		return false
 	}
+	result.Positions = append(result.Positions, drawPositions(result.GameInfo)...)
 
 	// Game-based filters
 	if *commentedFilter && !processing.HasComments(game) {
@@ -339,8 +351,12 @@ func applyFeatureFilters(result *FilterResult, game *chess.Game, matched bool) b
 		return false
 	}
 
-	if *pieceCount > 0 && !checkPieceCount(game, *pieceCount) {
-		return false
+	if *pieceCount > 0 {
+		position := matching.FindPosition(game, func(board *chess.Board) bool { return countPieces(board) == *pieceCount })
+		if position == nil {
+			return false
+		}
+		result.Positions = append(result.Positions, *position)
 	}
 
 	// Setup tag filtering
@@ -402,26 +418,19 @@ func applyGameInfoFilters(info *GameAnalysis) bool {
 	return true
 }
 
-// checkPieceCount checks if the game ever reaches a position with exactly N pieces.
-func checkPieceCount(game *chess.Game, targetCount int) bool {
-	board := engine.NewBoardForGame(game)
-
-	// Check initial position
-	if countPieces(board) == targetCount {
-		return true
+// drawPositions returns the positions for which one of the draw filters is true.
+func drawPositions(info *GameAnalysis) []matching.Match {
+	if info == nil {
+		return nil
 	}
-
-	// Check after each move
-	for move := game.Moves; move != nil; move = move.Next {
-		if !engine.ApplyMove(board, move) {
-			break
-		}
-		if countPieces(board) == targetCount {
-			return true
+	var positions []matching.Match
+	for _, draw := range info.DrawPositions {
+		if (*fiftyMoveFilter && draw.HalfmoveClock >= 100) || (*seventyFiveMoveFilter && draw.HalfmoveClock >= 150) ||
+			(*repetitionFilter && draw.Count >= 3) || (*fiveFoldRepFilter && draw.Count >= 5) {
+			positions = append(positions, matching.Match{Move: draw.Move, FEN: draw.FEN})
 		}
 	}
-
-	return false
+	return positions
 }
 
 // countPieces counts the total number of pieces on the board (including kings).
@@ -477,6 +486,35 @@ func addAnnotations(game *chess.Game, result *FilterResult, cfg *config.Config) 
 	if cfg.Annotation.AddHashTag && result.Board != nil {
 		hash := hashing.GenerateZobristHash(result.Board)
 		game.Tags["HashCode"] = fmt.Sprintf("%016x", hash)
+	}
+}
+
+// addMatchInfo adds the comments of -markmatches and the tag of -addlabeltag to a game.
+func addMatchInfo(game *chess.Game, positions []matching.Match) {
+	if *addLabelTag {
+		hasLabel := func(position matching.Match) bool { return position.Label != "" }
+		if i := slices.IndexFunc(positions, hasLabel); i >= 0 {
+			game.SetTag("MatchLabel", positions[i].Label)
+		}
+	}
+	if *matchMark == "" {
+		return
+	}
+	marked := make(map[*chess.Move]bool)
+	for _, position := range positions {
+		if marked[position.Move] {
+			continue
+		}
+		marked[position.Move] = true
+		text := *matchMark
+		if text == "FEN" {
+			text = position.FEN
+		}
+		if position.Move == nil {
+			game.PrefixComment = slices.Insert(game.PrefixComment, 0, &chess.Comment{Text: text})
+		} else {
+			position.Move.AppendComment(text)
+		}
 	}
 }
 
@@ -537,7 +575,7 @@ func isNumberSelected(number int) bool {
 	return (len(selectedNumbers) == 0 || selectedNumbers.contains(number)) && !skippedNumbers.contains(number)
 }
 
-// truncateMoves applies the -dropply, -startply, -dropbefore and -plylimit options.
+// truncateMoves applies the -dropply, -startply, -dropbefore, -plylimit and -quiescent options.
 // When it removes moves from the start, it stores the new start position in the FEN
 // tag. It returns true if it changed the game.
 func truncateMoves(game *chess.Game) bool {
@@ -548,6 +586,9 @@ func truncateMoves(game *chess.Game) bool {
 	limit := max(*plyLimit, 0)
 	if (skip == 0 && limit == 0) || game.Moves == nil {
 		return false
+	}
+	if limit > 0 && *quietPlies > 0 {
+		limit = quietLimit(game, skip, limit, *quietPlies)
 	}
 
 	if skip > 0 {
@@ -565,6 +606,30 @@ func truncateMoves(game *chess.Game) bool {
 	}
 	game.Moves = truncateMoveList(game.Moves, skip, limit)
 	return true
+}
+
+// quietLimit returns how many moves the output needs after the skipped moves, so that it has at
+// least limit moves and the last moves before its end have no capture, check or promotion. quiet
+// is the number of these moves. The result is 0, no limit, if the game does not have such a place.
+func quietLimit(game *chess.Game, skip, limit, quiet int) int {
+	board := engine.NewBoardForGame(game)
+	quietMoves := 0
+	for move, ply := game.Moves, 1; move != nil; move, ply = move.Next, ply+1 {
+		quietMoves++
+		if move.IsPromotion() || engine.CapturedPiece(board, move) != chess.Empty {
+			quietMoves = 0
+		}
+		if !engine.ApplyMove(board, move) {
+			break
+		}
+		if engine.IsInCheck(board, board.ToMove) {
+			quietMoves = 0
+		}
+		if ply-skip >= limit && quietMoves >= quiet {
+			return ply - skip
+		}
+	}
+	return 0
 }
 
 // findCommentPly finds the ply number where a comment contains the given string.

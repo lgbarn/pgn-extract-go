@@ -209,6 +209,21 @@ func validateFlags() error {
 	if *gameLimit > 0 && *firstGame > *gameLimit {
 		return fmt.Errorf("-firstgame %d is after -gamelimit %d, so there are no games", *firstGame, *gameLimit)
 	}
+	if *whiteToMove && *blackToMove {
+		return errors.New("-wtm cannot be used with -btm, because no position has both sides to move")
+	}
+	if *matchPlyLimit < 0 {
+		return fmt.Errorf("invalid -matchplylimit %d: use the number of plies to search, or 0 for no limit", *matchPlyLimit)
+	}
+	if strings.ContainsAny(*matchMark, "{}") {
+		return fmt.Errorf("invalid -markmatches %q: a comment cannot have braces", *matchMark)
+	}
+	if *quietPlies < 0 {
+		return fmt.Errorf("invalid -quiescent %d: use the number of plies without a capture, check or promotion", *quietPlies)
+	}
+	if *quietPlies > 0 && *plyLimit <= 0 {
+		return errors.New("-quiescent needs -plylimit, the number of plies to output")
+	}
 	if *jsonOutput && *appendOutput {
 		return errors.New("-a cannot be used with -J, because a JSON file holds one document")
 	}
@@ -506,19 +521,57 @@ func setupGameFilter() *matching.GameFilter {
 		fmt.Fprintf(os.Stderr, "Error: -Td %v\n", err)
 		os.Exit(1)
 	}
-	if *fenFilter != "" {
-		if err := filter.AddFENFilter(*fenFilter); err != nil {
-			fmt.Fprintf(os.Stderr, "Error parsing FEN filter: %v\n", err)
-			os.Exit(1)
-		}
+	if err := addPositionFilters(filter); err != nil {
+		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
+		os.Exit(1)
 	}
 
 	return filter
 }
 
-// loadVariationMatcher loads variation and position files if specified.
+// addPositionFilters adds the positions of the options to the positions of the tag file. A
+// game must have one of all these positions.
+func addPositionFilters(filter *matching.GameFilter) error {
+	add := func(option string, values []string, addValue func(string) error) error {
+		for _, value := range values {
+			if value == "" {
+				continue
+			}
+			if err := addValue(value); err != nil {
+				return fmt.Errorf("%s %w", option, err)
+			}
+		}
+		return nil
+	}
+	err := errors.Join(
+		add("-Tf", *fenFilter, filter.AddFENFilter),
+		add("-fenpatterni", *invertedFENFilter, func(fen string) error { return filter.AddPatternFilter(fen, true) }),
+		add("-H", *positionHashFilter, filter.PositionMatcher.AddHashCode),
+	)
+	if err != nil {
+		return err
+	}
+	positions := filter.PositionMatcher
+	if *positionFile != "" {
+		if err := positions.LoadFile(*positionFile); err != nil {
+			return fmt.Errorf("position file %s: %w", *positionFile, err)
+		}
+	}
+
+	switch {
+	case *whiteToMove:
+		positions.SideToMove = chess.WhiteToMove
+	case *blackToMove:
+		positions.SideToMove = chess.BlackToMove
+	}
+	positions.PlyLimit = *matchPlyLimit
+	positions.MainLineOnly = *noVariations
+	return nil
+}
+
+// loadVariationMatcher loads the variation file if specified.
 func loadVariationMatcher() *matching.VariationMatcher {
-	if *variationFile == "" && *positionFile == "" {
+	if *variationFile == "" {
 		return nil
 	}
 
@@ -530,18 +583,9 @@ func loadVariationMatcher() *matching.VariationMatcher {
 	}
 	matcher.SetExactOrder(*varExactOrder)
 
-	if *variationFile != "" {
-		if err := matcher.LoadFromFile(*variationFile); err != nil {
-			fmt.Fprintf(os.Stderr, "Error loading variation file %s: %v\n", *variationFile, err)
-			os.Exit(1)
-		}
-	}
-
-	if *positionFile != "" {
-		if err := matcher.LoadPositionalFromFile(*positionFile); err != nil {
-			fmt.Fprintf(os.Stderr, "Error loading position file %s: %v\n", *positionFile, err)
-			os.Exit(1)
-		}
+	if err := matcher.LoadFromFile(*variationFile); err != nil {
+		fmt.Fprintf(os.Stderr, "Error loading variation file %s: %v\n", *variationFile, err)
+		os.Exit(1)
 	}
 
 	return matcher

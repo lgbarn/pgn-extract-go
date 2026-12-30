@@ -1,365 +1,437 @@
 package matching
 
 import (
+	"bufio"
+	"errors"
 	"fmt"
+	"os"
+	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/lgbarn/pgn-extract-go/internal/chess"
 	"github.com/lgbarn/pgn-extract-go/internal/engine"
 	"github.com/lgbarn/pgn-extract-go/internal/hashing"
+	"github.com/lgbarn/pgn-extract-go/internal/parser"
 )
 
-// FENPattern represents a FEN pattern to match.
-// Supports wildcards:
-//   - ? matches any square (empty or occupied)
-//   - ! matches any non-empty square
-//   - * matches zero or more of anything
-//   - A matches any white piece
-//   - a matches any black piece
-//   - _ matches empty square
-type FENPattern struct {
-	Pattern       string
-	Label         string // optional label for matched position
-	Hash          uint64 // position hash for exact FEN matches
-	IsExact       bool   // true if this is an exact FEN (no wildcards)
-	IncludeInvert bool   // also match color-inverted position
-	ranks         []string
+// Match is a position of a game that matches a filter.
+type Match struct {
+	Move  *chess.Move // the last move before the position, or nil for the start position
+	FEN   string
+	Label string // the label of the pattern, if it has one
 }
 
-// PositionMatcher provides position-based game filtering.
+// FindPosition returns the first position of the main line for which matches is true, or nil.
+func FindPosition(game *chess.Game, matches func(*chess.Board) bool) *Match {
+	board := engine.NewBoardForGame(game)
+	if matches(board) {
+		return &Match{FEN: engine.BoardToFEN(board)}
+	}
+	for move := game.Moves; move != nil && engine.ApplyMove(board, move); move = move.Next {
+		if matches(board) {
+			return &Match{Move: move, FEN: engine.BoardToFEN(board)}
+		}
+	}
+	return nil
+}
+
+// squareSet is a set of possible contents of a square. Each colored piece has a bit, and
+// an empty square has one.
+type squareSet uint64
+
+const (
+	emptySquare squareSet = 1 << chess.Empty
+
+	// anySquares stands for a * in a rankPattern: any number of squares with any contents.
+	anySquares squareSet = 0
+)
+
+var (
+	whitePieces = pieceSet(chess.White)
+	blackPieces = pieceSet(chess.Black)
+	anyContents = emptySquare | whitePieces | blackPieces
+)
+
+// pieceSet returns the set of all pieces of a color.
+func pieceSet(colour chess.Colour) squareSet {
+	var set squareSet
+	for piece := chess.Pawn; piece <= chess.King; piece++ {
+		set |= 1 << chess.MakeColouredPiece(colour, piece)
+	}
+	return set
+}
+
+// rankPattern has the permitted contents of each square of a rank, from the a-file on.
+type rankPattern []squareSet
+
+// pattern is a position to look for.
+type pattern struct {
+	ranks []rankPattern // from rank 8 to rank 1
+	label string
+}
+
+// newPattern parses the piece placement of a FEN, which can have wildcards:
+//   - ? is any square
+//   - ! is any piece
+//   - A is any white piece, and a is any black piece
+//   - _ is an empty square
+//   - * is any number of squares
+//   - [BN] is one of the listed contents, and [^BN] is any other contents
+func newPattern(placement, label string) (*pattern, error) {
+	ranks := strings.Split(placement, "/")
+	if len(ranks) != chess.BoardSize {
+		return nil, fmt.Errorf("pattern %q has %d ranks instead of %d", placement, len(ranks), chess.BoardSize)
+	}
+	parsed := &pattern{label: label}
+	for _, text := range ranks {
+		rank, err := parseRankPattern([]rune(text))
+		if err != nil {
+			return nil, fmt.Errorf("rank %q of pattern %q %w", text, placement, err)
+		}
+		parsed.ranks = append(parsed.ranks, rank)
+	}
+	return parsed, nil
+}
+
+// parseRankPattern parses one rank of a pattern.
+func parseRankPattern(symbols []rune) (rankPattern, error) {
+	var rank rankPattern
+	squares := 0
+	for i := 0; i < len(symbols); i++ {
+		symbol := symbols[i]
+		switch {
+		case symbol == '*':
+			if len(rank) == 0 || rank[len(rank)-1] != anySquares {
+				rank = append(rank, anySquares)
+			}
+			continue
+		case symbol >= '1' && symbol <= '8':
+			count := int(symbol - '0')
+			rank = append(rank, slices.Repeat(rankPattern{emptySquare}, count)...)
+			squares += count
+			continue
+		case symbol == '[':
+			length := slices.Index(symbols[i+1:], ']')
+			if length < 0 {
+				return nil, errors.New("has no ] after [")
+			}
+			set, err := parseBrackets(symbols[i+1 : i+1+length])
+			if err != nil {
+				return nil, err
+			}
+			rank = append(rank, set)
+			i += length + 1
+		default:
+			set, err := symbolSet(symbol)
+			if err != nil {
+				return nil, err
+			}
+			rank = append(rank, set)
+		}
+		squares++
+	}
+	if squares > chess.BoardSize || (squares < chess.BoardSize && !slices.Contains(rank, anySquares)) {
+		return nil, fmt.Errorf("does not have %d squares", chess.BoardSize)
+	}
+	return rank, nil
+}
+
+// parseBrackets returns the contents that the text between two brackets permits.
+func parseBrackets(symbols []rune) (squareSet, error) {
+	inverted := len(symbols) > 0 && symbols[0] == '^'
+	if inverted {
+		symbols = symbols[1:]
+	}
+	var set squareSet
+	for _, symbol := range symbols {
+		contents, err := symbolSet(symbol)
+		if err != nil {
+			return 0, err
+		}
+		set |= contents
+	}
+	if inverted {
+		set = anyContents &^ set
+	}
+	if set == 0 {
+		return 0, errors.New("has brackets that match nothing")
+	}
+	return set, nil
+}
+
+// symbolSet returns the contents that a symbol for one square permits.
+func symbolSet(symbol rune) (squareSet, error) {
+	switch symbol {
+	case '?':
+		return anyContents, nil
+	case '!':
+		return whitePieces | blackPieces, nil
+	case 'A':
+		return whitePieces, nil
+	case 'a':
+		return blackPieces, nil
+	case '_':
+		return emptySquare, nil
+	}
+	for piece := chess.Pawn; piece <= chess.King; piece++ {
+		switch letter := rune(piece.Letter()); symbol {
+		case letter:
+			return 1 << chess.W(piece), nil
+		case letter - 'A' + 'a':
+			return 1 << chess.B(piece), nil
+		}
+	}
+	return 0, fmt.Errorf("has an unknown character %q", symbol)
+}
+
+// matches reports whether a position matches the pattern.
+func (p *pattern) matches(board *chess.Board) bool {
+	for i, rank := range p.ranks {
+		if !rank.matches(board, chess.Hedge+chess.BoardSize-1-i, chess.Hedge) {
+			return false
+		}
+	}
+	return true
+}
+
+// matches reports whether the squares of a rank match the pattern, from a file on. The rank and
+// the file are indexes of the board array.
+func (rp rankPattern) matches(board *chess.Board, rank, file int) bool {
+	const end = chess.Hedge + chess.BoardSize
+	for i, permitted := range rp {
+		if permitted == anySquares {
+			rest := rp[i+1:]
+			if len(rest) == 0 {
+				return true
+			}
+			for ; file < end; file++ {
+				if rest.matches(board, rank, file) {
+					return true
+				}
+			}
+			return false
+		}
+		if file == end || permitted&(1<<board.Squares[file][rank]) == 0 {
+			return false
+		}
+		file++
+	}
+	return file == end
+}
+
+// invertPattern exchanges the colors in a pattern.
+func invertPattern(placement string) string {
+	ranks := strings.Split(strings.Map(func(symbol rune) rune {
+		switch {
+		case symbol >= 'A' && symbol <= 'Z':
+			return symbol - 'A' + 'a'
+		case symbol >= 'a' && symbol <= 'z':
+			return symbol - 'a' + 'A'
+		default:
+			return symbol
+		}
+	}, placement), "/")
+	slices.Reverse(ranks)
+	return strings.Join(ranks, "/")
+}
+
+// PositionMatcher looks for positions in games. A game matches if it has one of them.
 type PositionMatcher struct {
-	patterns    []*FENPattern
-	exactHashes map[uint64]*FENPattern
+	// Each alternative is a list of positions that a game must reach in this order.
+	alternatives [][]*pattern
+	hashCodes    map[uint64]bool
+
+	// SideToMove is the side that has the move in the positions.
+	SideToMove chess.WhoseMove
+	// PlyLimit is the last half-move to search, counted from move 1. This is also so in a game that
+	// starts from a FEN with a later move number. 0 means no limit.
+	PlyLimit int
+	// MainLineOnly excludes the positions in variations.
+	MainLineOnly bool
 }
 
 // NewPositionMatcher creates a new position matcher.
 func NewPositionMatcher() *PositionMatcher {
-	return &PositionMatcher{
-		exactHashes: make(map[uint64]*FENPattern),
-	}
+	return &PositionMatcher{hashCodes: make(map[uint64]bool), SideToMove: chess.EitherToMove}
 }
 
-// AddFEN adds an exact FEN position to match.
-func (pm *PositionMatcher) AddFEN(fen string, label string) error {
-	board, err := engine.NewBoardFromFEN(fen)
+// AddFEN adds a position. Only the piece placement of the FEN counts.
+func (pm *PositionMatcher) AddFEN(fen, label string) error {
+	return pm.AddPattern(fen, label, false)
+}
+
+// AddPattern adds a FEN that can have wildcards in the piece placement. Its other fields have
+// no effect. With includeInvert, the pattern with exchanged colors is an alternative, and its
+// label ends with I.
+func (pm *PositionMatcher) AddPattern(fen, label string, includeInvert bool) error {
+	placement := firstField(fen)
+	parsed, err := newPattern(placement, label)
 	if err != nil {
 		return err
 	}
-
-	hash := hashing.GenerateZobristHash(board)
-	pattern := &FENPattern{
-		Pattern: fen,
-		Label:   label,
-		Hash:    hash,
-		IsExact: true,
-	}
-
-	pm.patterns = append(pm.patterns, pattern)
-	pm.exactHashes[hash] = pattern
-
-	return nil
-}
-
-// AddPattern adds a FEN pattern with wildcards.
-func (pm *PositionMatcher) AddPattern(pattern string, label string, includeInvert bool) {
-	p := &FENPattern{
-		Pattern:       pattern,
-		Label:         label,
-		IsExact:       false,
-		IncludeInvert: includeInvert,
-	}
-
-	// Parse into ranks
-	p.ranks = strings.Split(pattern, "/")
-
-	pm.patterns = append(pm.patterns, p)
-
-	// If invert requested, also add inverted pattern
-	if includeInvert {
-		inverted := invertPattern(pattern)
-		ip := &FENPattern{
-			Pattern:       inverted,
-			Label:         label,
-			IsExact:       false,
-			IncludeInvert: false,
-		}
-		ip.ranks = strings.Split(inverted, "/")
-		pm.patterns = append(pm.patterns, ip)
-	}
-}
-
-// validatePattern returns an error for a pattern that cannot match a position.
-func validatePattern(pattern string) error {
-	ranks := strings.Split(pattern, "/")
-	if len(ranks) != chess.BoardSize {
-		return fmt.Errorf("pattern %q has %d ranks instead of %d", pattern, len(ranks), chess.BoardSize)
-	}
-	for _, rank := range ranks {
-		squares := 0
-		for _, c := range rank {
-			switch {
-			case c >= '1' && c <= '8':
-				squares += int(c - '0')
-			case strings.ContainsRune("KQRBNPkqrbnp?!Aa_", c):
-				squares++
-			case c != '*':
-				return fmt.Errorf("pattern %q has an unknown character %q", pattern, c)
-			}
-		}
-		if squares > chess.BoardSize || (squares < chess.BoardSize && !strings.Contains(rank, "*")) {
-			return fmt.Errorf("rank %q of pattern %q does not have %d squares", rank, pattern, chess.BoardSize)
-		}
-	}
-	return nil
-}
-
-// MatchGame checks if any position in the game matches a pattern.
-// Returns the matching pattern (with label) or nil.
-func (pm *PositionMatcher) MatchGame(game *chess.Game) *FENPattern {
-	if len(pm.patterns) == 0 {
+	pm.alternatives = append(pm.alternatives, []*pattern{parsed})
+	if !includeInvert {
 		return nil
 	}
-
-	// Get starting position from FEN tag or use initial position
-	board := pm.getStartingBoard(game)
-
-	// Check initial position
-	if match := pm.matchPosition(board); match != nil {
-		return match
+	if label != "" {
+		label += "I"
 	}
+	return pm.AddPattern(invertPattern(placement), label, false)
+}
 
-	// Replay game and check each position
-	for move := game.Moves; move != nil; move = move.Next {
+// AddHashCode adds the Polyglot hash code of a position.
+func (pm *PositionMatcher) AddHashCode(text string) error {
+	hash, err := strconv.ParseUint(text, 16, 64)
+	if err != nil || len(text) > 16 {
+		return fmt.Errorf("%q is not a hash code of 1 to 16 hexadecimal digits", text)
+	}
+	pm.hashCodes[hash] = true
+	return nil
+}
+
+// LoadFile adds the positions of a file. A line has a FEN, or moves from the start position. The
+// moves stand for the position after them, which a game can reach with another move order. FENs
+// in lines that follow each other are positions that a game must reach in this order.
+func (pm *PositionMatcher) LoadFile(filename string) error {
+	file, err := os.Open(filename) // #nosec G304 -- the user names the file
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+
+	var list []*pattern
+	endList := func() {
+		if len(list) > 0 {
+			pm.alternatives = append(pm.alternatives, list)
+			list = nil
+		}
+	}
+	scanner := bufio.NewScanner(file)
+	for lineNum := 1; scanner.Scan(); lineNum++ {
+		line := strings.TrimSpace(scanner.Text())
+		if IsComment(line) {
+			continue
+		}
+		var err error
+		if placement := firstField(line); strings.Contains(placement, "/") {
+			var position *pattern
+			position, err = newPattern(placement, "")
+			list = append(list, position)
+		} else {
+			endList()
+			if line != "" {
+				err = pm.addMoves(line)
+			}
+		}
+		if err != nil {
+			return fmt.Errorf("line %d: %w", lineNum, err)
+		}
+	}
+	endList()
+	return scanner.Err()
+}
+
+// firstField returns the text before the first space.
+func firstField(text string) string {
+	for field := range strings.FieldsSeq(text) {
+		return field
+	}
+	return ""
+}
+
+// addMoves adds the position after a line of moves from the start position.
+func (pm *PositionMatcher) addMoves(line string) error {
+	board := engine.NewInitialBoard()
+	var made []string
+	for _, text := range parseMoveSequence(line) {
+		if text == "*" {
+			break
+		}
+		move := parser.DecodeMove(normalizeMove(text))
+		if !engine.IsLegalMove(board, move) || !engine.ApplyMove(board, move) {
+			if len(made) == 0 {
+				return fmt.Errorf("%q is not a legal first move", text)
+			}
+			return fmt.Errorf("%q is not a legal move after %s", text, strings.Join(made, " "))
+		}
+		made = append(made, text)
+	}
+	if len(made) == 0 {
+		return fmt.Errorf("%q has no moves", line)
+	}
+	return pm.AddFEN(engine.BoardToFEN(board), "")
+}
+
+// MatchGame returns the first position of a game that matches, or nil.
+func (pm *PositionMatcher) MatchGame(game *chess.Game) *Match {
+	if matches := pm.FindMatches(game); len(matches) > 0 {
+		return &matches[0]
+	}
+	return nil
+}
+
+// FindMatches returns the first position of the main line that matches, and the first one of
+// each variation before it. The position of the main line comes first.
+func (pm *PositionMatcher) FindMatches(game *chess.Game) []Match {
+	if pm.PatternCount() == 0 {
+		return nil
+	}
+	board := engine.NewBoardForGame(game)
+	reached := make([]int, len(pm.alternatives))
+	if label, found := pm.matchPosition(board, reached); found {
+		return []Match{{FEN: engine.BoardToFEN(board), Label: label}}
+	}
+	ply := 2*int(board.MoveNumber) - 1 //nolint:gosec // G115: a move number is far below the limit
+	if board.ToMove == chess.Black {
+		ply++
+	}
+	return pm.searchLine(board, game.Moves, ply, reached)
+}
+
+// searchLine looks for the positions after the moves of a line, of which the first one is the
+// half-move with the number ply.
+func (pm *PositionMatcher) searchLine(board *chess.Board, line *chess.Move, ply int, reached []int) []Match {
+	var matches []Match
+	for move := line; move != nil && (pm.PlyLimit == 0 || ply <= pm.PlyLimit); move, ply = move.Next, ply+1 {
+		if !pm.MainLineOnly {
+			for _, variation := range move.Variations {
+				matches = append(matches, pm.searchLine(board.Copy(), variation.Moves, ply, slices.Clone(reached))...)
+			}
+		}
 		if !engine.ApplyMove(board, move) {
 			break
 		}
-
-		if match := pm.matchPosition(board); match != nil {
-			return match
+		if label, found := pm.matchPosition(board, reached); found {
+			return slices.Insert(matches, 0, Match{Move: move, FEN: engine.BoardToFEN(board), Label: label})
 		}
 	}
-
-	return nil
+	return matches
 }
 
-// getStartingBoard returns the starting board from FEN tag or initial position.
-func (pm *PositionMatcher) getStartingBoard(game *chess.Game) *chess.Board {
-	if fen, ok := game.Tags["FEN"]; ok {
-		if board, err := engine.NewBoardFromFEN(fen); err == nil {
-			return board
+// matchPosition reports whether a position is a hash code or completes an alternative, and
+// returns its label. It updates reached, the number of positions that the line has reached in
+// each alternative.
+func (pm *PositionMatcher) matchPosition(board *chess.Board, reached []int) (label string, found bool) {
+	switch {
+	case pm.SideToMove == chess.WhiteToMove && board.ToMove != chess.White,
+		pm.SideToMove == chess.BlackToMove && board.ToMove != chess.Black:
+		return "", false
+	}
+	for i, list := range pm.alternatives {
+		next := list[reached[i]]
+		if !next.matches(board) {
+			continue
+		}
+		reached[i]++
+		if reached[i] == len(list) {
+			return next.label, true
 		}
 	}
-	board := engine.MustBoardFromFEN(engine.InitialFEN)
-	return board
+	return "", len(pm.hashCodes) > 0 && pm.hashCodes[hashing.GenerateZobristHash(board)]
 }
 
-// matchPosition checks if a position matches any pattern.
-func (pm *PositionMatcher) matchPosition(board *chess.Board) *FENPattern {
-	// First check exact hash matches (fast)
-	hash := hashing.GenerateZobristHash(board)
-	if pattern, ok := pm.exactHashes[hash]; ok {
-		return pattern
-	}
-
-	// Then check pattern matches
-	for _, pattern := range pm.patterns {
-		if !pattern.IsExact && pm.matchPattern(board, pattern) {
-			return pattern
-		}
-	}
-
-	return nil
-}
-
-// matchPattern checks if a board matches a FEN pattern with wildcards.
-func (pm *PositionMatcher) matchPattern(board *chess.Board, pattern *FENPattern) bool {
-	if len(pattern.ranks) == 0 {
-		return false
-	}
-
-	// Convert board to rank strings for matching
-	boardRanks := boardToRanks(board)
-
-	// Match each rank
-	for i, patternRank := range pattern.ranks {
-		if i >= 8 {
-			break
-		}
-		if !matchRank(boardRanks[7-i], patternRank) {
-			return false
-		}
-	}
-
-	return true
-}
-
-// boardToRanks converts a board to rank strings (rank 8 first).
-func boardToRanks(board *chess.Board) [8]string {
-	var ranks [8]string
-
-	for r := range 8 {
-		rank := chess.Rank('1' + byte(r))
-		var sb strings.Builder
-
-		for c := chess.Col('a'); c <= 'h'; c++ {
-			piece := board.Get(c, rank)
-			sb.WriteByte(pieceToChar(piece))
-		}
-
-		ranks[r] = sb.String()
-	}
-
-	return ranks
-}
-
-// pieceToChar converts a piece to FEN character.
-func pieceToChar(piece chess.Piece) byte {
-	if piece == chess.Empty {
-		return '_'
-	}
-
-	colour := chess.ExtractColour(piece)
-	pieceType := chess.ExtractPiece(piece)
-
-	var c byte
-	switch pieceType {
-	case chess.Pawn:
-		c = 'P'
-	case chess.Knight:
-		c = 'N'
-	case chess.Bishop:
-		c = 'B'
-	case chess.Rook:
-		c = 'R'
-	case chess.Queen:
-		c = 'Q'
-	case chess.King:
-		c = 'K'
-	default:
-		return '_'
-	}
-
-	if colour == chess.Black {
-		c += 32 // lowercase
-	}
-
-	return c
-}
-
-// matchRank matches a board rank string against a pattern rank.
-func matchRank(boardRank, patternRank string) bool {
-	bi := 0 // board index
-	pi := 0 // pattern index
-
-	for pi < len(patternRank) {
-		if bi >= len(boardRank) && patternRank[pi] != '*' {
-			return false
-		}
-
-		c := patternRank[pi]
-
-		switch c {
-		case '*':
-			// * matches zero or more of anything
-			pi++
-			if pi >= len(patternRank) {
-				return true // * at end matches rest
-			}
-			// Try matching rest of pattern at each position
-			for bi <= len(boardRank) {
-				if matchRank(boardRank[bi:], patternRank[pi:]) {
-					return true
-				}
-				bi++
-			}
-			return false
-
-		case '?':
-			// ? matches any single square
-			bi++
-			pi++
-
-		case '!':
-			// ! matches any non-empty square
-			if bi >= len(boardRank) || boardRank[bi] == '_' {
-				return false
-			}
-			bi++
-			pi++
-
-		case 'A':
-			// A matches any white piece (uppercase letters except _)
-			if bi >= len(boardRank) || boardRank[bi] < 'A' || boardRank[bi] > 'Z' {
-				return false
-			}
-			bi++
-			pi++
-
-		case 'a':
-			// a (lowercase) matches any black piece
-			if bi >= len(boardRank) || boardRank[bi] < 'a' || boardRank[bi] > 'z' {
-				return false
-			}
-			bi++
-			pi++
-
-		case '_':
-			// _ matches empty square
-			if bi >= len(boardRank) || boardRank[bi] != '_' {
-				return false
-			}
-			bi++
-			pi++
-
-		case '1', '2', '3', '4', '5', '6', '7', '8':
-			// Number means N empty squares
-			count := int(c - '0')
-			for range count {
-				if bi >= len(boardRank) || boardRank[bi] != '_' {
-					return false
-				}
-				bi++
-			}
-			pi++
-
-		default:
-			// Exact piece match
-			if bi >= len(boardRank) || boardRank[bi] != c {
-				return false
-			}
-			bi++
-			pi++
-		}
-	}
-
-	return bi == len(boardRank)
-}
-
-// invertPattern inverts colors in a FEN pattern.
-func invertPattern(pattern string) string {
-	var result strings.Builder
-
-	for _, c := range pattern {
-		switch {
-		case c >= 'A' && c <= 'Z':
-			result.WriteRune(c + 32) // to lowercase
-		case c >= 'a' && c <= 'z':
-			result.WriteRune(c - 32) // to uppercase
-		default:
-			result.WriteRune(c)
-		}
-	}
-
-	// Also reverse rank order
-	ranks := strings.Split(result.String(), "/")
-	for i, j := 0, len(ranks)-1; i < j; i, j = i+1, j-1 {
-		ranks[i], ranks[j] = ranks[j], ranks[i]
-	}
-
-	return strings.Join(ranks, "/")
-}
-
-// PatternCount returns the number of patterns.
+// PatternCount returns the number of alternatives.
 func (pm *PositionMatcher) PatternCount() int {
-	return len(pm.patterns)
+	return len(pm.alternatives) + len(pm.hashCodes)
 }

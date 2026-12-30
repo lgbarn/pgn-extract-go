@@ -19,12 +19,22 @@ type GameAnalysis struct {
 	HasRepetition     bool
 	HasUnderpromotion bool
 	Positions         []uint64 // Zobrist hashes for repetition detection
+	DrawPositions     []DrawPosition
 
 	// Extended draw rule detection
 	Has75MoveRule           bool
 	Has5FoldRepetition      bool
 	HasInsufficientMaterial bool
 	HasMaterialOdds         bool
+}
+
+// DrawPosition is a position after 50 moves without a capture or pawn move, or a position
+// that occurs for the third time or more often.
+type DrawPosition struct {
+	Move          *chess.Move // the last move before the position
+	FEN           string
+	HalfmoveClock uint
+	Count         int // how often the position occurred
 }
 
 // FiftyMoveTriggered returns true if the game triggered the fifty-move rule.
@@ -88,6 +98,12 @@ func AnalyzeGame(game *chess.Game) (*chess.Board, *GameAnalysis) {
 		analysis.Positions = append(analysis.Positions, posHash)
 		positionCount[posHash]++
 		sequence = addToSequence(sequence, posHash)
+
+		if board.HalfmoveClock >= 100 || positionCount[posHash] >= 3 {
+			analysis.DrawPositions = append(analysis.DrawPositions, DrawPosition{
+				Move: move, FEN: engine.BoardToFEN(board), HalfmoveClock: board.HalfmoveClock, Count: positionCount[posHash],
+			})
+		}
 
 		// 3-fold repetition
 		if positionCount[posHash] >= 3 {

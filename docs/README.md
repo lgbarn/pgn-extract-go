@@ -280,7 +280,58 @@ Find games that pass through a specific position:
 pgn-extract -Tf "rnbqkb1r/pppppppp/5n2/8/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 1 2" games.pgn
 ```
 
-This finds games where this exact position occurred at any point.
+Only the pieces on the board count, so the first field of the FEN is sufficient. Add `--wtm` or `--btm` if White or Black must have the move. The program also searches the variations of a game, but not if you add `-V`.
+
+#### Wildcards
+
+The position can be a pattern:
+
+| Symbol | Meaning |
+|--------|---------|
+| `?` | Any square |
+| `!` | Any piece |
+| `A` | Any white piece |
+| `a` | Any black piece |
+| `_` | An empty square |
+| `1` to `8` | This number of empty squares |
+| `*` | Any number of squares |
+| `[BN]` | One of these contents: a white bishop or a white knight |
+| `[^BN]` | Any other contents, also an empty square. Write `[^BN_]` for another piece |
+
+Each of the 8 ranks needs a pattern, from rank 8 to rank 1:
+
+```bash
+# White pawns on d4 and e4
+pgn-extract -Tf "*/*/*/*/???PP*/*/*/*" games.pgn
+
+# White or Black castled kingside
+pgn-extract --fenpatterni "*/*/*/*/*/*/*/*RK?" games.pgn
+```
+
+`--fenpatterni` also finds the position with exchanged colors.
+
+#### Several Positions
+
+A game needs only one of the positions that you give with `-Tf`, `--fenpatterni`, `-H`, `-x` or a tag file. It must also match all other filters.
+
+`-H` finds a position by its Polyglot hash code. `--hashcomments` writes these codes:
+
+```bash
+# The position after 1. e4
+pgn-extract -H 823c9b50fd114196 games.pgn
+```
+
+`--matchplylimit 20` looks for the positions only in the first 20 half-moves. It counts from move 1, also in a game that starts from a later position.
+
+#### Mark the Position
+
+`--markmatches` adds a comment at the first position that matches:
+
+```bash
+pgn-extract -Tf "*/*/*/*/???PP*/*/*/*" --markmatches "center" games.pgn
+```
+
+A game in the output can then start with `1. e4 e6 2. d4 {center} d5`. The text `FEN` stands for the FEN of the position. The option also marks the positions for `-y`, `-z`, `--piececount`, `--fifty`, `--75`, `--repetition` and `--repetition5`, but not for CQL queries.
 
 ### By Game Ending
 
@@ -355,6 +406,20 @@ Date < "2025"
 ```
 
 Criteria with `<`, `<=`, `>`, `>=` or `<>` must all match, also if they have the same tag.
+
+The file can also have positions, with the wildcards of `-Tf`. The text after the quotes is a label:
+
+```
+# plans.txt
+FENPattern "*/*/*/*/???PP*/*/*/*" center
+FENPatternI "*/*/*/*/*/*/*/*RK?" castled
+```
+
+`FENPatternI` also finds the position with exchanged colors, and adds an `I` to its label. `FEN` means the same as `FENPattern`. A game must match the tags in the file and one of the positions. `--addlabeltag` writes the label into the games:
+
+```bash
+pgn-extract -t plans.txt --addlabeltag games.pgn
+```
 
 An unknown rating or date, such as `?`, is not less or greater than a number or a date. If only the year of a date is known, such as `1972.??.??`, the program compares it as the first day of that year.
 
@@ -665,7 +730,7 @@ Material patterns use `WhitePieces:BlackPieces` format:
 
 ## Variation Matching
 
-Variation matching finds games containing specific move sequences or position sequences.
+Variation matching finds games with specific moves, or with the positions after these moves.
 
 ### Move Sequence Matching
 
@@ -683,28 +748,39 @@ A sequence must start at the first move of the game. Add `--vanywhere` to match 
 
 The move order does not matter: each side must make its moves of the sequence, but it can make them in any order. For example, `1. d4 Nf6 2. c4` also finds games that start with `1. c4 Nf6 2. d4`. Add `-P` to match only the given order. The program compares the text of the moves, so `Nd2` and `Nbd2` are different moves.
 
-### Position Sequence Matching
+### Position Matching
 
-Use `-x` with a file containing FEN positions:
+Use `-x` with a file that has the moves to a position:
 
 ```bash
-# Create file with FEN positions to match in order
-echo "rnbqkb1r/pppp1ppp/5n2/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R" > setup.txt
+# Create a file with the moves to the position
+echo "1. d4 Nf6 2. c4 e6 3. Nc3 Bb4" > nimzo.txt
 
-# Find games reaching this position
-pgn-extract -x setup.txt games.pgn
+# Find games that reach this position
+pgn-extract -x nimzo.txt games.pgn
 ```
+
+The program compares the position after these moves, so it finds a game with any move order. The position can also be in a variation of the game.
+
+A line can have a FEN instead of moves, with the wildcards of [`-Tf`](#by-position-fen). FENs on lines that follow each other are positions that a game must reach in this order:
+
+```
+rnbqkb1r/pppp1ppp/5n2/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R
+*/*/*/*/*/*/*/*RK?
+```
+
+An empty line starts a new list of positions.
 
 ### File Format
 
-Move sequence files have one sequence per line:
+The files for `-v` and `-x` have one sequence of moves on each line:
 
 ```
 1. e4 e5 2. Nf3 Nc6
 1. d4 d5 2. c4
 ```
 
-Position files have one FEN per line, separated by blank lines for different sequences.
+A game needs only one of the lines of a file. If you use both files, it must match both. A line that starts with `#` or `%` is a comment.
 
 ---
 
@@ -988,6 +1064,7 @@ pgn-extract --fixable --validate -o verified.pgn dirty.pgn
 | `--startply <n>` | Start at half-move n |
 | `--dropbefore <text>` | Leave out the moves before the first move whose comment contains this text |
 | `--plylimit <n>` | Output only the first n half-moves (after `--dropply`, `--startply` or `--dropbefore`) |
+| `--quiescent <n>` | With `--plylimit`, continue until n half-moves in sequence have no capture, check or promotion |
 
 If a game loses its first moves, its `FEN` tag has the new start position.
 
@@ -1013,7 +1090,6 @@ If a game loses its first moves, its `FEN` tag has the new start position.
 | `-Te <code>` | Filter by ECO code prefix |
 | `-Tr <result>` | Filter by result: `1-0`, `0-1` or `1/2` |
 | `-Th <code>` | Filter by the start of the `HashCode` tag that `--addhashcode` writes |
-| `-Tf <fen>` | Filter by FEN position |
 | `--tagsubstr` | Match any part of the tag values in the `-t` file, not only the start |
 | `-S` | Also match names that sound the same (Soundex): players, annotators, and in the `-t` file also events and sites |
 | `-n` | Negate match (output non-matching games) |
@@ -1024,6 +1100,21 @@ If a game loses its first moves, its `FEN` tag has the new start position.
 | `--gamelimit <n>` | Read only the first n games of the input (default: 0, no limit) |
 | `--nonmatching <file>` | Write the games that do not match to this file |
 | `--suppressmatched` | Don't output the games that match |
+
+### Position Filters
+
+| Flag | Description |
+|------|-------------|
+| `-Tf <fen>` | Games with this position. It can have [wildcards](#wildcards) |
+| `--fenpattern <fen>` | Same as `-Tf` |
+| `--fenpatterni <fen>` | Games with this position, or with the position with exchanged colors |
+| `-H <code>` | Games with the position that has this Polyglot hash code |
+| `-x <file>` | Games with one of the positions in this file: a FEN, or the moves to the position |
+| `--wtm` | Match a position only if White has the move |
+| `--btm` | Match a position only if Black has the move |
+| `--matchplylimit <n>` | Look for positions only in the first n half-moves (default: 0, no limit) |
+| `--markmatches <text>` | Add this comment at the position that matches. `FEN` stands for the FEN of the position |
+| `--addlabeltag` | Add a `MatchLabel` tag with the label of the position in the `-t` file |
 
 ### Game Length Filters
 
@@ -1073,7 +1164,6 @@ If a game loses its first moves, its `FEN` tag has the new start position.
 | `-v <file>` | Match games that start with a move sequence from file, in any move order |
 | `-P` | Match the `-v` move sequences only in the given move order |
 | `--vanywhere` | Match the `-v` move sequences at any point in the game |
-| `-x <file>` | Match games containing positional sequences from file |
 
 ### CQL Options
 
