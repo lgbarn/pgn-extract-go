@@ -223,7 +223,7 @@ func TestLoadPositionalFromFile_TrailingSequenceNoBlankLine(t *testing.T) {
 
 func TestLoadPositionalFromFile_MultipleBlankLinesBetweenSequences(t *testing.T) {
 	dir := t.TempDir()
-	content := "pos1\n\n\n\npos2\n"
+	content := "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR\n\n\n\nrnbqkbnr/pppppppp/8/8/3P4/8/PPP1PPPP/RNBQKBNR\n"
 	path := writeTempFile(t, dir, "positions.txt", content)
 
 	vm := NewVariationMatcher()

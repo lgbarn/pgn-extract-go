@@ -150,7 +150,12 @@ func (ec *ECOClassifier) ClassifyGame(game *chess.Game) *ECOEntry {
 
 	var bestMatch *ECOEntry
 	var cumulativeHash uint64
-	halfMoves := 0
+
+	// A game with a FEN tag can start after some opening moves
+	halfMoves := 2 * (int(board.MoveNumber) - 1) //nolint:gosec // G115: the number of a real move fits
+	if board.ToMove == chess.Black {
+		halfMoves++
+	}
 
 	for move := game.Moves; move != nil; move = move.Next {
 		if !engine.ApplyMove(board, move) {
@@ -208,25 +213,28 @@ func (ec *ECOClassifier) findMatch(posHash, cumulativeHash uint64, halfMoves int
 	return partialMatch
 }
 
-// AddECOTags adds ECO, Opening, and Variation tags to a game.
+// AddECOTags adds ECO, Opening, and Variation tags to a game. It removes the old values
+// of these tags, because they can belong to another opening.
 func (ec *ECOClassifier) AddECOTags(game *chess.Game) bool {
 	match := ec.ClassifyGame(game)
 	if match == nil {
 		return false
 	}
 
-	setTagIfNotEmpty(game, "ECO", match.ECOCode)
-	setTagIfNotEmpty(game, "Opening", match.Opening)
-	setTagIfNotEmpty(game, "Variation", match.Variation)
-	setTagIfNotEmpty(game, "SubVariation", match.SubVariation)
+	setOrRemoveTag(game, "ECO", match.ECOCode)
+	setOrRemoveTag(game, "Opening", match.Opening)
+	setOrRemoveTag(game, "Variation", match.Variation)
+	setOrRemoveTag(game, "SubVariation", match.SubVariation)
 
 	return true
 }
 
-func setTagIfNotEmpty(game *chess.Game, key, value string) {
-	if value != "" {
-		game.Tags[key] = value
+func setOrRemoveTag(game *chess.Game, key, value string) {
+	if value == "" {
+		delete(game.Tags, key)
+		return
 	}
+	game.Tags[key] = value
 }
 
 // EntriesLoaded returns the number of ECO entries loaded.

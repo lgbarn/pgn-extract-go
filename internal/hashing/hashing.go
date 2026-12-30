@@ -244,34 +244,45 @@ func (c *PlyDepthChecker) UniqueCount() int {
 
 // SetupDuplicateDetector tracks seen starting positions for same-setup deletion.
 type SetupDuplicateDetector struct {
-	seenSetups     map[string]bool // FEN string -> seen
+	seenSetups     map[setup]bool
 	duplicateCount int
+}
+
+// setup identifies a starting position: by its hash, or by the text of an invalid FEN.
+type setup struct {
+	positionHash uint64
+	invalidFEN   string
+}
+
+func setupOf(game *chess.Game) setup {
+	if fen := game.FEN(); fen != "" {
+		if _, err := engine.NewBoardFromFEN(fen); err != nil {
+			return setup{invalidFEN: fen}
+		}
+	}
+	return setup{positionHash: GenerateZobristHash(engine.NewBoardForGame(game))}
 }
 
 // NewSetupDuplicateDetector creates a new setup duplicate detector.
 func NewSetupDuplicateDetector() *SetupDuplicateDetector {
 	return &SetupDuplicateDetector{
-		seenSetups: make(map[string]bool),
+		seenSetups: make(map[setup]bool),
 	}
 }
 
 // CheckAndAdd checks if a game's starting position is a duplicate and tracks it.
 // Returns true if this starting position was already seen.
 func (d *SetupDuplicateDetector) CheckAndAdd(game *chess.Game) bool {
-	// Get the starting FEN, or use standard position if not specified
-	fen := game.FEN()
-	if fen == "" {
-		fen = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1" // Standard starting position
-	}
+	start := setupOf(game)
 
 	// Check if we've seen this setup before
-	if d.seenSetups[fen] {
+	if d.seenSetups[start] {
 		d.duplicateCount++
 		return true
 	}
 
 	// Mark as seen
-	d.seenSetups[fen] = true
+	d.seenSetups[start] = true
 	return false
 }
 
@@ -282,6 +293,6 @@ func (d *SetupDuplicateDetector) DuplicateCount() int {
 
 // Reset clears the setup tracker.
 func (d *SetupDuplicateDetector) Reset() {
-	d.seenSetups = make(map[string]bool)
+	d.seenSetups = make(map[setup]bool)
 	d.duplicateCount = 0
 }

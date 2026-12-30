@@ -117,6 +117,9 @@ func DecodeMove(moveString string) *chess.Move {
 	move := chess.NewMove()
 	move.Text = moveString
 	move.Class = d.class
+	if move.Class == chess.UnknownMove {
+		return move // the squares before the unreadable part mean nothing
+	}
 	move.PieceToMove = d.pieceToMove
 	move.PromotedPiece = d.promotedPiece
 	move.FromCol = d.fromCol
@@ -173,13 +176,7 @@ func (d *moveDecoder) decodePawnMoveWithRank(col chess.Col) {
 	if isCol(d.currentChar()) {
 		d.fromCol = col
 		d.fromRank = rank
-		d.toCol = chess.Col(d.currentChar())
-		d.advance()
-
-		if isRank(d.currentChar()) {
-			d.toRank = chess.Rank(d.currentChar())
-			d.advance()
-		}
+		d.decodeTargetSquare()
 	} else {
 		d.toCol = col
 		d.toRank = rank
@@ -203,8 +200,10 @@ func (d *moveDecoder) decodePawnCapture(col chess.Col) {
 		d.advance()
 	}
 
-	// Sanity check: from column must be adjacent to target column (or 'b' for ambiguity)
-	if d.fromCol != 'b' && !d.isAdjacentCol(d.fromCol, d.toCol) {
+	// Sanity check: from column must be adjacent to target column. With a target square,
+	// a 'b' can also be a bishop.
+	canBeBishop := d.fromCol == 'b' && d.toRank != 0
+	if !canBeBishop && !d.isAdjacentCol(d.fromCol, d.toCol) {
 		d.ok = false
 	}
 }
@@ -250,19 +249,7 @@ func (d *moveDecoder) decodePieceMoveWithDisambiguatingRank() {
 	d.fromRank = chess.Rank(d.currentChar())
 	d.advance()
 	d.skipCapture()
-
-	if !isCol(d.currentChar()) {
-		d.ok = false
-		return
-	}
-
-	d.toCol = chess.Col(d.currentChar())
-	d.advance()
-
-	if isRank(d.currentChar()) {
-		d.toRank = chess.Rank(d.currentChar())
-		d.advance()
-	}
+	d.decodeTargetSquare()
 }
 
 func (d *moveDecoder) decodePieceMoveStandard() {

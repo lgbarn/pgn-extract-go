@@ -671,7 +671,11 @@ func loadFileList(filename string) ([]string, error) {
 // This must happen before flag.Parse() to inject file arguments.
 func loadArgsFromFileIfSpecified() []string {
 	for i := 1; i < len(os.Args); i++ {
+		// The flag package accepts one or two hyphens
 		arg := os.Args[i]
+		if strings.HasPrefix(arg, "--") {
+			arg = arg[1:]
+		}
 
 		var filename string
 		if arg == "-A" && i+1 < len(os.Args) {

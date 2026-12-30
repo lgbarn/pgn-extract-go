@@ -1,6 +1,7 @@
 package matching
 
 import (
+	"fmt"
 	"strings"
 
 	"github.com/lgbarn/pgn-extract-go/internal/chess"
@@ -85,6 +86,31 @@ func (pm *PositionMatcher) AddPattern(pattern string, label string, includeInver
 		ip.ranks = strings.Split(inverted, "/")
 		pm.patterns = append(pm.patterns, ip)
 	}
+}
+
+// validatePattern returns an error for a pattern that cannot match a position.
+func validatePattern(pattern string) error {
+	ranks := strings.Split(pattern, "/")
+	if len(ranks) != chess.BoardSize {
+		return fmt.Errorf("pattern %q has %d ranks instead of %d", pattern, len(ranks), chess.BoardSize)
+	}
+	for _, rank := range ranks {
+		squares := 0
+		for _, c := range rank {
+			switch {
+			case c >= '1' && c <= '8':
+				squares += int(c - '0')
+			case strings.ContainsRune("KQRBNPkqrbnp?!Aa_", c):
+				squares++
+			case c != '*':
+				return fmt.Errorf("pattern %q has an unknown character %q", pattern, c)
+			}
+		}
+		if squares > chess.BoardSize || (squares < chess.BoardSize && !strings.Contains(rank, "*")) {
+			return fmt.Errorf("rank %q of pattern %q does not have %d squares", rank, pattern, chess.BoardSize)
+		}
+	}
+	return nil
 }
 
 // MatchGame checks if any position in the game matches a pattern.

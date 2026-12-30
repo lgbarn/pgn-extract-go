@@ -89,6 +89,12 @@ func (m *Move) IsCapture() bool {
 	return m.CapturedPiece != Empty || m.Class == EnPassantPawnMove
 }
 
+// IsIncomplete returns true if the text of this move is a pawn capture without a rank,
+// such as exd. Only the position shows the target square.
+func (m *Move) IsIncomplete() bool {
+	return m.ToCol != 0 && m.ToRank == 0
+}
+
 // IsPromotion returns true if this move is a pawn promotion.
 func (m *Move) IsPromotion() bool {
 	return m.Class == PawnMoveWithPromotion

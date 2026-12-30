@@ -251,7 +251,7 @@ func (l *Lexer) readBracketExpr() Token {
 	content := l.input[start:l.pos]
 
 	// Guard against unclosed brackets (content would be just "[" or "[..." without "]")
-	if len(content) < 2 {
+	if !strings.HasSuffix(content, "]") {
 		return Token{Type: ILLEGAL, Literal: content}
 	}
 

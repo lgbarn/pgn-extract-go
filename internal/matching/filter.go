@@ -2,6 +2,7 @@ package matching
 
 import (
 	"bufio"
+	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -45,29 +46,35 @@ func (gf *GameFilter) LoadTagFile(filename string) error {
 			continue
 		}
 
-		// Check for special patterns
-		if strings.HasPrefix(line, "FEN ") || strings.HasPrefix(line, "FENPattern ") {
-			// FEN or pattern for position matching
-			rest := strings.TrimPrefix(line, "FEN ")
-			rest = strings.TrimPrefix(rest, "FENPattern ")
-			rest = strings.Trim(rest, "\"")
-
-			// Check if it has wildcards
-			if strings.ContainsAny(rest, "?!*Aa") {
-				gf.PositionMatcher.AddPattern(rest, "", false)
-			} else {
-				if err := gf.PositionMatcher.AddFEN(rest, ""); err != nil {
-					return fmt.Errorf("line %d: %w", lineNum, err)
-				}
-			}
-		} else {
-			if err := gf.TagMatcher.ParseCriterion(line); err != nil {
-				return fmt.Errorf("line %d: %w", lineNum, err)
-			}
+		var err error
+		switch name, value, _ := strings.Cut(line, " "); name {
+		case "FEN", "FENPattern":
+			err = gf.addPosition(strings.Trim(strings.TrimSpace(value), "\""), name == "FENPattern")
+		case "FENPatternI":
+			err = errors.New("FENPatternI is not supported: add a second FENPattern line for the other color")
+		default:
+			err = gf.TagMatcher.ParseCriterion(line)
+		}
+		if err != nil {
+			return fmt.Errorf("line %d: %w", lineNum, err)
 		}
 	}
 
 	return scanner.Err()
+}
+
+// addPosition adds the position of a FEN or FENPattern line. A FEN is also a pattern if
+// its piece placement has wildcards. A pattern uses only the piece placement.
+func (gf *GameFilter) addPosition(fen string, isPattern bool) error {
+	placement, _, _ := strings.Cut(fen, " ")
+	if !isPattern && !strings.ContainsAny(placement, "?!*Aa_") {
+		return gf.PositionMatcher.AddFEN(fen, "")
+	}
+	if err := validatePattern(placement); err != nil {
+		return err
+	}
+	gf.PositionMatcher.AddPattern(placement, "", false)
+	return nil
 }
 
 // AddTagCriterion adds a tag criterion directly.

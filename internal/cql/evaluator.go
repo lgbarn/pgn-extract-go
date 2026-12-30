@@ -152,9 +152,9 @@ func (e *Evaluator) evalNumeric(node Node) (int, bool) {
 		case "material":
 			return e.evalMaterial(n.Args), true
 		case "year":
-			return e.evalYear(), true
+			return e.evalYear()
 		case "elo":
-			return e.evalElo(n.Args), true
+			return e.evalElo(n.Args)
 		}
 	}
 	return 0, false

@@ -482,6 +482,8 @@ pgn-extract-go --cql "(> (year) 2000)" games.pgn
 pgn-extract-go --cql "(and (>= (year) 1990) (< (year) 2000))" games.pgn
 ```
 
+If the year of a game is unknown, each comparison with it is false.
+
 ### elo - Player Rating
 
 Check player ratings:
@@ -493,6 +495,8 @@ pgn-extract-go --cql "(> (elo \"white\") 2700)" games.pgn
 # Both players above 2600
 pgn-extract-go --cql "(and (> (elo \"white\") 2600) (> (elo \"black\") 2600))" games.pgn
 ```
+
+If a rating is unknown, each comparison with it is false.
 
 ---
 
@@ -635,12 +639,6 @@ pgn-extract-go --cql "(and (== (count B) 1) (== (count b) 1))" games.pgn
 
 ```bash
 pgn-extract-go --cql "(and (== (count Q) 0) (> (count q) 0) (result \"1-0\"))" games.pgn
-```
-
-**Double Check**: Check by two pieces:
-
-```bash
-pgn-extract-go --cql "(and check (>= (count A) 2))" games.pgn
 ```
 
 ### Finding Games by Criteria

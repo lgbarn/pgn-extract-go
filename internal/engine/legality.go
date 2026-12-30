@@ -5,6 +5,7 @@ import "github.com/lgbarn/pgn-extract-go/internal/chess"
 // FindSource returns the square that a pawn or piece move starts from.
 // It returns (0, 0) if no piece can make the move, and for a castling or null move.
 func FindSource(board *chess.Board, move *chess.Move) (chess.Col, chess.Rank) {
+	move = ResolveMove(board, move)
 	if move.FromCol != 0 && move.FromRank != 0 {
 		return move.FromCol, move.FromRank
 	}
@@ -18,13 +19,69 @@ func FindSource(board *chess.Board, move *chess.Move) (chess.Col, chess.Rank) {
 	}
 }
 
-// resolveCoordinateMove finds the piece of a move such as g1f3. The parser reads a
-// move without a piece letter as a pawn move, but UCI and long algebraic text omit
-// the letter for all pieces. If another piece of the side to move is on the source
-// square, the result is a copy of the move with the correct class and piece.
+// ResolveMove adds the details of a move that only the position shows. The parser reads
+// each move without a piece letter as a pawn move, so this function finds the piece of a
+// move such as g1f3, the rank of a capture such as exd, and the bishop in a move such as
+// bc4. The result is a copy, or the move itself if there is nothing to add.
+func ResolveMove(board *chess.Board, move *chess.Move) *chess.Move {
+	isPawnMove := move.Class == chess.PawnMove || move.Class == chess.PawnMoveWithPromotion
+	switch {
+	case !isPawnMove || move.FromCol == 0:
+		return move
+	case move.IsIncomplete():
+		return resolveCaptureWithoutRank(board, move)
+	case move.Class != chess.PawnMove:
+		return move
+	case move.FromRank != 0:
+		return resolveCoordinateMove(board, move)
+	case move.FromCol == 'b':
+		return resolveLowerCaseBishop(board, move)
+	default:
+		return move
+	}
+}
+
+// resolveCaptureWithoutRank finds the pawn of a capture that names only the files, such
+// as exd. The move stays as it is if no pawn or more than one pawn can make it.
+func resolveCaptureWithoutRank(board *chess.Board, move *chess.Move) *chess.Move {
+	resolved := move
+	for rank := chess.Rank('2'); rank <= '7'; rank++ {
+		candidate := *move
+		candidate.FromRank = rank
+		candidate.ToRank = chess.Rank(int(rank) + chess.ColourOffset(board.ToMove))
+		if !isLegalPawnMove(board, &candidate) {
+			continue
+		}
+		if resolved != move {
+			return move
+		}
+		resolved = &candidate
+	}
+	return resolved
+}
+
+// resolveLowerCaseBishop finds the bishop of a move such as bc4 or bxc6. As in SAN, a
+// pawn on the b file has priority.
+func resolveLowerCaseBishop(board *chess.Board, move *chess.Move) *chess.Move {
+	fromCol, fromRank := findPawnSource(board, move, board.ToMove)
+	isCapture := fromCol != 0 && fromCol != move.ToCol
+	if isCapture && pawnReaches(board, fromCol, fromRank, move.ToCol, move.ToRank, board.ToMove) {
+		return move
+	}
+	bishopMove := *move
+	bishopMove.Class = chess.PieceMove
+	bishopMove.PieceToMove = chess.Bishop
+	bishopMove.FromCol = 0
+	if !isLegalPieceMove(board, &bishopMove) {
+		return move
+	}
+	return &bishopMove
+}
+
+// resolveCoordinateMove finds the piece of a move that names both squares, such as g1f3.
+// UCI and long algebraic text omit the letter for all pieces.
 func resolveCoordinateMove(board *chess.Board, move *chess.Move) *chess.Move {
-	if move.Class != chess.PawnMove || move.FromCol == 0 || move.FromRank == 0 ||
-		!isOwnPiece(board, move.FromCol, move.FromRank, board.ToMove) {
+	if !isOwnPiece(board, move.FromCol, move.FromRank, board.ToMove) {
 		return move
 	}
 	piece := chess.ExtractPiece(board.Get(move.FromCol, move.FromRank))
@@ -63,7 +120,7 @@ func isCoordinateCastle(board *chess.Board, move *chess.Move, kingside bool) boo
 // It returns chess.Empty if the move is not a capture. The board must show the
 // position before the move.
 func CapturedPiece(board *chess.Board, move *chess.Move) chess.Piece {
-	move = resolveCoordinateMove(board, move)
+	move = ResolveMove(board, move)
 	switch move.Class {
 	case chess.KingsideCastle, chess.QueensideCastle, chess.NullMove:
 		return chess.Empty
@@ -95,7 +152,7 @@ func IsLegalMove(board *chess.Board, move *chess.Move) bool {
 		return false
 	}
 
-	move = resolveCoordinateMove(board, move)
+	move = ResolveMove(board, move)
 	switch move.Class {
 	case chess.NullMove:
 		return true

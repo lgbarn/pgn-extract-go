@@ -33,6 +33,10 @@ type Game struct {
 	// Syntax problems that the parser found in the game text.
 	ParseErrors []string
 
+	// Whether a move can be missing, because the parser could not read all of the text.
+	// The game is then complete only if its moves are legal.
+	DoubtfulMoves bool
+
 	// Whether the moves have been checked.
 	MovesChecked bool
 

@@ -206,6 +206,42 @@ func TestNewBoardFromFEN_ErrorTypes(t *testing.T) {
 			wantErr:     perrors.ErrInvalidFEN,
 			wantContain: "side",
 		},
+		{
+			name:        "piece character that is not ASCII", // U+014B ends with the byte of the letter K
+			fen:         "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQ\u014bBNR w KQkq - 0 1",
+			wantErr:     perrors.ErrInvalidFEN,
+			wantContain: "invalid piece character: '\u014b'",
+		},
+		{
+			name:        "seven ranks",
+			fen:         "rnbqkbnr/pppppppp/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+			wantErr:     perrors.ErrInvalidFEN,
+			wantContain: "7 ranks instead of 8",
+		},
+		{
+			name:        "nine ranks",
+			fen:         "rnbqkbnr/pppppppp/8/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+			wantErr:     perrors.ErrInvalidFEN,
+			wantContain: "9 ranks instead of 8",
+		},
+		{
+			name:        "rank with seven squares",
+			fen:         "rnbqkbnr/pppppppp/8/7/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+			wantErr:     perrors.ErrInvalidFEN,
+			wantContain: "rank 5 does not have 8 squares",
+		},
+		{
+			name:        "rank with nine pieces",
+			fen:         "rnbqkbnr/ppppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+			wantErr:     perrors.ErrInvalidFEN,
+			wantContain: "rank 7 does not have 8 squares",
+		},
+		{
+			name:        "rank with nine empty squares",
+			fen:         "rnbqkbnr/pppppppp/8/8/81/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+			wantErr:     perrors.ErrInvalidFEN,
+			wantContain: "rank 4 does not have 8 squares",
+		},
 	}
 
 	for _, tt := range tests {
