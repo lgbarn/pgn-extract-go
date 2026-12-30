@@ -126,7 +126,7 @@ func (p *Parser) parseGameResult(game *chess.Game) string {
 	}
 
 	if lastMove := game.LastMove(); lastMove != nil {
-		addCommentsAfter(lastMove, comments)
+		lastMove.AppendCommentsAfter(comments)
 		lastMove.TerminatingResult = result
 	} else {
 		game.PrefixComment = append(game.PrefixComment, comments...)
@@ -203,7 +203,7 @@ func (p *Parser) parseMoveList() (*chess.Move, []*chess.Comment) {
 		if tail == nil {
 			prefix = append(prefix, comments...)
 		} else {
-			addCommentsAfter(tail, comments)
+			tail.AppendCommentsAfter(comments)
 		}
 
 		move := p.parseMoveAndVariants()
@@ -258,19 +258,6 @@ func insertCommentsBehind(move *chess.Move, comments []*chess.Comment) {
 	move.Comments = append(comments, move.Comments...)
 }
 
-// addCommentsAfter adds comments after a move and all of its variations.
-func addCommentsAfter(move *chess.Move, comments []*chess.Comment) {
-	if len(comments) == 0 {
-		return
-	}
-	if n := len(move.Variations); n > 0 {
-		last := move.Variations[n-1]
-		last.SuffixComment = append(last.SuffixComment, comments...)
-		return
-	}
-	move.Comments = append(move.Comments, comments...)
-}
-
 // parseMoveAndVariants parses a move with its NAGs, comments and variations.
 func (p *Parser) parseMoveAndVariants() *chess.Move {
 	move := p.parseMoveUnit()
@@ -285,7 +272,7 @@ func (p *Parser) parseMoveAndVariants() *chess.Move {
 		case CheckSymbol:
 			p.parseCheckSymbols(move)
 		case CommentToken:
-			addCommentsAfter(move, p.parseOptCommentList())
+			move.AppendCommentsAfter(p.parseOptCommentList())
 		case RAVStart:
 			move.Variations = append(move.Variations, p.parseOptVariantList()...)
 		default:
@@ -301,13 +288,14 @@ func (p *Parser) parseMoveUnit() *chess.Move {
 	}
 
 	move := p.currentToken.MoveDetails
+	line := p.currentToken.Line
 	p.nextToken()
 
 	p.parseCheckSymbols(move)
 
 	// Check for null move restriction
 	if move.Class == chess.NullMove && p.ravDepth == 0 && !p.cfg.AllowNullMoves {
-		p.lexer.report("Null moves (--) only allowed in variations.")
+		p.lexer.report("Null move (--) on line %d is not in a variation; use -allownullmoves to accept it.", line)
 	}
 
 	return move
@@ -372,7 +360,7 @@ func (p *Parser) parseOptNAGList(move *chess.Move) {
 		if len(move.Variations) == 0 {
 			nag.Comments = comments
 		} else {
-			addCommentsAfter(move, comments)
+			move.AppendCommentsAfter(comments)
 		}
 		move.NAGs = append(move.NAGs, nag)
 	}
@@ -451,7 +439,7 @@ func (p *Parser) parseVariant() *chess.Variation {
 				lastMove = lastMove.Next
 			}
 			lastMove.TerminatingResult = result
-			addCommentsAfter(lastMove, comments)
+			lastMove.AppendCommentsAfter(comments)
 		}
 	}
 

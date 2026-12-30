@@ -166,9 +166,12 @@ var (
 	fixTagStrings = flag.Bool("fixtagstrings", false, "Fix malformed tag strings")
 
 	// Validation
-	strictMode   = flag.Bool("strict", false, "Only output games that parse without errors")
-	validateMode = flag.Bool("validate", false, "Verify all moves are legal")
-	fixableMode  = flag.Bool("fixable", false, "Attempt to fix common issues")
+	strictMode     = flag.Bool("strict", false, "Only output games that parse without errors")
+	validateMode   = flag.Bool("validate", false, "Verify all moves are legal")
+	fixableMode    = flag.Bool("fixable", false, "Attempt to fix common issues")
+	keepBroken     = flag.Bool("keepbroken", false, "End a game before its first illegal move, and put the moves from there on in a comment")
+	noBadResults   = flag.Bool("nobadresults", false, "Skip games with a Result tag that differs from the result after the moves")
+	allowNullMoves = flag.Bool("allownullmoves", false, "Accept null moves (--) in the main line")
 
 	// Logging
 	logFile    = flag.String("l", "", "Write diagnostics to log file")
@@ -258,6 +261,7 @@ func applyFlags(cfg *config.Config) {
 // applyPhase4Flags applies Phase 4 feature flags.
 func applyPhase4Flags(cfg *config.Config) {
 	cfg.AllowNestedComments = *nestedComments
+	cfg.AllowNullMoves = *allowNullMoves
 	cfg.LichessCommentFix = *lichessCommentFix
 	cfg.LineNumberMarker = *lineNumberMarker
 	cfg.Output.SeparateCommentLines = *commentLines

@@ -28,6 +28,7 @@ pgn-extract -s -W uci -nomovenumbers -notags -C -N -V -w 100000 games.pgn # UCI 
 pgn-extract -# 100 -o part.pgn games.pgn                        # part_1.pgn, part_2.pgn, ...
 pgn-extract -r games.pgn                                        # report illegal moves, write no games
 pgn-extract -validate -o clean.pgn games.pgn                    # drop games with illegal moves
+pgn-extract -keepbroken -o clean.pgn games.pgn                  # end these games before the illegal move
 ```
 
 For other options, run `pgn-extract -h`. For details of an option, search `docs/README.md`.

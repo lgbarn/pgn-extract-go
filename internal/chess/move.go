@@ -153,6 +153,19 @@ func (m *Move) AppendComment(text string) {
 	m.Comments = append(m.Comments, &Comment{Text: text})
 }
 
+// AppendCommentsAfter adds comments after this move and all of its variations.
+func (m *Move) AppendCommentsAfter(comments []*Comment) {
+	if len(comments) == 0 {
+		return
+	}
+	if n := len(m.Variations); n > 0 {
+		last := m.Variations[n-1]
+		last.SuffixComment = append(last.SuffixComment, comments...)
+		return
+	}
+	m.Comments = append(m.Comments, comments...)
+}
+
 // AppendNAG adds a NAG to this move.
 func (m *Move) AppendNAG(text string) {
 	m.NAGs = append(m.NAGs, &NAG{Text: []string{text}})

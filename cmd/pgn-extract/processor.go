@@ -19,7 +19,6 @@ import (
 	"github.com/lgbarn/pgn-extract-go/internal/config"
 	"github.com/lgbarn/pgn-extract-go/internal/cql"
 	"github.com/lgbarn/pgn-extract-go/internal/eco"
-	"github.com/lgbarn/pgn-extract-go/internal/engine"
 	"github.com/lgbarn/pgn-extract-go/internal/hashing"
 	"github.com/lgbarn/pgn-extract-go/internal/matching"
 	"github.com/lgbarn/pgn-extract-go/internal/output"
@@ -453,13 +452,8 @@ func parseBatch(p *parser.Parser, name string, cfg *config.Config, parsed, limit
 		}
 		games = append(games, game)
 
-		if fen, ok := game.Tags["FEN"]; ok {
-			board, err := engine.NewBoardFromFEN(fen)
-			if err != nil {
-				fmt.Fprintf(cfg.LogFile, "%s: game %d: invalid FEN tag, using the standard initial position: %v\n", name, parsed+len(games), err)
-			} else if cfg.Annotation.AddFENCastling {
-				addCastlingRights(game, board, cfg)
-			}
+		if err := checkStartPosition(game, cfg); err != nil {
+			fmt.Fprintf(cfg.LogFile, "%s: game %d: %v\n", name, parsed+len(games), err)
 		}
 	}
 	return games, true

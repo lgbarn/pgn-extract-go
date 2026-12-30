@@ -132,17 +132,85 @@ func RemoveIllegalVariations(game *chess.Game) int {
 func removeIllegalVariations(board *chess.Board, moves *chess.Move) int {
 	removed := 0
 	for move := moves; move != nil; move = move.Next {
-		count := len(move.Variations)
-		move.Variations = slices.DeleteFunc(move.Variations, func(variation *chess.Variation) bool {
-			return !isLegalLine(board.Copy(), variation.Moves)
-		})
-		removed += count - len(move.Variations)
-		for _, variation := range move.Variations {
+		variations := move.Variations
+		move.Variations = nil
+		for _, variation := range variations {
+			if !isLegalLine(board.Copy(), variation.Moves) {
+				removed++
+				move.AppendCommentsAfter(variation.SuffixComment)
+				continue
+			}
 			removed += removeIllegalVariations(board.Copy(), variation.Moves)
+			move.Variations = append(move.Variations, variation)
 		}
 		engine.ApplyMove(board, move)
 	}
 	return removed
+}
+
+// CutIllegalMoves ends the main line and each variation before its first illegal move, and puts
+// the texts of the other moves in a comment. It returns the number of lines that it changed.
+func CutIllegalMoves(game *chess.Game) int {
+	mainLine := &chess.Variation{PrefixComment: game.PrefixComment, Moves: game.Moves}
+	count := cutLine(engine.NewBoardForGame(game), mainLine)
+	game.PrefixComment, game.Moves = mainLine.PrefixComment, mainLine.Moves
+	return count
+}
+
+// cutLine does the work of CutIllegalMoves for one line and its variations. The board shows the
+// position before the first move, and the function changes it.
+func cutLine(board *chess.Board, line *chess.Variation) int {
+	count := 0
+	var last *chess.Move // the last legal move
+	for move := line.Moves; move != nil; last, move = move, move.Next {
+		before := board
+		if len(move.Variations) > 0 {
+			before = board.Copy()
+		}
+		if engine.IsLegalMove(board, move) && engine.ApplyMove(board, move) {
+			count += cutVariations(before, move)
+			continue
+		}
+
+		var texts []string
+		var result string
+		for other := move; other != nil; other = other.Next {
+			texts = append(texts, other.Text)
+			result = other.TerminatingResult
+		}
+		rest := &chess.Comment{Text: strings.Join(texts, " ")}
+		if last == nil {
+			line.Moves = nil
+			line.PrefixComment = append(line.PrefixComment, rest)
+		} else {
+			last.Next = nil
+			last.TerminatingResult = result
+			last.AppendCommentsAfter([]*chess.Comment{rest})
+		}
+		return count + 1
+	}
+	return count
+}
+
+// cutVariations does the work of CutIllegalMoves for the variations of a move. A variation that
+// starts with an illegal move becomes a comment in parentheses. The board shows the position
+// before the move.
+func cutVariations(board *chess.Board, move *chess.Move) int {
+	count := 0
+	variations := move.Variations
+	move.Variations = nil
+	for _, variation := range variations {
+		hadMoves := variation.Moves != nil
+		count += cutLine(board.Copy(), variation)
+		if hadMoves && variation.Moves == nil {
+			rest := variation.PrefixComment[len(variation.PrefixComment)-1]
+			rest.Text = "(" + rest.Text + ")"
+			move.AppendCommentsAfter(slices.Concat(variation.PrefixComment, variation.SuffixComment))
+			continue
+		}
+		move.Variations = append(move.Variations, variation)
+	}
+	return count
 }
 
 // isLegalLine reports whether all moves of a line are legal. It changes the board.
