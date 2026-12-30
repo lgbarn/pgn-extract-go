@@ -72,6 +72,8 @@ currentmove Q-- sacrifice >= 5        a queen sacrifice by White
 - `-strict` also drops games that lack one of the seven standard tags.
 - `-J` ignores `-W`, because JSON contains SAN and UCI. `-J` does not accept `-a`.
 - `-W fen` and `-W epd` write one position on each line, without tags.
+- `--addelotags FILE` and `--addfideidtags FILE` add ratings and FIDE numbers. Each line of the file has a player name, a tab and a value.
+- `--linenumbers MARK` adds the comment `{MARK:1:20}`, with the first and the last line of a game in its input file.
 - `-F` adds the FEN of the final position as a comment. `--fencomments` and `--evaluation` add the FEN and a simple evaluation (pieces and legal moves, no engine) after each move.
 - `-W xlalg` shows captures and en passant (`Nf6xd5`, `e5xd6ep`). `-W xlalgc` also names the captured piece (`Bb4xNc3`), but the program cannot read that format again.
 - For other piece letters, add six letters for a pawn, knight, bishop, rook, queen and king to `san`: `-W sanBSLTDK` gives `Sf3`.

@@ -95,6 +95,7 @@ type Config struct {
 	// Parsing options
 	AllowNullMoves      bool
 	AllowNestedComments bool
+	LichessCommentFix   bool // Move the comments at the start of a variation behind its first move
 
 	// Chess960 support
 	Chess960Mode bool
@@ -122,7 +123,7 @@ type Config struct {
 
 	// Comment patterns
 	DropCommentPattern string
-	LineNumberMarker   string
+	LineNumberMarker   string // Start of a comment with the first and last line of a game in its file
 
 	// File handling
 	CurrentInputFile string

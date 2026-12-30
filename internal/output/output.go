@@ -30,6 +30,8 @@ type OutputWriter struct {
 	maxLineLength int
 	needsSpace    bool
 	afterComment  bool // a comment or a variation follows the last move
+	commentLines  bool // each comment has its own line
+	needsLine     bool // the next text starts a new line, because of a comment
 }
 
 // NewOutputWriter creates a new output writer.
@@ -45,7 +47,7 @@ func NewOutputWriter(w io.Writer, maxLineLength int) *OutputWriter {
 
 // Write writes a string, adding a space separator if needed.
 func (o *OutputWriter) Write(s string) {
-	if o.needsSpace && len(s) > 0 {
+	if o.needsSpace && !o.needsLine && len(s) > 0 {
 		// Check if we need a new line
 		if o.lineLength+1+len(s) > o.maxLineLength {
 			fmt.Fprintln(o.w)
@@ -62,6 +64,9 @@ func (o *OutputWriter) Write(s string) {
 
 // WriteNoSpace writes without adding a leading space.
 func (o *OutputWriter) WriteNoSpace(s string) {
+	if o.needsLine {
+		o.NewLine()
+	}
 	fmt.Fprint(o.w, s)
 	if lastBreak := strings.LastIndexByte(s, '\n'); lastBreak >= 0 {
 		o.lineLength = len(s) - lastBreak - 1
@@ -76,6 +81,7 @@ func (o *OutputWriter) NewLine() {
 	fmt.Fprintln(o.w)
 	o.lineLength = 0
 	o.needsSpace = false
+	o.needsLine = false
 }
 
 // OutputGameTo outputs a game to dst in the configured format.
@@ -235,13 +241,15 @@ func applyMove(board *chess.Board, move *chess.Move) *chess.Board {
 // outputMoves outputs the game moves.
 func outputMoves(game *chess.Game, cfg *config.Config, w io.Writer) {
 	ow := NewOutputWriter(w, int(cfg.Output.MaxLineLength))
+	ow.commentLines = cfg.Output.SeparateCommentLines
 
 	// Start with initial position or FEN
 	board := engine.NewBoardForGame(game)
 	board.Chess960 = cfg.Chess960Mode || engine.IsChess960Game(game)
 
-	// Comments before the first move
-	outputComments(game.PrefixComment, cfg, ow)
+	for _, text := range commentsBeforeMoves(game, cfg) {
+		ow.writeComment(text)
+	}
 
 	board = outputLine(game.Moves, nextHalfMove(board), board, cfg, ow)
 	ow.writeComment(finalPositionComment(game, board, cfg))
@@ -334,8 +342,24 @@ func (o *OutputWriter) writeComment(text string) {
 	if text == "" {
 		return
 	}
+	if o.commentLines && o.lineLength > 0 {
+		o.needsLine = true
+	}
 	o.Write(wrapText("{"+text+"}", o.maxLineLength))
+	o.needsLine = o.commentLines
 	o.afterComment = true
+}
+
+// commentsBeforeMoves returns the texts of the comments before the first move of a game.
+func commentsBeforeMoves(game *chess.Game, cfg *config.Config) []string {
+	var comments []string
+	if cfg.LineNumberMarker != "" {
+		comments = append(comments, fmt.Sprintf("%s:%d:%d", cfg.LineNumberMarker, game.StartLine, game.EndLine))
+	}
+	if cfg.Output.KeepComments {
+		comments = appendComments(comments, game.PrefixComment, cfg)
+	}
+	return comments
 }
 
 // wrapText breaks each line that is longer than length at a space. A longer word stays

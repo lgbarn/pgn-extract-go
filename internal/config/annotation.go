@@ -15,8 +15,12 @@ type AnnotationConfig struct {
 	AddHashTag      bool // Add hashcode tag to game
 
 	// Ply count annotations
-	AddPlyCount      bool // Add ply count to moves
-	AddTotalPlyCount bool // Add total ply count tag
+	AddPlyCount      bool // Add a tag with the number of moves of the main line
+	AddTotalPlyCount bool // Add a tag with the number of moves, also those in variations
+
+	// Player annotations: the values of the players by name, for the tags of White and Black
+	EloRatings map[string]string
+	FIDEIDs    map[string]string
 
 	// Match annotations
 	AddMatchTag      bool   // Add tag indicating match

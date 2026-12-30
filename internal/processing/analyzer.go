@@ -219,6 +219,18 @@ func CountPlies(game *chess.Game) int {
 	return count
 }
 
+// CountAllPlies counts the half-moves of a line and of all its variations.
+func CountAllPlies(moves *chess.Move) int {
+	count := 0
+	for move := moves; move != nil; move = move.Next {
+		count++
+		for _, variation := range move.Variations {
+			count += CountAllPlies(variation.Moves)
+		}
+	}
+	return count
+}
+
 // HasComments checks if a game has any comments. It includes comments before the
 // first move, comments attached to NAGs and comments in variations.
 func HasComments(game *chess.Game) bool {
@@ -270,11 +282,11 @@ func SplitVariations(game *chess.Game) iter.Seq[*chess.Game] {
 	}
 }
 
-// copyGameHeaders creates a new game with copied header tags.
+// copyGameHeaders creates a new game with the tags and the line numbers of another game.
 func copyGameHeaders(original *chess.Game) *chess.Game {
 	newGame := chess.NewGame()
-	// Copy all tags
 	maps.Copy(newGame.Tags, original.Tags)
+	newGame.StartLine, newGame.EndLine = original.StartLine, original.EndLine
 	return newGame
 }
 

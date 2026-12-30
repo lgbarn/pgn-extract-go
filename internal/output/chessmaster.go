@@ -23,10 +23,8 @@ const (
 func outputChessmaster(game *chess.Game, cfg *config.Config, w io.Writer) {
 	width := NewOutputWriter(w, int(cfg.Output.MaxLineLength)).maxLineLength
 	fmt.Fprintf(w, "WHITE: %s\nBLACK: %s\n\n", game.Tags["White"], game.Tags["Black"])
-	if cfg.Output.KeepComments {
-		if comments := appendComments(nil, game.PrefixComment, cfg); len(comments) > 0 {
-			writeChessmasterComment(w, comments, 0, width)
-		}
+	if comments := commentsBeforeMoves(game, cfg); len(comments) > 0 {
+		writeChessmasterComment(w, comments, 0, width)
 	}
 
 	board := engine.NewBoardForGame(game)
