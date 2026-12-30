@@ -289,12 +289,13 @@ These are the most important options. The [guide](docs/README.md#command-referen
 
 | Flag | Description |
 |------|-------------|
-| `-l file` | Write diagnostics to log file |
-| `-L file` | Append diagnostics to log file |
+| `-l file` | Write the messages about games and the number of games to this file |
+| `-L file` | Append the messages about games and the number of games to this file |
 | `-r` | Report parse errors and illegal moves without extracting games |
 | `-s` | Silent mode (no game count) |
 | `--summary` | Print the game count, also with `-s` or `-r` |
 | `--workers N` | Number of parallel worker threads (0 = auto-detect from CPU cores) |
+| `-A file` | Read options from this file, also in the [format of the C version](docs/README.md#argument-files) |
 | `-h` | Show help |
 | `--version` | Show version |
 

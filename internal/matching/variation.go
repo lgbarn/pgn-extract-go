@@ -4,7 +4,7 @@ package matching
 import (
 	"bufio"
 	"fmt"
-	"os"
+	"io"
 	"slices"
 	"strings"
 
@@ -42,15 +42,9 @@ func NewVariationMatcher() *VariationMatcher {
 	return &VariationMatcher{}
 }
 
-// LoadFromFile loads lines of moves from a file, which has one on each line.
-func (vm *VariationMatcher) LoadFromFile(filename string) error {
-	file, err := os.Open(filename) // #nosec G304 -- the user names the file
-	if err != nil {
-		return err
-	}
-	defer file.Close()
-
-	scanner := bufio.NewScanner(file)
+// Load adds the lines of moves of a file, which has one on each line.
+func (vm *VariationMatcher) Load(r io.Reader) error {
+	scanner := bufio.NewScanner(r)
 	for lineNum := 1; scanner.Scan(); lineNum++ {
 		line := strings.TrimSpace(scanner.Text())
 		if IsComment(line) {

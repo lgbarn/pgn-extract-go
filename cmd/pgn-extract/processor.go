@@ -572,7 +572,7 @@ func consumeResult(result worker.ProcessResult, ctx *ProcessingContext) (int, in
 
 	if result.Skipped {
 		if !*quiet && result.Error != nil {
-			fmt.Fprintf(os.Stderr, "%s: skipping game at line %d: %v\n", ctx.cfg.CurrentInputFile, game.StartLine, result.Error)
+			fmt.Fprintf(ctx.cfg.LogFile, "%s: skipping game at line %d: %v\n", ctx.cfg.CurrentInputFile, game.StartLine, result.Error)
 		}
 		return 0, 0
 	}

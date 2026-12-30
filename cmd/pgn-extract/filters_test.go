@@ -229,19 +229,19 @@ func TestCheckPlyBounds(t *testing.T) {
 		plyRng   [2]int
 		want     bool
 	}{
-		{"already false", 10, false, 0, 0, 0, [2]int{0, 0}, false},
-		{"no bounds", 10, true, 0, 0, 0, [2]int{0, 0}, true},
+		{"already false", 10, false, noNumber, 0, 0, [2]int{0, 0}, false},
+		{"no bounds", 10, true, noNumber, 0, 0, [2]int{0, 0}, true},
 		{"exact match", 20, true, 20, 0, 0, [2]int{0, 0}, true},
 		{"exact no match", 21, true, 20, 0, 0, [2]int{0, 0}, false},
-		{"min ply pass", 15, true, 0, 10, 0, [2]int{0, 0}, true},
-		{"min ply fail", 5, true, 0, 10, 0, [2]int{0, 0}, false},
-		{"max ply pass", 15, true, 0, 0, 20, [2]int{0, 0}, true},
-		{"max ply fail", 25, true, 0, 0, 20, [2]int{0, 0}, false},
-		{"range pass", 30, true, 0, 0, 0, [2]int{20, 40}, true},
-		{"range fail low", 10, true, 0, 0, 0, [2]int{20, 40}, false},
-		{"range fail high", 50, true, 0, 0, 0, [2]int{20, 40}, false},
-		{"min and range uses higher", 15, true, 0, 10, 0, [2]int{20, 40}, false},
-		{"max and range uses lower", 35, true, 0, 0, 50, [2]int{20, 30}, false},
+		{"min ply pass", 15, true, noNumber, 10, 0, [2]int{0, 0}, true},
+		{"min ply fail", 5, true, noNumber, 10, 0, [2]int{0, 0}, false},
+		{"max ply pass", 15, true, noNumber, 0, 20, [2]int{0, 0}, true},
+		{"max ply fail", 25, true, noNumber, 0, 20, [2]int{0, 0}, false},
+		{"range pass", 30, true, noNumber, 0, 0, [2]int{20, 40}, true},
+		{"range fail low", 10, true, noNumber, 0, 0, [2]int{20, 40}, false},
+		{"range fail high", 50, true, noNumber, 0, 0, [2]int{20, 40}, false},
+		{"min and range uses higher", 15, true, noNumber, 10, 0, [2]int{20, 40}, false},
+		{"max and range uses lower", 35, true, noNumber, 0, 50, [2]int{20, 30}, false},
 	}
 
 	for _, tt := range tests {
@@ -281,18 +281,18 @@ func TestCheckMoveBounds(t *testing.T) {
 		moveRng  [2]int
 		want     bool
 	}{
-		{"already false", 20, false, 0, 0, 0, [2]int{0, 0}, false},
-		{"no bounds", 20, true, 0, 0, 0, [2]int{0, 0}, true},
+		{"already false", 20, false, noNumber, 0, 0, [2]int{0, 0}, false},
+		{"no bounds", 20, true, noNumber, 0, 0, [2]int{0, 0}, true},
 		// (20+1)/2 = 10
 		{"exact match 10 moves from 19 plies", 19, true, 10, 0, 0, [2]int{0, 0}, true},
 		{"exact no match", 20, true, 11, 0, 0, [2]int{0, 0}, false},
 		{"exact match 11 moves from 21 plies", 21, true, 11, 0, 0, [2]int{0, 0}, true},
-		{"min moves pass", 20, true, 0, 5, 0, [2]int{0, 0}, true},
-		{"min moves fail", 4, true, 0, 5, 0, [2]int{0, 0}, false},
-		{"max moves pass", 10, true, 0, 0, 10, [2]int{0, 0}, true},
-		{"max moves fail", 30, true, 0, 0, 10, [2]int{0, 0}, false},
-		{"range pass", 20, true, 0, 0, 0, [2]int{5, 15}, true},
-		{"range fail", 40, true, 0, 0, 0, [2]int{5, 15}, false},
+		{"min moves pass", 20, true, noNumber, 5, 0, [2]int{0, 0}, true},
+		{"min moves fail", 4, true, noNumber, 5, 0, [2]int{0, 0}, false},
+		{"max moves pass", 10, true, noNumber, 0, 10, [2]int{0, 0}, true},
+		{"max moves fail", 30, true, noNumber, 0, 10, [2]int{0, 0}, false},
+		{"range pass", 20, true, noNumber, 0, 0, [2]int{5, 15}, true},
+		{"range fail", 40, true, noNumber, 0, 0, [2]int{5, 15}, false},
 	}
 
 	for _, tt := range tests {

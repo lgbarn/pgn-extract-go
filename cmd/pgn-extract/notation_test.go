@@ -1,6 +1,7 @@
 package main
 
 import (
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -78,6 +79,75 @@ func TestSpecialMovesInLongNotation(t *testing.T) {
 	}
 }
 
+// Many files leave out the signs for a check, a mate or a capture, or have them in the wrong place.
+func TestSignsForCheckMateAndCapture(t *testing.T) {
+	const (
+		castling  = `[FEN "5k2/8/8/8/8/8/8/4K2R w K - 0 1"]`
+		promotion = `[FEN "7k/P7/8/8/8/8/8/K7 w - - 0 1"]`
+		discovery = `[FEN "4k3/8/8/8/4N3/8/8/K3R3 w - - 0 1"]`
+	)
+	tests := []struct {
+		name string
+		args []string
+		pgn  string
+		want string
+	}{
+		{"missing mate", nil, pgnGame("g", "1. f3 e5 2. g4 Qh4 0-1"), "1. f3 e5 2. g4 Qh4# 0-1"},
+		{"missing check", nil, pgnGame("g", "1. e4 f5 2. Qh5 g6 *"), "1. e4 f5 2. Qh5+ g6 *"},
+		{"check instead of mate", nil, pgnGame("g", "1. f3 e5 2. g4 Qh4+ 0-1"), "1. f3 e5 2. g4 Qh4# 0-1"},
+		{"mate instead of check", nil, pgnGame("g", "1. e4 f5 2. Qh5# g6 *"), "1. e4 f5 2. Qh5+ g6 *"},
+		{"neither check nor mate", nil, pgnGame("g", "1. e4+ e5# 2. Nf3+ *"), "1. e4 e5 2. Nf3 *"},
+		{"two signs for a double check", nil, pgnGame("g", "1. Nd6++ Kf8 *", discovery), "1. Nd6+ Kf8 *"},
+		{"castling with check", nil, pgnGame("g", "1. O-O Kg7 *", castling), "1. O-O+ Kg7 *"},
+		{"promotion with check", nil, pgnGame("g", "1. a8=Q Kg7 *", promotion), "1. a8=Q+ Kg7 *"},
+		{"missing capture", nil, pgnGame("g", "1. e4 e5 2. Nf3 Nc6 3. Ne5 Ne5 *"), "1. e4 e5 2. Nf3 Nc6 3. Nxe5 Nxe5 *"},
+		{"no capture", nil, pgnGame("g", "1. Nxf3 Nxc6 *"), "1. Nf3 Nc6 *"},
+		{"missing capture and check", nil, pgnGame("g", "1. e4 e5 2. Qh5 Nc6 3. Qf7 *"), "1. e4 e5 2. Qh5 Nc6 3. Qxf7+ *"},
+		{"variation", nil, pgnGame("g", "1. e4 f5 (1... e5 2. Qh5 g6 3. Qe5) 2. Qh5 *"),
+			"1. e4 f5 ( 1... e5 2. Qh5 g6 3. Qxe5+) 2. Qh5+ *"},
+		{"null move", nil, pgnGame("g", "1. e4 f5 2. Qh5 g6 (2... -- 3. -- Nf6) *"), "1. e4 f5 2. Qh5+ g6 ( 2... -- 3. -- Nf6) *"},
+		{"captures of a pawn", nil, pgnGame("g", "1. e4 Nf6 2. e5 d5 3. exd6 Nc6 4. dxc7 Rg8 5. cxd8=Q *"),
+			"1. e4 Nf6 2. e5 d5 3. exd6 Nc6 4. dxc7 Rg8 5. cxd8=Q+ *"},
+		{"long notation", []string{"-W", "xlalg"}, pgnGame("g", "1. f3 e5 2. g4 Qh4 0-1"), "1. f2-f3 e7-e5 2. g2-g4 Qd8-h4# 0-1"},
+		{"without signs for check and mate", []string{"--nochecks"}, pgnGame("g", "1. e4 e5 2. Qh5 Nc6 3. Qf7 *"), "1. e4 e5 2. Qh5 Nc6 3. Qxf7 *"},
+		// The C version does not write a game with an illegal move. The position after it is not known.
+		{"moves from an illegal move on", nil, pgnGame("g", "1. e4 f5 2. Qh5 g6 3. Ke3 h6 4. Qg6 *"), "1. e4 f5 2. Qh5+ g6 3. Ke3 h6 4. Qg6 *"},
+		{"FEN that is not valid", nil, pgnGame("g", "1. Nf3+ Nxc6 *", `[FEN "4k3/8/8/8/8/8/4K3 w - - 0 1"]`), "1. Nf3+ Nxc6 *"},
+		// The C version uses the rules of chess for each game. In Antichess there is no check, and
+		// databases use # for the king that wins in the center in King of the Hill.
+		{"rules without check", nil, pgnGame("g", "1. e4 f5 2. Qh5 g6 *", `[Variant "Antichess"]`), "1. e4 f5 2. Qh5 g6 *"},
+		{"rules with another way to win", nil, pgnGame("g", "1. e4 e5 2. Ke2 a6 3. Kd3 a5 4. Kc4 a4 5. Kd5# 1-0", `[Variant "King of the Hill"]`),
+			"1. e4 e5 2. Ke2 a6 3. Kd3 a5 4. Kc4 a4 5. Kd5# 1-0"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			args := append(append([]string{"-s"}, tt.args...), writeTestFile(t, "in.pgn", tt.pgn))
+			stdout, _, _ := runForStatus(t, args...)
+			if got := moveText(stdout); got != tt.want {
+				t.Errorf("moves = %q\nwant    %q", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestSignsInTheOtherOutputFiles(t *testing.T) {
+	const want = "1. f3 e5 2. g4 Qh4# 0-1"
+	wrong := pgnGame("g", "1. f3 e5 2. g4 Qh4+ 0-1")
+	for _, tt := range []struct {
+		options []string
+		input   string
+	}{
+		{[]string{"-p", "Tal", "--nonmatching"}, wrong},
+		{[]string{"-D", "-d"}, pgnGame("g", want) + wrong}, // the signs make no difference for duplicates
+	} {
+		file := filepath.Join(t.TempDir(), "out.pgn")
+		runForStatus(t, append(tt.options, file, "-s", writeTestFile(t, "in.pgn", tt.input))...)
+		if got := moveText(readTestFile(t, file)); got != want {
+			t.Errorf("%v: moves = %q, want %q", tt.options, got, want)
+		}
+	}
+}
+
 func TestOtherPieceLetters(t *testing.T) {
 	const line = "1. e4 d5 2. exd5 Qxd5 3. Nc3 Qd8 4. Nf3 Bg4 5. Bc4 Nc6 6. O-O Qd7 7. Re1 O-O-O 8. Kf1 b5 9. Bxb5 *"
 	const german = "1. e4 d5 2. exd5 Dxd5 3. Sc3 Dd8 4. Sf3 Lg4 5. Lc4 Sc6 6. O-O Dd7 7. Te1 O-O-O 8. Kf1 b5 9. Lxb5 *"
@@ -118,7 +188,10 @@ func TestSourceNotation(t *testing.T) {
 		line,
 		"1. e4 a6 2. e5 d5 3. e5:d6e.p. Qxd6 4. d4 e5 5. dxe6ep+ *",
 		"1. f2f3 e7e5 2. g2g4 d8h4# *",
-		"1. e4 e5 2. Sf6 0-0 3. d2-d4 *", // an illegal move
+		"1. e4+ e5 2. Qh5 Nc6 3. Qf7# *",
+		"1. e4 e5 2. Qh5 Nc6 3. Q:f7 *",
+		"1. f4 e5 2. fxe5 Ke7 3. Nh3 Ke6 4. g3 Kf5 5. Bg2 d6 6. 0-0 *", // castling with check
+		"1. e4 e5 2. Sf6 0-0 3. d2-d4 *",                               // an illegal move
 	} {
 		stdout, _, _ := runForStatus(t, "-s", "-w", "1000", "-W", "source", writeTestFile(t, "in.pgn", pgnGame("g", moves)))
 		if got := moveText(stdout); got != moves {

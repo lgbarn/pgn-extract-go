@@ -200,6 +200,40 @@ func TestJSONFileForGamesThatDoNotMatch(t *testing.T) {
 	}
 }
 
+func TestStandardOutputForGamesThatDoNotMatch(t *testing.T) {
+	tests := []struct {
+		name       string
+		args       []string
+		want       []string
+		wantInFile []string // the games in the file of -o
+	}{
+		{"instead of the games that match", []string{"--suppressmatched"}, []string{"g1", "g3", "g5"}, nil},
+		{"with the games that match", nil, []string{"g1", "g2", "g3", "g4", "g5", "g6"}, nil},
+		{"with a file for the games that match", []string{"-o", "DIR/out.pgn"}, []string{"g1", "g3", "g5"}, []string{"g2", "g4", "g6"}},
+		{"with split files for the games that match", []string{"-#", "9", "--splitpattern", "DIR/%d.pgn"}, []string{"g1", "g3", "g5"}, nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := writeFiles(t, map[string]string{"in.pgn": sixGames(), "out.pgn": ""})
+			args := append(tt.args, "-Tw", "Tal", "--nonmatching", "stdout", "DIR/in.pgn")
+
+			stdout, stderr, status := runForStatus(t, inDir(dir, append([]string{"-s"}, args...))...)
+			inJSON, _, _ := runForStatus(t, inDir(dir, append([]string{"-s", "-J"}, args...))...)
+
+			if got := eventsIn(stdout); !reflect.DeepEqual(got, tt.want) || stderr != "" || status != 0 {
+				t.Errorf("status %d, stderr %q, games %q, want %q", status, stderr, got, tt.want)
+			}
+			var events []string
+			for _, game := range decodeJSON(t, inJSON).Games {
+				events = append(events, game.Tags["Event"])
+			}
+			if !reflect.DeepEqual(events, tt.want) {
+				t.Errorf("games in JSON %q, want %q", events, tt.want)
+			}
+		})
+	}
+}
+
 func TestReportModeKeepsTheFilesForGames(t *testing.T) {
 	dir := writeFiles(t, map[string]string{"in.pgn": sixGames(), "same.pgn": "keep", "other.pgn": "keep"})
 
@@ -209,6 +243,14 @@ func TestReportModeKeepsTheFilesForGames(t *testing.T) {
 		if got := readTestFile(t, filepath.Join(dir, name)); got != "keep" {
 			t.Errorf("%s = %q, want it unchanged", name, got)
 		}
+	}
+}
+
+func TestReportModeWritesNoGamesToTheStandardOutput(t *testing.T) {
+	stdout, _, status := runForStatus(t, "-r", "-Tw", "Tal", "--nonmatching", "stdout", writeTestFile(t, "in.pgn", sixGames()))
+
+	if stdout != "" || status != 0 {
+		t.Errorf("status %d, stdout %q; want status 0 and no output", status, stdout)
 	}
 }
 

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"io"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -141,12 +142,12 @@ func TestReportStatistics(t *testing.T) {
 	t.Run("with detector", func(t *testing.T) {
 		detector := hashing.NewDuplicateDetector(false, 0)
 		// Just verify no panic
-		reportStatistics(detector, 10, 2, 15)
+		reportStatistics(io.Discard, detector, 10, 2, 15)
 	})
 
 	t.Run("without detector", func(t *testing.T) {
 		// Just verify no panic
-		reportStatistics(nil, 10, 0, 15)
+		reportStatistics(io.Discard, nil, 10, 0, 15)
 	})
 }
 
@@ -161,7 +162,7 @@ func saveAndRestoreFilterFlags(t *testing.T) {
 	oldEcoFilter := *ecoFilter
 	oldResultFilter := *resultFilter
 	oldFenFilter := *fenFilter
-	oldTagFile := *tagFile
+	oldTagFiles := *tagFiles
 	oldUseSoundex := *useSoundex
 	oldTagSubstring := *tagSubstring
 
@@ -172,7 +173,7 @@ func saveAndRestoreFilterFlags(t *testing.T) {
 		*ecoFilter = oldEcoFilter
 		*resultFilter = oldResultFilter
 		*fenFilter = oldFenFilter
-		*tagFile = oldTagFile
+		*tagFiles = oldTagFiles
 		*useSoundex = oldUseSoundex
 		*tagSubstring = oldTagSubstring
 	})
@@ -187,7 +188,7 @@ func TestSetupGameFilter(t *testing.T) {
 		*ecoFilter = nil
 		*resultFilter = nil
 		*fenFilter = nil
-		*tagFile = ""
+		*tagFiles = nil
 		*useSoundex = false
 		*tagSubstring = false
 
@@ -205,7 +206,7 @@ func TestSetupGameFilter(t *testing.T) {
 		*ecoFilter = nil
 		*resultFilter = nil
 		*fenFilter = nil
-		*tagFile = ""
+		*tagFiles = nil
 		*useSoundex = false
 		*tagSubstring = false
 
@@ -226,7 +227,7 @@ func TestSetupGameFilter(t *testing.T) {
 		*ecoFilter = nil
 		*resultFilter = nil
 		*fenFilter = nil
-		*tagFile = ""
+		*tagFiles = nil
 		*useSoundex = false
 		*tagSubstring = false
 
@@ -247,7 +248,7 @@ func TestSetupGameFilter(t *testing.T) {
 		*ecoFilter = nil
 		*resultFilter = nil
 		*fenFilter = nil
-		*tagFile = ""
+		*tagFiles = nil
 		*useSoundex = false
 		*tagSubstring = false
 
@@ -268,7 +269,7 @@ func TestSetupGameFilter(t *testing.T) {
 		*ecoFilter = []string{"B90"}
 		*resultFilter = nil
 		*fenFilter = nil
-		*tagFile = ""
+		*tagFiles = nil
 		*useSoundex = false
 		*tagSubstring = false
 
@@ -289,7 +290,7 @@ func TestSetupGameFilter(t *testing.T) {
 		*ecoFilter = nil
 		*resultFilter = []string{"1-0"}
 		*fenFilter = nil
-		*tagFile = ""
+		*tagFiles = nil
 		*useSoundex = false
 		*tagSubstring = false
 
@@ -340,15 +341,15 @@ func TestLoadMaterialMatcher(t *testing.T) {
 }
 
 func TestLoadVariationMatcher(t *testing.T) {
-	oldVariationFile := *variationFile
+	oldVariationFiles := *variationFiles
 	oldVarAnywhere := *varAnywhere
 	t.Cleanup(func() {
-		*variationFile = oldVariationFile
+		*variationFiles = oldVariationFiles
 		*varAnywhere = oldVarAnywhere
 	})
 
 	t.Run("no file returns nil", func(t *testing.T) {
-		*variationFile = ""
+		*variationFiles = nil
 		*varAnywhere = false
 		got := loadVariationMatcher()
 		if got != nil {
@@ -408,7 +409,7 @@ func TestSetupGameFilterWithTagFile(t *testing.T) {
 	*ecoFilter = nil
 	*resultFilter = nil
 	*fenFilter = nil
-	*tagFile = tf
+	*tagFiles = []string{tf}
 	*useSoundex = false
 	*tagSubstring = false
 
@@ -430,7 +431,7 @@ func TestSetupGameFilterWithFenFilter(t *testing.T) {
 	*ecoFilter = nil
 	*resultFilter = nil
 	*fenFilter = []string{"rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR"}
-	*tagFile = ""
+	*tagFiles = nil
 	*useSoundex = false
 	*tagSubstring = false
 
@@ -452,7 +453,7 @@ func TestSetupGameFilterWithSoundexAndSubstring(t *testing.T) {
 	*ecoFilter = nil
 	*resultFilter = nil
 	*fenFilter = nil
-	*tagFile = ""
+	*tagFiles = nil
 	*useSoundex = true
 	*tagSubstring = true
 

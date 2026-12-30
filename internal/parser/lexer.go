@@ -754,9 +754,10 @@ func (l *Lexer) gatherMoveNumber(initialDigit byte) *Token {
 	return l.newToken(Token{Type: MoveNumber, MoveNum: uint(moveNum)})
 }
 
-// annotationToNAG converts annotation symbols to NAG strings.
+// annotationToNAG converts annotation symbols to NAG strings. As in the C version, only the first
+// two symbols count, so !!! is the same as !!.
 func annotationToNAG(text string) string {
-	switch text {
+	switch text[:min(len(text), 2)] {
 	case "!":
 		return "$1"
 	case "?":
@@ -767,10 +768,8 @@ func annotationToNAG(text string) string {
 		return "$4"
 	case "!?":
 		return "$5"
-	case "?!":
+	default: // ?!
 		return "$6"
-	default:
-		return "$0"
 	}
 }
 

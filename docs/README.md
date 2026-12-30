@@ -19,6 +19,7 @@ A command-line tool for searching, manipulating, and formatting chess games in P
 - [Output Splitting](#output-splitting)
 - [Validation and Fixing](#validation-and-fixing)
 - [Command Reference](#command-reference)
+- [Commands of the C Version](#commands-of-the-c-version)
 - [Examples](#examples)
 - [Development](#development)
 
@@ -60,7 +61,7 @@ pgn-extract-go helps you work with PGN files by:
 
 ### Relationship to pgn-extract
 
-This tool is a Go implementation inspired by David J. Barnes' [pgn-extract](https://www.cs.kent.ac.uk/people/staff/djb/pgn-extract/), a widely-used C program for PGN manipulation. While not all features are identical, pgn-extract-go provides similar functionality with some additions like CQL support.
+This tool is a Go implementation inspired by David J. Barnes' [pgn-extract](https://www.cs.kent.ac.uk/people/staff/djb/pgn-extract/), a widely-used C program for PGN manipulation. While not all features are identical, pgn-extract-go provides similar functionality with some additions like CQL support. [Commands of the C Version](#commands-of-the-c-version) lists the differences.
 
 ---
 
@@ -172,6 +173,24 @@ pgn-extract file1.pgn file2.pgn file3.pgn
 
 All games from all files are processed together, which is useful for duplicate detection across files.
 
+### Options in a File
+
+`-A` reads options from a file, so that you can use them again:
+
+```
+# carlsen.txt
+-p "Carlsen" --minmoves 20
+-o carlsen.pgn
+```
+
+```bash
+pgn-extract -A carlsen.txt games.pgn
+```
+
+A line can have more than one option, and it can also name input files. Put a value with blanks in quotes. A line that starts with `#` or `%` is a comment. The file can have an `-A` option for another file.
+
+You can add options on the command line. If an option can have only one value, such as `-o`, the command line has priority.
+
 ### Silent Mode
 
 By default, the program reports how many games were processed:
@@ -184,6 +203,12 @@ Use `-s` to suppress this message:
 
 ```bash
 pgn-extract -s games.pgn
+```
+
+`-l` writes this number and all messages about games to a file, and `-L` adds them to a file:
+
+```bash
+pgn-extract -l log.txt --validate -o good.pgn games.pgn
 ```
 
 ---
@@ -207,7 +232,7 @@ The search matches partial names and ignores case. Repeat the option to find the
 pgn-extract -p "Kasparov" -p "Karpov" games.pgn
 ```
 
-The options `-Tw`, `-Tb`, `-Ta` (annotator), `-Te`, `-Tr` and `-Td` also accept more than one value in this way.
+The options `-Tw`, `-Tb`, `-Ta` (annotator), `-Te`, `-Tr`, `-Td` and `-Tt` (time control) also accept more than one value in this way.
 
 #### Filter by Color
 
@@ -321,7 +346,7 @@ A game needs only one of the positions that you give with `-Tf`, `--fenpatterni`
 pgn-extract -H 823c9b50fd114196 games.pgn
 ```
 
-`--matchplylimit 20` looks for the positions only in the first 20 half-moves. It counts from move 1, also in a game that starts from a later position.
+`--matchplylimit 20` looks for the positions only in the first 20 half-moves, and `--matchstartply 21` only from half-move 21 on. They count from move 1, also in a game that starts from a later position. They have no effect on `-y`, `-z`, `--piececount` and CQL queries.
 
 #### Mark the Position
 
@@ -395,7 +420,7 @@ EloDiff < "50"
 TimeControl >= "600"
 ```
 
-A game must match the criteria for each tag in the file. If one tag has several values, one of them is sufficient. This file finds the games of two players with either color, from 2023 and 2024:
+A game must match the criteria for each tag in the file. You can also repeat `-t` for more than one file, which has the same effect as one file with all lines. If one tag has several values, one of them is sufficient. This file finds the games of two players with either color, from 2023 and 2024:
 
 ```
 # players.txt
@@ -473,7 +498,7 @@ Use `-W` to change how moves are written:
 
 `lalg`, `halg`, `elalg` and `uci` have no check signs. The first three write castling as O-O and O-O-O, and a promotion as e7e8=Q.
 
-The input can use any of these move formats, except the two with the letter of a captured piece. It can also use German or Dutch piece letters, and forms such as `e:d5`, `exd`, `Ngf3` or `0-0`. The SAN output has the standard form of each legal move. An illegal move keeps its text.
+The input can use any of these move formats, except the two with the letter of a captured piece. It can also use German or Dutch piece letters, and forms such as `e:d5`, `exd`, `Ngf3` or `0-0`. The SAN output has the standard form of each legal move, with the correct signs for a capture, a check and a mate. An illegal move and the moves after it keep their text. A game with other rules, such as King of the Hill, keeps its signs.
 
 Examples:
 
@@ -972,7 +997,7 @@ The files for `-v` and `-x` have one sequence of moves on each line:
 1. d4 d5 2. c4
 ```
 
-A game needs only one of the lines of a file. If you use both files, it must match both. A line that starts with `#` or `%` is a comment.
+A game needs only one of the lines of a file. If you repeat an option for more than one file, a line of any of these files is sufficient. If you use both `-v` and `-x`, a game must match both. A line that starts with `#` or `%` is a comment.
 
 ---
 
@@ -1031,6 +1056,9 @@ pgn-extract --maxply 20 games.pgn
 
 # Alternative: filter by move count
 pgn-extract --minmoves 20 --maxmoves 40 games.pgn
+
+# Games without moves
+pgn-extract --exactply 0 games.pgn
 ```
 
 ### Negated Matching
@@ -1112,6 +1140,8 @@ Write the games that match to one file and all other games to a second file:
 ```bash
 pgn-extract -p "Carlsen" -o carlsen.pgn --nonmatching others.pgn games.pgn
 ```
+
+`--nonmatching stdout` writes the other games to the standard output.
 
 The second file does not get invalid games, for example the games that `--validate` or `--nobadresults` leaves out. It also does not get the duplicates that `-D` leaves out; use `-d` to write them to a file.
 
@@ -1268,7 +1298,7 @@ pgn-extract --fixable --validate -o verified.pgn dirty.pgn
 | `-7` | Output only Seven Tag Roster |
 | `--notags` | Don't output any tags |
 | `--detag <tag>` | Don't output this tag (repeat the option for more tags) |
-| `-R <file>` | Output first the tags in this file, in its order (one tag name per line) |
+| `-R <file>` | Output first the tags in this file, in its order (one tag name per line). Repeat the option for more files |
 | `--xroster` | Output only the tags in the `-R` file |
 | `-w <n>` | Maximum line length (default: 80) |
 | `-W <format>` | Output format: san, lalg, halg, elalg, xlalg, xolalg, xlalgc, xolalgc, uci, epd, fen, cm or source. See [Move Notation Formats](#move-notation-formats) |
@@ -1277,8 +1307,8 @@ pgn-extract --fixable --validate -o verified.pgn dirty.pgn
 | `--splitpattern <pattern>` | File names for `-#`: `%s` is the base name and `%d` the file number (default: `%s_%d.pgn`) |
 | `-E <level>` | Split output by the first characters of the ECO code: 1 (A-E), 2 (A0-E9), 3 (A00-E99), or 4 to 10 for longer codes such as `B12j1` |
 | `--eco-max-handles <n>` | Number of files that `-E` keeps open at the same time (default: 128) |
-| `-l <file>` | Write log to file |
-| `-L <file>` | Append log to file |
+| `-l <file>` | Write the messages about games and the number of games to this file |
+| `-L <file>` | Append the messages about games and the number of games to this file |
 | `-r` | Report parse errors and illegal moves, with no game output |
 
 ### Content Options
@@ -1339,7 +1369,7 @@ If a game loses its first moves, its `FEN` tag has the new start position. The p
 
 | Flag | Description |
 |------|-------------|
-| `-t <file>` | Tag criteria file |
+| `-t <file>` | Tag criteria file. Repeat the option for more files |
 | `-p <name>` | Filter by player (either color). Repeat this option and the `-T` options for more values, of which one must match |
 | `-Tp <name>` | Same as `-p` |
 | `-Tw <name>` | Filter by White player |
@@ -1349,6 +1379,7 @@ If a game loses its first moves, its `FEN` tag has the new start position. The p
 | `-Te <code>` | Filter by ECO code prefix |
 | `-Tr <result>` | Filter by result: `1-0`, `0-1` or `1/2` |
 | `-Th <code>` | Filter by the start of the `HashCode` tag that `--addhashcode` writes |
+| `-Tt <text>` | Filter by the start of the `TimeControl` tag, such as `300+` |
 | `--tagsubstr` | Match any part of the tag values in the `-t` file, not only the start |
 | `-S` | Also match names that sound the same (Soundex): players, annotators, and in the `-t` file also events and sites |
 | `-n` | Negate match (output non-matching games) |
@@ -1357,7 +1388,7 @@ If a game loses its first moves, its `FEN` tag has the new start position. The p
 | `--skipmatching <list>` | Don't output the matched games with these numbers |
 | `--firstgame <n>` | Start with game n of the input. The games before it do not match |
 | `--gamelimit <n>` | Read only the first n games of the input (default: 0, no limit) |
-| `--nonmatching <file>` | Write the games that do not match to this file |
+| `--nonmatching <file>` | Write the games that do not match to this file, or to the standard output for the name `stdout` |
 | `--suppressmatched` | Don't output the games that match |
 
 ### Position Filters
@@ -1368,10 +1399,11 @@ If a game loses its first moves, its `FEN` tag has the new start position. The p
 | `--fenpattern <fen>` | Same as `-Tf` |
 | `--fenpatterni <fen>` | Games with this position, or with the position with exchanged colors |
 | `-H <code>` | Games with the position that has this Polyglot hash code |
-| `-x <file>` | Games with one of the positions in this file: a FEN, or the moves to the position |
+| `-x <file>` | Games with one of the positions in this file: a FEN, or the moves to the position. Repeat the option for more files |
 | `--wtm` | Match a position only if White has the move |
 | `--btm` | Match a position only if Black has the move |
 | `--matchplylimit <n>` | Look for positions only in the first n half-moves (default: 0, no limit) |
+| `--matchstartply <n>` | Look for positions only from half-move n on. The start position of a game belongs to its first half-move |
 | `--markmatches <text>` | Add this comment at the position that matches. `FEN` stands for the FEN of the position |
 | `--addlabeltag` | Add a `MatchLabel` tag with the label of the position in the `-t` file |
 
@@ -1383,7 +1415,7 @@ If a game loses its first moves, its `FEN` tag has the new start position. The p
 | `--maxply <n>` | Maximum ply count |
 | `--minmoves <n>` | Minimum move count |
 | `--maxmoves <n>` | Maximum move count |
-| `--exactply <n>` | Exact ply count |
+| `--exactply <n>` | Exact ply count. 0 finds the games without moves |
 | `--exactmoves <n>` | Exact move count |
 | `--plyrange <min-max>` | Ply count in a range, for example `20-40`. With 0 as maximum, there is no upper limit |
 | `--moverange <min-max>` | Move count in a range |
@@ -1423,7 +1455,7 @@ If a game loses its first moves, its `FEN` tag has the new start position. The p
 
 | Flag | Description |
 |------|-------------|
-| `-v <file>` | Match games that start with a move sequence from file, in any move order |
+| `-v <file>` | Match games that start with a move sequence from file, in any move order. Repeat the option for more files |
 | `-P` | Match the `-v` move sequences only in the given move order |
 | `--vanywhere` | Match the `-v` move sequences at any point in the game |
 
@@ -1441,7 +1473,7 @@ If a game loses its first moves, its `FEN` tag has the new start position. The p
 | `-D` | Suppress duplicate games |
 | `-d <file>` | Write duplicates to file. If the program reads more than one file, comments name the file of the game and the file with the first copy |
 | `-U` | Output only duplicate games |
-| `-c <file>` | Check against games in file (don't output those). The file is a PGN file, or a list of PGN files with one name on each line |
+| `-c <file>` | Check against games in file (don't output those). The file is a PGN file, or a list of PGN files with one name on each line. Repeat the option for more files |
 | `--fuzzydepth <n>` | Two games are duplicates if they have the same position after n half-moves, or the same last position for 0 (with `-D`, `-d`, `-U` or `-c`) |
 | `--duplicate-capacity <n>` | Remember at most n different games, to limit the memory (default: 0, no limit). The program does not find duplicates of the other games |
 | `-Z` | No effect. In the C version, the table of the games is then in a file. Here it always stays in memory |
@@ -1462,8 +1494,8 @@ If a game loses its first moves, its `FEN` tag has the new start position. The p
 
 | Flag | Description |
 |------|-------------|
-| `-f <file>` | Read the PGN files in this list, one file name per line |
-| `-A <file>` | Read options from this file. A line can have more than one option, and `#` starts a comment line |
+| `-f <file>` | Read the PGN files in this list, one file name per line. Repeat the option for more lists |
+| `-A <file>` | Read [options from this file](#options-in-a-file). It can also have [the format of the C version](#argument-files). Repeat the option for more files |
 | `--nestedcomments` | Read comments that contain other comments, such as `{a {b} c}` |
 | `-s` | Silent mode (no statistics) |
 | `--summary` | Print the number of games at the end, also with `-s` or `-r` |
@@ -1476,10 +1508,12 @@ These options have a second name, as in the C version:
 
 | Flag | Description |
 |------|-------------|
+| `-M` | Same as `--checkmate` |
 | `--50` | Same as `--fifty` |
 | `--append <file>` | Same as `-a -o <file>` |
 | `--checkfile <file>` | Same as `-c` |
 | `--duplicates <file>` | Same as `-d` |
+| `--help` | Same as `-h` |
 | `--json` | Same as `-J` |
 | `--linelength <n>` | Same as `-w` |
 | `--nocomments` | Same as `-C` |
@@ -1491,6 +1525,63 @@ These options have a second name, as in the C version:
 | `--quiet` | Same as `-s` |
 | `--seven` | Same as `-7` |
 | `--seventyfive` | Same as `--75` |
+
+---
+
+## Commands of the C Version
+
+This program has the options of the C version 26-08, but its commands are not always the same.
+
+### Values of Options
+
+A value follows its option after a blank or after `=`, such as `-w 100` or `-w=100`. In the C version, the value follows a letter directly, such as `-w100`. This program does not know an option `-w100`, so it stops with a message.
+
+### Different Names
+
+Some letters have another meaning here. Use these options instead:
+
+| Purpose | C version | This program |
+|---------|-----------|--------------|
+| Append the games to a file | `-aout.pgn` | `--append out.pgn` |
+| Exact, lowest and highest number of moves | `-b20`, `-bl20`, `-bu20` | `--exactmoves 20`, `--minmoves 20`, `--maxmoves 20` |
+| Exact, lowest and highest number of half-moves | `-p40`, `-pl40`, `-pu40` | `--exactply 40`, `--minply 40`, `--maxply 40` |
+| File for the games that do not match | `-nothers.pgn` | `--nonmatching others.pgn` |
+| Look for positions from a half-move on | `--startply 20` | `--matchstartply 20` |
+| ECO file with the usual name | `-e` | `-e eco.pgn` |
+| FEN after a move with this text in a comment | `-Fcenter` | `-F=center` |
+| Moves with the text of the input | `-W` | `-W source` |
+
+### Argument Files
+
+`-A` also reads the argument files of the C version. If the first option in the file has a colon before it, the program reads all options in the file as the C version does, with their meaning in the table above:
+
+```
+% Games that Tal won with White in the Caro-Kann Defense
+:-t
+White "Tal"
+Result "1-0"
+:-x
+e4 c6 d4 d5 exd5 cxd5
+:-otalwins.pgn
+:caro.pgn
+```
+
+Each option and each input file has its own line, which starts with a colon. The lines without a colon after `-t`, `-v`, `-x`, `-y`, `-z` or `-R` are what the file of this option would have.
+
+### Other Differences
+
+| Subject | C version | This program |
+|---------|-----------|--------------|
+| Comments | `{ text }` | `{text}` |
+| `-W lalg`, `halg`, `elalg` | Castling is `e1g1`, a promotion is `e7e8Q`, and there are check signs | Castling is `O-O`, a promotion is `e7e8=Q`, and there are no check signs. `halg` has an `x` for a capture |
+| `-W uci` | Moves without numbers, comments and variations | `-C -N -V --nomovenumbers` leaves them out |
+| `-W fen` | Also the tags | Only the positions |
+| `-W epd` | Names, event and result after each position | Only the positions |
+| `--addhashcode` | 8 characters | 16 characters of another code |
+| `--plylimit` | A shortened game ends with `*` | A shortened game keeps its result |
+| `--startply 20` | Also limits `--repetition`, `--fifty`, `--underpromotion` and `--fuzzydepth` | `--matchstartply 20` limits only the search for positions with a FEN, moves or a hash code |
+| Split files | `1.pgn`, or `B12.pgn` with `-E` | `output_1.pgn`, or `output_B12.pgn` with `-E`. The first part is the name of the `-o` file |
+| `-l`, `-L` | The log also has the name of each file and game | The log has only messages and the number of games |
 
 ---
 

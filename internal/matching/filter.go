@@ -3,7 +3,7 @@ package matching
 import (
 	"bufio"
 	"fmt"
-	"os"
+	"io"
 	"strings"
 
 	"github.com/lgbarn/pgn-extract-go/internal/chess"
@@ -25,21 +25,15 @@ func NewGameFilter() *GameFilter {
 	}
 }
 
-// LoadTagFile loads tag criteria and positions from a file.
+// LoadTags adds the tag criteria and positions of a file.
 // File format: one criterion per line
 // TagName "value"
 // TagName < "value"
 // TagName >= "value"
 // FENPattern "pattern" label
 // etc.
-func (gf *GameFilter) LoadTagFile(filename string) error {
-	file, err := os.Open(filename) //nolint:gosec // G304: CLI tool opens user-specified files
-	if err != nil {
-		return err
-	}
-	defer file.Close()
-
-	scanner := bufio.NewScanner(file)
+func (gf *GameFilter) LoadTags(r io.Reader) error {
+	scanner := bufio.NewScanner(r)
 	for lineNum := 1; scanner.Scan(); lineNum++ {
 		line := strings.TrimSpace(scanner.Text())
 		if line == "" || IsComment(line) {
@@ -111,6 +105,11 @@ func (gf *GameFilter) AddResultFilter(starts ...string) {
 // AddHashCodeFilter adds a filter for the start of the hash code. One of the texts must match.
 func (gf *GameFilter) AddHashCodeFilter(starts ...string) {
 	gf.TagMatcher.AddStarts("HashCode", starts...)
+}
+
+// AddTimeControlFilter adds alternatives for the start of the TimeControl tag.
+func (gf *GameFilter) AddTimeControlFilter(starts ...string) {
+	gf.TagMatcher.AddStarts("TimeControl", starts...)
 }
 
 // AddDateFilters adds dates as the C version of pgn-extract writes them: b1962 for the

@@ -4,7 +4,7 @@ import (
 	"bufio"
 	"errors"
 	"fmt"
-	"os"
+	"io"
 	"slices"
 	"strconv"
 	"strings"
@@ -250,6 +250,9 @@ type PositionMatcher struct {
 	// PlyLimit is the last half-move to search, counted from move 1. This is also so in a game that
 	// starts from a FEN with a later move number. 0 means no limit.
 	PlyLimit int
+	// StartPly is the first half-move to search, counted in the same way. The start position of a
+	// game belongs to the first half-move. 0 means no limit.
+	StartPly int
 	// MainLineOnly excludes the positions in variations.
 	MainLineOnly bool
 }
@@ -293,16 +296,10 @@ func (pm *PositionMatcher) AddHashCode(text string) error {
 	return nil
 }
 
-// LoadFile adds the positions of a file. A line has a FEN, or moves from the start position. The
+// Load adds the positions of a file. A line has a FEN, or moves from the start position. The
 // moves stand for the position after them, which a game can reach with another move order. FENs
 // in lines that follow each other are positions that a game must reach in this order.
-func (pm *PositionMatcher) LoadFile(filename string) error {
-	file, err := os.Open(filename) // #nosec G304 -- the user names the file
-	if err != nil {
-		return err
-	}
-	defer file.Close()
-
+func (pm *PositionMatcher) Load(r io.Reader) error {
 	var list []*pattern
 	endList := func() {
 		if len(list) > 0 {
@@ -310,7 +307,7 @@ func (pm *PositionMatcher) LoadFile(filename string) error {
 			list = nil
 		}
 	}
-	scanner := bufio.NewScanner(file)
+	scanner := bufio.NewScanner(r)
 	for lineNum := 1; scanner.Scan(); lineNum++ {
 		line := strings.TrimSpace(scanner.Text())
 		if IsComment(line) {
@@ -381,13 +378,13 @@ func (pm *PositionMatcher) FindMatches(game *chess.Game) []Match {
 		return nil
 	}
 	board := engine.NewBoardForGame(game)
-	reached := make([]int, len(pm.alternatives))
-	if label, found := pm.matchPosition(board, reached); found {
-		return []Match{{Board: board, Label: label}}
-	}
 	ply := 2*int(board.MoveNumber) - 1 //nolint:gosec // G115: a move number is far below the limit
 	if board.ToMove == chess.Black {
 		ply++
+	}
+	reached := make([]int, len(pm.alternatives))
+	if label, found := pm.matchPosition(board, ply, reached); found {
+		return []Match{{Board: board, Label: label}}
 	}
 	return pm.searchLine(board, game.Moves, ply, reached)
 }
@@ -405,7 +402,7 @@ func (pm *PositionMatcher) searchLine(board *chess.Board, line *chess.Move, ply 
 		if !engine.ApplyMove(board, move) {
 			break
 		}
-		if label, found := pm.matchPosition(board, reached); found {
+		if label, found := pm.matchPosition(board, ply, reached); found {
 			return slices.Insert(matches, 0, Match{Move: move, Board: board, Label: label})
 		}
 	}
@@ -415,9 +412,10 @@ func (pm *PositionMatcher) searchLine(board *chess.Board, line *chess.Move, ply 
 // matchPosition reports whether a position is a hash code or completes an alternative, and
 // returns its label. It updates reached, the number of positions that the line has reached in
 // each alternative.
-func (pm *PositionMatcher) matchPosition(board *chess.Board, reached []int) (label string, found bool) {
+func (pm *PositionMatcher) matchPosition(board *chess.Board, ply int, reached []int) (label string, found bool) {
 	switch {
-	case pm.SideToMove == chess.WhiteToMove && board.ToMove != chess.White,
+	case ply < pm.StartPly,
+		pm.SideToMove == chess.WhiteToMove && board.ToMove != chess.White,
 		pm.SideToMove == chess.BlackToMove && board.ToMove != chess.Black:
 		return "", false
 	}

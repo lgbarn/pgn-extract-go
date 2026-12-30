@@ -189,6 +189,7 @@ func applyFilters(game *chess.Game, ctx *ProcessingContext) FilterResult {
 	}
 
 	if result.Matched || ctx.cfg.NonMatchingFile != nil {
+		processing.CorrectSigns(game)
 		addAnnotations(game, &result, ctx.cfg)
 	}
 
@@ -306,7 +307,7 @@ func checkPlyBounds(plyCount int, matched bool) bool {
 	}
 
 	// Exact ply match takes precedence
-	if *exactPly > 0 && plyCount != *exactPly {
+	if *exactPly != noNumber && plyCount != *exactPly {
 		return false
 	}
 
@@ -336,7 +337,7 @@ func checkMoveBounds(plyCount int, matched bool) bool {
 	moveCount := (plyCount + 1) / 2
 
 	// Exact move match takes precedence
-	if *exactMove > 0 && moveCount != *exactMove {
+	if *exactMove != noNumber && moveCount != *exactMove {
 		return false
 	}
 

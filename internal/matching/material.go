@@ -3,8 +3,8 @@ package matching
 import (
 	"bufio"
 	"fmt"
+	"io"
 	"math"
-	"os"
 	"regexp"
 	"slices"
 	"strconv"
@@ -124,15 +124,9 @@ func pieceKind(letter rune) chess.Piece {
 	}
 }
 
-// LoadFile adds the material descriptions of a file, which has one on each line.
-func (mm *MaterialMatcher) LoadFile(filename string, bothColors bool) error {
-	file, err := os.Open(filename) // #nosec G304 -- the user names the file
-	if err != nil {
-		return err
-	}
-	defer file.Close()
-
-	scanner := bufio.NewScanner(file)
+// Load adds the material descriptions of a file, which has one on each line.
+func (mm *MaterialMatcher) Load(r io.Reader, bothColors bool) error {
+	scanner := bufio.NewScanner(r)
 	for lineNum := 1; scanner.Scan(); lineNum++ {
 		line := strings.TrimSpace(scanner.Text())
 		if line == "" || IsComment(line) {

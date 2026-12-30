@@ -15,9 +15,11 @@ func TestLongOptionNames(t *testing.T) {
 		pgnGame("a", "1. e4 $1 {comment} (1. d4) e5 *", `[ECO "B00"]`)+
 			pgnGame("b", "1. e4 e5 *")+
 			pgnGame("fifty", strings.Repeat(shuffle, 25)+"*")+
-			pgnGame("seventyfive", strings.Repeat(shuffle, 38)+"*"))
+			pgnGame("seventyfive", strings.Repeat(shuffle, 38)+"*")+
+			pgnGame("mate", "1. f3 e5 2. g4 Qh4# 0-1"))
 	tests := []struct{ long, short []string }{
 		{[]string{"--50"}, []string{"--fifty"}},
+		{[]string{"--help"}, []string{"-h"}},
 		{[]string{"--json"}, []string{"-J"}},
 		{[]string{"--linelength", "20"}, []string{"-w", "20"}},
 		{[]string{"--nocomments"}, []string{"-C"}},
@@ -28,6 +30,7 @@ func TestLongOptionNames(t *testing.T) {
 		{[]string{"--quiet"}, []string{"-s"}},
 		{[]string{"--seven"}, []string{"-7"}},
 		{[]string{"--seventyfive"}, []string{"--75"}},
+		{[]string{"-M"}, []string{"--checkmate"}},
 	}
 	plainOut, plainErr, _ := runForStatus(t, input)
 	for _, tt := range tests {
