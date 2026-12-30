@@ -348,10 +348,10 @@ func (l *Lexer) getNextSymbol() *Token {
 		return noToken
 
 	case Alpha:
-		return l.gatherAlpha(ch, symbolStart)
+		return l.withSourceText(l.gatherAlpha(ch, symbolStart), symbolStart)
 
 	case Digit:
-		return l.gatherNumeric(ch)
+		return l.withSourceText(l.gatherNumeric(ch), symbolStart)
 
 	case Star:
 		return &Token{Type: TerminatingResult, TokenString: "*"}
@@ -502,6 +502,17 @@ func (l *Lexer) gatherComment() *Token {
 	}
 
 	return l.makeCommentToken(sb.String())
+}
+
+// withSourceText adds the text of the input to a move token if the text of the move is
+// different, such as O-O for 0-0. The token starts at the position start.
+func (l *Lexer) withSourceText(token *Token, start int) *Token {
+	if token.Type == MoveToken {
+		if text := l.line[start:l.pos]; text != token.MoveDetails.Text {
+			token.MoveDetails.SourceText = text
+		}
+	}
+	return token
 }
 
 // makeCommentToken creates a comment token from the given text.

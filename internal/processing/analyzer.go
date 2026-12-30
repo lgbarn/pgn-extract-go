@@ -307,6 +307,7 @@ func copyMainLine(moves *chess.Move) *chess.Move {
 func copyMoveWithoutVariations(m *chess.Move) *chess.Move {
 	newMove := chess.NewMove()
 	newMove.Text = m.Text
+	newMove.SourceText = m.SourceText
 	newMove.Class = m.Class
 	newMove.PieceToMove = m.PieceToMove
 	newMove.PromotedPiece = m.PromotedPiece

@@ -84,23 +84,17 @@ func (o *OutputWriter) NewLine() {
 func OutputGameTo(game *chess.Game, cfg *config.Config, dst io.Writer) error {
 	w := &bytes.Buffer{}
 
-	if cfg.Output.Format == config.EPD || cfg.Output.Format == config.FEN {
+	switch cfg.Output.Format {
+	case config.EPD, config.FEN:
 		outputPositions(game, cfg.Output.Format, w)
-		_, err := dst.Write(w.Bytes())
-		return err
+	case config.CM:
+		outputChessmaster(game, cfg, w)
+	default:
+		outputTags(game, cfg, w)
+		fmt.Fprintln(w)
+		outputMoves(game, cfg, w)
+		fmt.Fprintln(w)
 	}
-
-	// Output tags
-	outputTags(game, cfg, w)
-
-	// Blank line between tags and moves
-	fmt.Fprintln(w)
-
-	// Output moves
-	outputMoves(game, cfg, w)
-
-	// Blank line between games
-	fmt.Fprintln(w)
 
 	_, err := dst.Write(w.Bytes())
 	return err
@@ -235,7 +229,7 @@ func outputMoves(game *chess.Game, cfg *config.Config, w io.Writer) {
 		}
 
 		// Output the move in the configured format
-		ow.Write(withoutCheckSign(formatMove(move, board, cfg.Output.Format), cfg))
+		ow.Write(formatMove(move, board, cfg))
 
 		// Output NAGs
 		outputNAGs(move, cfg, ow)
@@ -401,7 +395,7 @@ func outputVariation(variation *chess.Variation, board *chess.Board, cfg *config
 		first = false
 
 		// Output the move
-		ow.Write(withoutCheckSign(formatMove(move, board, cfg.Output.Format), cfg))
+		ow.Write(formatMove(move, board, cfg))
 
 		// Output NAGs
 		outputNAGs(move, cfg, ow)
@@ -465,22 +459,37 @@ func withoutCheckSign(text string, cfg *config.Config) string {
 	return strings.TrimRight(text, "+#")
 }
 
-// formatMove formats a move in the specified notation.
-func formatMove(move *chess.Move, board *chess.Board, format config.OutputFormat) string {
+// formatMove formats a move in the configured notation and with the configured piece letters.
+func formatMove(move *chess.Move, board *chess.Board, cfg *config.Config) string {
+	text := withoutCheckSign(formatEnglishMove(move, board, cfg.Output.Format), cfg)
+	if cfg.Output.PieceLetters != nil {
+		text = cfg.Output.PieceLetters.Replace(text)
+	}
+	return text
+}
+
+// formatEnglishMove formats a move in the specified notation with the English piece letters.
+func formatEnglishMove(move *chess.Move, board *chess.Board, format config.OutputFormat) string {
 	switch format {
+	case config.Source:
+		if move.SourceText != "" {
+			return move.SourceText
+		}
+		return move.Text
 	case config.LALG:
 		return formatLongAlgebraic(move, board, false, false)
 	case config.HALG:
 		return formatLongAlgebraic(move, board, true, false)
 	case config.ELALG:
 		return formatLongAlgebraic(move, board, false, true)
+	case config.XLALG, config.XOLALG, config.XLALGC, config.XOLALGC:
+		return formatLongWithCaptures(move, board, format)
 	case config.UCI:
 		if uci := formatUCI(move, board); uci != "" {
 			return uci
 		}
 		return move.Text
 	default:
-		// SAN or Source - use original move text
 		return move.Text
 	}
 }
@@ -532,6 +541,49 @@ func formatLongAlgebraic(move *chess.Move, board *chess.Board, hyphenated bool, 
 	}
 
 	return sb.String()
+}
+
+// formatLongWithCaptures formats a move with - or x between its squares, such as Ng1-f3,
+// Nf6xd5 and e5xd6ep. Two of the formats write castling as O-O, and two of them name the
+// captured piece if it is not a pawn. A move without squares keeps its text: an illegal move
+// and a null move.
+func formatLongWithCaptures(move *chess.Move, board *chess.Board, format config.OutputFormat) string {
+	checkSign := move.Text[len(strings.TrimRight(move.Text, "+#")):]
+	if move.Class == chess.KingsideCastle || move.Class == chess.QueensideCastle {
+		squares := formatUCICastle(board, move.Class == chess.KingsideCastle)
+		if squares == "" || format == config.XOLALG || format == config.XOLALGC {
+			return move.Text
+		}
+		return squares[:2] + "-" + squares[2:] + checkSign
+	}
+
+	fromCol, fromRank := engine.FindSource(board, move)
+	if fromCol == 0 || fromRank == 0 {
+		return move.Text
+	}
+
+	var text []byte
+	if move.Class == chess.PieceMove {
+		text = append(text, engine.SANPieceLetter(move.PieceToMove))
+	}
+	text = append(text, byte(fromCol), byte(fromRank))
+	captured := engine.CapturedPiece(board, move)
+	switch {
+	case captured == chess.Empty:
+		text = append(text, '-')
+	case captured != chess.Pawn && (format == config.XLALGC || format == config.XOLALGC):
+		text = append(text, 'x', engine.SANPieceLetter(captured))
+	default:
+		text = append(text, 'x')
+	}
+	text = append(text, byte(move.ToCol), byte(move.ToRank))
+	switch {
+	case move.Class == chess.PawnMoveWithPromotion:
+		text = append(text, engine.SANPieceLetter(move.PromotedPiece))
+	case captured != chess.Empty && board.Get(move.ToCol, move.ToRank) == chess.Empty:
+		text = append(text, "ep"...) // only an en passant capture goes to an empty square
+	}
+	return string(text) + checkSign
 }
 
 // formatUCICastle formats a castling move in UCI notation. In standard chess, the

@@ -301,15 +301,22 @@ func (p *Parser) parseMoveUnit() *chess.Move {
 // parseCheckSymbols adds the check or mate symbol to the move. Some files write a +
 // and then a #, also with an annotation between them.
 func (p *Parser) parseCheckSymbols(move *chess.Move) {
-	for p.currentToken.Type == CheckSymbol {
-		text := strings.TrimRight(move.Text, "+#")
-		if strings.Contains(move.Text[len(text):]+p.currentToken.TokenString, "#") {
-			move.Text = text + "#"
-		} else {
-			move.Text = text + "+"
+	for ; p.currentToken.Type == CheckSymbol; p.nextToken() {
+		move.Text = withCheckSymbol(move.Text, p.currentToken.TokenString)
+		if move.SourceText != "" {
+			move.SourceText = withCheckSymbol(move.SourceText, p.currentToken.TokenString)
 		}
-		p.nextToken()
 	}
+}
+
+// withCheckSymbol adds a check or mate symbol to the text of a move, which can already have
+// one.
+func withCheckSymbol(text, symbol string) string {
+	move := strings.TrimRight(text, "+#")
+	if strings.Contains(text[len(move):]+symbol, "#") {
+		return move + "#"
+	}
+	return move + "+"
 }
 
 // parseOptCommentList parses zero or more comments.

@@ -46,6 +46,7 @@ See [docs/CQL.md](docs/CQL.md) for complete CQL documentation.
 - **JSON** - Structured JSON format
 - **EPD** - Extended Position Description
 - **FEN** - Forsyth-Edwards Notation sequence
+- **Chessmaster** - Moves in columns, for the program Chessmaster
 
 ### Move Notation Formats
 
@@ -53,6 +54,8 @@ See [docs/CQL.md](docs/CQL.md) for complete CQL documentation.
 - LALG - Long Algebraic (e2e4)
 - HALG - Hyphenated Long Algebraic (e2-e4)
 - ELALG - Enhanced Long Algebraic (Ng1f3)
+- XLALG, XOLALG, XLALGC, XOLALGC - Long Algebraic with captures (Ng1-f3, Nf6xd5, Bb4xNc3)
+- Other piece letters for SAN and long algebraic, such as Sf3 for Nf3
 - UCI - Universal Chess Interface format
 
 ### Duplicate Detection
@@ -145,7 +148,7 @@ These are the most important options. The [guide](docs/README.md#command-referen
 | `-R file` | Output first the tags in this file, in its order (one tag name per line) |
 | `--xroster` | Output only the tags in the `-R` file |
 | `-w N` | Maximum line length (default: 80) |
-| `-W format` | Output format: san, lalg, halg, elalg, uci, epd, fen |
+| `-W format` | Output format: san, lalg, halg, elalg, xlalg, xolalg, xlalgc, xolalgc, uci, epd, fen, cm, source |
 | `-J` | Output in JSON format |
 | `-# N` | Split output into files of N games each |
 | `-E level` | Split output by ECO level (1-3) |
