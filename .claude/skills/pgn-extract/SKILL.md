@@ -30,7 +30,7 @@ pgn-extract -r games.pgn                                        # report illegal
 pgn-extract -validate -o clean.pgn games.pgn                    # drop games with illegal moves
 ```
 
-For other options, run `pgn-extract -h`. For details of an option, search `docs/README.md`, which calls the program `pgn-extract-go`.
+For other options, run `pgn-extract -h`. For details of an option, search `docs/README.md`.
 
 ## Filters
 

@@ -38,6 +38,8 @@ concurrency:
 env:
   GO_VERSION: "1.27"
   GOLANGCI_LINT_VERSION: v2.16.0
+  STATICCHECK_VERSION: v0.8.2
+  PRE_COMMIT_VERSION: "4.7.0"
 
 jobs:
   # ===========================================================================
@@ -65,7 +67,7 @@ jobs:
           python-version: "3.12"
 
       - name: Install pre-commit
-        run: pip install pre-commit
+        run: pip install pre-commit==${{ env.PRE_COMMIT_VERSION }}
 
       - name: Cache pre-commit hooks
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -77,8 +79,7 @@ jobs:
 
       - name: Install Go tools
         run: |
-          go install honnef.co/go/tools/cmd/staticcheck@latest
-          go install golang.org/x/tools/cmd/goimports@latest
+          go install honnef.co/go/tools/cmd/staticcheck@${{ env.STATICCHECK_VERSION }}
           curl -sSfL https://raw.githubusercontent.com/golangci/golangci-lint/${{ env.GOLANGCI_LINT_VERSION }}/install.sh | sh -s -- -b $(go env GOPATH)/bin ${{ env.GOLANGCI_LINT_VERSION }}
 
       - name: Run pre-commit

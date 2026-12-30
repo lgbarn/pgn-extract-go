@@ -92,7 +92,7 @@ release:
 #       name: homebrew-tap
 #     homepage: https://github.com/lgbarn/pgn-extract-go
 #     description: A Go implementation of pgn-extract for manipulating chess PGN files
-#     license: MIT
+#     license: GPL-3.0-or-later
 #     install: |
 #       bin.install "pgn-extract"
 #     test: |

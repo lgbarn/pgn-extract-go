@@ -131,6 +131,8 @@ pgn-extract --validate games.pgn
 
 ## Command-Line Reference
 
+These are the most important options. The [guide](docs/README.md#command-reference) describes all options.
+
 ### Output Options
 
 | Flag | Description |
@@ -470,9 +472,10 @@ CQL (Chess Query Language) was created by Gady Costeff and Lewis Stiller.
 
 ## License
 
-MIT License
+This program is free software under the [GNU General Public License](LICENSE), version 3 or (at your option) any later version. It comes without any warranty.
 
-Copyright (c) 2024
+- The original pgn-extract, with the test files in `testdata/`: Copyright (C) 1994-2026 David J. Barnes
+- The Go version: Copyright (C) 2025-2026 the authors of pgn-extract-go
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
