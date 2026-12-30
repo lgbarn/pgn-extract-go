@@ -170,12 +170,14 @@ These are the most important options. The [guide](docs/README.md#command-referen
 | `-p name` | Filter by player name (either color) |
 | `-Tw name` | Filter by White player |
 | `-Tb name` | Filter by Black player |
+| `-Ta name` | Filter by annotator |
+| `-Td date` | Filter by date: `1972.07`, `b1972` (before) or `a1972` (after) |
 | `-Te code` | Filter by ECO code prefix |
 | `-Tr result` | Filter by result (1-0, 0-1, 1/2-1/2) |
 | `-Tf fen` | Filter by FEN position |
 | `-n` | Negate match (output games that DON'T match) |
-| `-S` | Use Soundex for player name matching |
-| `--tagsubstr` | Match tag values as substring |
+| `-S` | Also match names that sound the same (Soundex) |
+| `--tagsubstr` | Match any part of the tag values in the `-t` file, not only the start |
 | `--stopafter N` | Stop after matching N games |
 | `--selectonly list` | Output only the matched games with these numbers, for example `1:10,15` |
 | `--nonmatching file` | Write the games that don't match to this file |

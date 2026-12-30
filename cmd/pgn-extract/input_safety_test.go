@@ -175,11 +175,11 @@ func TestTagSubstringMatch(t *testing.T) {
 		tags string
 		want []string
 	}{
-		{"without the option the full value must match", nil, `White "fischer"`, []string{"short"}},
+		{"without the option the start of the value must match", nil, `White "sky, b"`, []string{}},
 		{"with the option a part of the value matches", []string{"-tagsubstr"}, `White "fischer"`, []string{"full", "short"}},
 		{"a part in the middle matches", []string{"-tagsubstr"}, `White = "SKY, B"`, []string{"other"}},
 		{"a text that is in no value matches nothing", []string{"-tagsubstr"}, `White "Tal"`, []string{}},
-		{"not equal still compares the full value", []string{"-tagsubstr"}, `White != "Fischer"`, []string{"full", "other"}},
+		{"not equal leaves out the games with this part", []string{"-tagsubstr"}, `White != "SKY, B"`, []string{"full", "short"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

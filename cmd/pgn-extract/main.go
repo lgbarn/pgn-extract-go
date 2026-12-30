@@ -495,20 +495,16 @@ func setupGameFilter() *matching.GameFilter {
 	}
 
 	// Add individual filter criteria
-	if *playerFilter != "" {
-		filter.AddPlayerFilter(*playerFilter)
-	}
-	if *whiteFilter != "" {
-		filter.AddWhiteFilter(*whiteFilter)
-	}
-	if *blackFilter != "" {
-		filter.AddBlackFilter(*blackFilter)
-	}
-	if *ecoFilter != "" {
-		filter.AddECOFilter(*ecoFilter)
-	}
-	if *resultFilter != "" {
-		filter.AddResultFilter(*resultFilter)
+	filter.AddPlayerFilter(*playerFilter...)
+	filter.AddWhiteFilter(*whiteFilter...)
+	filter.AddBlackFilter(*blackFilter...)
+	filter.AddAnnotatorFilter(*annotatorFilter...)
+	filter.AddECOFilter(*ecoFilter...)
+	filter.AddResultFilter(*resultFilter...)
+	filter.AddHashCodeFilter(*hashCodeFilter...)
+	if err := filter.AddDateFilters(*dateFilter...); err != nil {
+		fmt.Fprintf(os.Stderr, "Error: -Td %v\n", err)
+		os.Exit(1)
 	}
 	if *fenFilter != "" {
 		if err := filter.AddFENFilter(*fenFilter); err != nil {
