@@ -105,7 +105,7 @@ type Config struct {
 
 	// Split options
 	SplitVariants   bool
-	SplitDepthLimit uint
+	SplitDepthLimit int // The depth of the variations to split, or 0 for all variations
 
 	// Consistency checks
 	SuppressRedundantEPInfo bool // Leave out an en passant square of a FEN where no pawn can capture

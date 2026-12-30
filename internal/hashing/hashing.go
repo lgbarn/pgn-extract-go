@@ -5,6 +5,7 @@ import (
 	"hash/fnv"
 	"io"
 	"maps"
+	"math"
 	"slices"
 
 	"github.com/lgbarn/pgn-extract-go/internal/chess"
@@ -18,7 +19,7 @@ type DuplicateChecker interface {
 	// and ThreadSafeDuplicateDetector read the final position and the
 	// CumulativeHashValue that the replay sets. PlyDepthChecker replays the game itself
 	// and ignores the board.
-	// Returns true if the game is a duplicate.
+	// Returns true if the game is a duplicate, and then also sets its FirstFile.
 	CheckAndAdd(game *chess.Game, board *chess.Board) bool
 	// DuplicateCount returns the number of duplicates detected.
 	DuplicateCount() int
@@ -41,6 +42,7 @@ type GameSignature struct {
 	MoveCount int
 	WeakHash  chess.HashCode
 	Content   uint64 // hash of the position sequence, or of the tags without moves
+	File      string // name of the input file
 }
 
 // NewDuplicateDetector creates a new duplicate detector.
@@ -71,6 +73,7 @@ func (d *DuplicateDetector) CheckAndAdd(game *chess.Game, board *chess.Board) bo
 		MoveCount: moveCount,
 		WeakHash:  weakHash,
 		Content:   contentHash(game),
+		File:      game.SourceFile,
 	}
 	hash ^= sig.Content // table key
 
@@ -79,6 +82,7 @@ func (d *DuplicateDetector) CheckAndAdd(game *chess.Game, board *chess.Board) bo
 		for _, existingSig := range existing {
 			if d.signaturesMatch(sig, existingSig) {
 				d.duplicateCount++
+				game.FirstFile = existingSig.File
 				return true
 			}
 		}
@@ -202,15 +206,18 @@ func (gh *GameHasher) hashMoveSequence(game *chess.Game) uint64 {
 // one ply. A game that ends before that ply is compared by its final position.
 type PlyDepthChecker struct {
 	depth          int
-	seen           map[uint64]struct{} // Position hashes
+	seen           map[uint64]string // The file with the first game for each position hash
 	duplicateCount int
 	maxCapacity    int // 0 = unlimited
 }
 
-// NewPlyDepthChecker creates a checker for the position after depth plies.
-// maxCapacity of 0 means unlimited capacity.
+// NewPlyDepthChecker creates a checker for the position after depth plies. A depth of 0
+// means the final position. maxCapacity of 0 means unlimited capacity.
 func NewPlyDepthChecker(depth, maxCapacity int) *PlyDepthChecker {
-	return &PlyDepthChecker{depth: depth, seen: make(map[uint64]struct{}), maxCapacity: maxCapacity}
+	if depth == 0 {
+		depth = math.MaxInt
+	}
+	return &PlyDepthChecker{depth: depth, seen: make(map[uint64]string), maxCapacity: maxCapacity}
 }
 
 // CheckAndAdd replays the game to the configured ply and checks that position.
@@ -222,12 +229,13 @@ func (c *PlyDepthChecker) CheckAndAdd(game *chess.Game, _ *chess.Board) bool {
 	}
 
 	hash := GenerateZobristHash(board)
-	if _, duplicate := c.seen[hash]; duplicate {
+	if file, duplicate := c.seen[hash]; duplicate {
 		c.duplicateCount++
+		game.FirstFile = file
 		return true
 	}
 	if c.maxCapacity <= 0 || len(c.seen) < c.maxCapacity {
-		c.seen[hash] = struct{}{}
+		c.seen[hash] = game.SourceFile
 	}
 	return false
 }

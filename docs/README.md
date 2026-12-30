@@ -563,6 +563,18 @@ Remove variations (alternative move sequences):
 pgn-extract -V games.pgn
 ```
 
+Write each variation as a separate game, for example for a program that cannot read variations:
+
+```bash
+# All variations
+pgn-extract --splitvariants games.pgn
+
+# Only the variations of the main line, not the variations in them
+pgn-extract --splitvariants 1 games.pgn
+```
+
+A game from a variation has the tags of the original game and starts with the moves before the variation. The result of the original game does not belong to a variation, so the result of the new game is `*`. If the variation ends with its own result, the new game has this result.
+
 Remove game results from the move text:
 
 ```bash
@@ -683,6 +695,43 @@ pgn-extract -D -d duplicates.pgn games.pgn
 ```
 
 This outputs unique games to stdout (or `-o` file) and duplicates to the specified file.
+
+If the program reads more than one file, two comments before the moves of a duplicate name its file and the file with the first copy, for example `{From: b.pgn} {First found in: a.pgn}`. Add `-C` to leave out all comments.
+
+### Compare with Other Files
+
+Leave out the games that you already have in another file:
+
+```bash
+pgn-extract -D -c collection.pgn -o new.pgn games.pgn
+```
+
+For more than one file, write a list of the files, with one name on each line:
+
+```bash
+# files.txt has the lines classic.pgn and blitz.pgn
+pgn-extract -D -c files.txt -o new.pgn games.pgn
+```
+
+A file is not a list if its name ends in `.pgn` or if it has PGN tags. The program then reads its games.
+
+### Compare Positions
+
+`--fuzzydepth` compares one position instead of all moves, so it also finds games that reach the position with other moves:
+
+```bash
+# Only the first game with each position after 20 half-moves
+pgn-extract -D --fuzzydepth 20 games.pgn
+
+# Only the first game with each last position
+pgn-extract -D --fuzzydepth 0 games.pgn
+```
+
+The program compares a game that is shorter than the depth by its last position.
+
+### Memory
+
+The table of the games stays in memory. It needs about 130 bytes for each different game, so 130 MB for one million games. The C version can store this table in a file with `-Z`. For its commands, the program accepts `-Z`, but the option has no effect.
 
 ### Example Workflow
 
@@ -1011,21 +1060,30 @@ pgn-extract -# 1000 -o output.pgn games.pgn
 # Creates: output_1.pgn, output_2.pgn, ...
 ```
 
-With `-J`, the split files have the `.json` extension. Use `--splitpattern` for different names, for example `--splitpattern "%s_%03d.pgn"`.
+The first file has the number 1. Choose another number after a comma, for example to continue the files of an earlier run:
 
-With `-a`, a run adds its games to existing split files. It starts again at file number 1, so a file can then hold more games than the `-#` value.
+```bash
+pgn-extract -# 1000,25 -o output.pgn games.pgn
+# Creates: output_25.pgn, output_26.pgn, ...
+```
+
+The extension of the split files shows their content: `.pgn`, `.json` with `-J`, and `.fen`, `.epd` or `.cm` with these formats of `-W`. Use `--splitpattern` for different names, for example `--splitpattern "%s_%03d.pgn"`.
+
+With `-a`, a run adds its games to existing split files. It starts again at the first number, so a file can then hold more games than the `-#` value.
 
 ### Split by ECO Code
 
 Organize games by opening classification:
 
 ```bash
-# Split by ECO code. The level is 1 (A-E), 2 (A0-E9) or 3 (A00-E99)
+# The level is the number of characters: 1 (A-E), 2 (A0-E9) or 3 (A00-E99)
 pgn-extract -E 3 -e eco.pgn -o output.pgn games.pgn
 # Creates: output_B20.pgn, output_C65.pgn, ...
 ```
 
-Games without a valid ECO code go to `output_unknown.pgn`.
+Games without a valid ECO code go to `output_unknown.pgn`. Some databases divide the codes further, such as `B12j1`. For these codes, use a level from 4 to 10.
+
+`-E` cannot be used together with `-#`.
 
 ### Limiting Output
 
@@ -1214,9 +1272,9 @@ pgn-extract --fixable --validate -o verified.pgn dirty.pgn
 | `-w <n>` | Maximum line length (default: 80) |
 | `-W <format>` | Output format: san, lalg, halg, elalg, xlalg, xolalg, xlalgc, xolalgc, uci, epd, fen, cm or source. See [Move Notation Formats](#move-notation-formats) |
 | `-J` | Output in JSON format |
-| `-# <n>` | Split output into files of n games each |
+| `-# <n>` | Split output into files of n games each. A second number, such as `-# 250,100`, is the number of the first file |
 | `--splitpattern <pattern>` | File names for `-#`: `%s` is the base name and `%d` the file number (default: `%s_%d.pgn`) |
-| `-E <level>` | Split output by ECO code: 1 (A-E), 2 (A0-E9) or 3 (A00-E99) |
+| `-E <level>` | Split output by the first characters of the ECO code: 1 (A-E), 2 (A0-E9), 3 (A00-E99), or 4 to 10 for longer codes such as `B12j1` |
 | `--eco-max-handles <n>` | Number of files that `-E` keeps open at the same time (default: 128) |
 | `-l <file>` | Write log to file |
 | `-L <file>` | Append log to file |
@@ -1249,14 +1307,14 @@ pgn-extract --fixable --validate -o verified.pgn dirty.pgn
 | `--nofauxep` | Leave out the en passant square of a FEN if no pawn can capture there |
 | `--fixresulttags` | Correct a Result tag that disagrees with checkmate, stalemate or insufficient material on the board, or with the result after the moves |
 | `--fixtagstrings` | Fix malformed tag strings |
-| `--splitvariants` | Output each variation as a separate game |
+| `--splitvariants` | Output each variation as a separate game. With a depth, such as `--splitvariants 1`, only the variations to this depth |
 | `--chess960` | Write castling as in Chess960. In `-W uci` the king moves to its own rook, which Chess960 games have without the option. A FEN names the files of the rooks, such as `HAha` |
 
 ### Shortening Games
 
 | Flag | Description |
 |------|-------------|
-| `--dropply <n>` | Leave out the first n half-moves |
+| `--dropply <n>` | Leave out the first n half-moves. A negative number keeps only the last half-moves: `--dropply -1` keeps the last one, and `--dropply -100` the last 100, or the complete game if it is shorter |
 | `--startply <n>` | Start at half-move n |
 | `--dropbefore <text>` | Leave out the moves before the first move whose comment contains this text |
 | `--plylimit <n>` | Output only the first n half-moves (after `--dropply`, `--startply` or `--dropbefore`) |
@@ -1380,11 +1438,12 @@ If a game loses its first moves, its `FEN` tag has the new start position. The p
 | Flag | Description |
 |------|-------------|
 | `-D` | Suppress duplicate games |
-| `-d <file>` | Write duplicates to file |
+| `-d <file>` | Write duplicates to file. If the program reads more than one file, comments name the file of the game and the file with the first copy |
 | `-U` | Output only duplicate games |
-| `-c <file>` | Check against games in file (don't output those) |
-| `--fuzzydepth <n>` | Two games are duplicates if they have the same position after n half-moves (with `-D`, `-d`, `-U` or `-c`) |
+| `-c <file>` | Check against games in file (don't output those). The file is a PGN file, or a list of PGN files with one name on each line |
+| `--fuzzydepth <n>` | Two games are duplicates if they have the same position after n half-moves, or the same last position for 0 (with `-D`, `-d`, `-U` or `-c`) |
 | `--duplicate-capacity <n>` | Remember at most n different games, to limit the memory (default: 0, no limit). The program does not find duplicates of the other games |
+| `-Z` | No effect. In the C version, the table of the games is then in a file. Here it always stays in memory |
 
 ### ECO Classification
 
@@ -1406,8 +1465,31 @@ If a game loses its first moves, its `FEN` tag has the new start position. The p
 | `-A <file>` | Read options from this file. A line can have more than one option, and `#` starts a comment line |
 | `--nestedcomments` | Read comments that contain other comments, such as `{a {b} c}` |
 | `-s` | Silent mode (no statistics) |
+| `--summary` | Print the number of games at the end, also with `-s` or `-r` |
 | `-h` | Show help |
 | `--version` | Show version |
+
+### Long Names
+
+These options have a second name, as in the C version:
+
+| Flag | Description |
+|------|-------------|
+| `--50` | Same as `--fifty` |
+| `--append <file>` | Same as `-a -o <file>` |
+| `--checkfile <file>` | Same as `-c` |
+| `--duplicates <file>` | Same as `-d` |
+| `--json` | Same as `-J` |
+| `--linelength <n>` | Same as `-w` |
+| `--nocomments` | Same as `-C` |
+| `--noduplicates` | Same as `-D` |
+| `--nonags` | Same as `-N` |
+| `--nounique` | Same as `-U` |
+| `--novars` | Same as `-V` |
+| `--output <file>` | Same as `-o` |
+| `--quiet` | Same as `-s` |
+| `--seven` | Same as `-7` |
+| `--seventyfive` | Same as `--75` |
 
 ---
 

@@ -22,6 +22,10 @@ type DuplicateConfig struct {
 	// DuplicateFile is the output stream for duplicate games
 	DuplicateFile io.Writer
 
+	// NameFiles adds comments to the games in DuplicateFile: the name of their input file, and
+	// of the file with the first copy
+	NameFiles bool
+
 	// MaxCapacity is the maximum number of hash table entries for duplicate detection
 	// 0 means unlimited capacity
 	MaxCapacity int
