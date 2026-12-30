@@ -93,10 +93,8 @@ func (s *JSONStream) Close() error {
 // GameToJSON converts a chess game to JSON format.
 func GameToJSON(game *chess.Game, cfg *config.Config) *JSONGame {
 	jg := &JSONGame{
-		Tags: copyTags(game.Tags, cfg.Output),
-	}
-	if cfg.Output.KeepComments {
-		jg.Comments = appendComments(nil, game.PrefixComment, cfg)
+		Tags:     copyTags(game.Tags, cfg.Output),
+		Comments: commentsBeforeMoves(game, cfg),
 	}
 
 	// Get starting position

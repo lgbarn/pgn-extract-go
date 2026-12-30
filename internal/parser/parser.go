@@ -2,6 +2,7 @@ package parser
 
 import (
 	"io"
+	"slices"
 	"strings"
 
 	"github.com/lgbarn/pgn-extract-go/internal/chess"
@@ -16,6 +17,7 @@ const maxVariationDepth = 500
 type Parser struct {
 	lexer        *Lexer
 	currentToken *Token
+	lastLine     uint             // Line on which the token before currentToken ends
 	ravDepth     int              // Current parseVariant recursion depth
 	nextComments []*chess.Comment // Comments that belong to the next game
 	cfg          *config.Config
@@ -35,6 +37,7 @@ func NewParser(r io.Reader, cfg *config.Config) *Parser {
 
 // nextToken gets the next token from the lexer.
 func (p *Parser) nextToken() {
+	p.lastLine = p.lexer.LineNumber()
 	p.currentToken = p.lexer.NextToken()
 }
 
@@ -73,7 +76,10 @@ func (p *Parser) ParseGame() (*chess.Game, error) {
 	game.PrefixComment = append(game.PrefixComment, comments...)
 
 	// Parse result
-	game.EndLine = p.lexer.LineNumber()
+	game.EndLine = p.lastLine
+	if p.currentToken.Type == TerminatingResult {
+		game.EndLine = p.currentToken.Line
+	}
 	result := p.parseGameResult(game)
 
 	// Store result in tags if not present
@@ -241,6 +247,15 @@ func (p *Parser) skipToMove() []*chess.Comment {
 		}
 		p.nextToken()
 	}
+}
+
+// insertCommentsBehind puts comments directly behind a move, before its NAGs and other comments.
+func insertCommentsBehind(move *chess.Move, comments []*chess.Comment) {
+	if len(move.NAGs) > 0 {
+		move.NAGs = slices.Insert(move.NAGs, 0, &chess.NAG{Comments: comments})
+		return
+	}
+	move.Comments = append(comments, move.Comments...)
 }
 
 // addCommentsAfter adds comments after a move and all of its variations.
@@ -417,6 +432,10 @@ func (p *Parser) parseVariant() *chess.Variation {
 	variation := &chess.Variation{PrefixComment: comments, Moves: moves}
 	if variation.Moves == nil {
 		p.lexer.report("Missing move list in variation.")
+	} else if p.cfg.LichessCommentFix && len(comments) > 0 {
+		// A study on lichess.org loses a comment before the first move of a variation
+		variation.PrefixComment = nil
+		insertCommentsBehind(moves, comments)
 	}
 
 	// Attach result and trailing comments to last move

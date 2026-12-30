@@ -164,6 +164,8 @@ These are the most important options. The [guide](docs/README.md#command-referen
 | `--noclocks` | Strip clock annotations (`[%clk ...]`) from comments |
 | `--nomovenumbers` | Don't output move numbers |
 | `--nochecks` | Don't output check and mate signs (`+` and `#`) |
+| `--commentlines` | Write each comment on its own line |
+| `--lichesscommentfix` | Move the comments at the start of a variation behind its first move |
 
 ### Filtering Options
 
@@ -249,6 +251,10 @@ These are the most important options. The [guide](docs/README.md#command-referen
 | Flag | Description |
 |------|-------------|
 | `--plycount` | Add PlyCount tag |
+| `--totalplycount` | Add a TotalPlyCount tag, which also counts the moves in variations |
+| `--addelotags file` | Add WhiteElo and BlackElo tags from lines with a name, a tab and a rating |
+| `--addfideidtags file` | Add WhiteFideId and BlackFideId tags from lines with a name, a tab and a FIDE number |
+| `--linenumbers marker` | Add a comment with the first and the last line of the game in its input file, such as `{marker:1:20}` |
 | `-F` | Add the FEN of the final position as a comment (`finalFEN` field with `-J`). `-F=text` replaces the comments with this text by the FEN of their position |
 | `--fencomments` | Add a FEN comment after each move (`fen` field with `-J`) |
 | `--fencommentformat text` | Form of the comments with a FEN, such as `[%s]` |
