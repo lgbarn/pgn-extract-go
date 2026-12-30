@@ -108,7 +108,7 @@ type Config struct {
 
 	// Consistency checks
 	RejectInconsistentResults bool
-	SuppressRedundantEPInfo   bool
+	SuppressRedundantEPInfo   bool // Leave out an en passant square of a FEN where no pawn can capture
 	DeleteSameSetup           bool
 
 	// Current file type

@@ -249,8 +249,13 @@ These are the most important options. The [guide](docs/README.md#command-referen
 | Flag | Description |
 |------|-------------|
 | `--plycount` | Add PlyCount tag |
+| `-F` | Add the FEN of the final position as a comment (`finalFEN` field with `-J`). `-F=text` replaces the comments with this text by the FEN of their position |
 | `--fencomments` | Add a FEN comment after each move (`fen` field with `-J`) |
+| `--fencommentformat text` | Form of the comments with a FEN, such as `[%s]` |
+| `--evaluation` | Add a simple evaluation after each move (`evaluation` field with `-J`) |
 | `--hashcomments` | Add the position hash after each move (`hash` field with `-J`) |
+| `--nofauxep` | Leave out the en passant square of a FEN if no pawn can capture there |
+| `--addfencastling` | Add castling rights to a FEN tag that has none |
 | `--addhashcode` | Add HashCode tag |
 
 ### Tag Management

@@ -31,10 +31,9 @@ type GameAnalysis struct {
 // DrawPosition is a position after 50 moves without a capture or pawn move, or a position
 // that occurs for the third time or more often.
 type DrawPosition struct {
-	Move          *chess.Move // the last move before the position
-	FEN           string
-	HalfmoveClock uint
-	Count         int // how often the position occurred
+	Move  *chess.Move // the last move before the position
+	Board *chess.Board
+	Count int // how often the position occurred
 }
 
 // FiftyMoveTriggered returns true if the game triggered the fifty-move rule.
@@ -100,9 +99,7 @@ func AnalyzeGame(game *chess.Game) (*chess.Board, *GameAnalysis) {
 		sequence = addToSequence(sequence, posHash)
 
 		if board.HalfmoveClock >= 100 || positionCount[posHash] >= 3 {
-			analysis.DrawPositions = append(analysis.DrawPositions, DrawPosition{
-				Move: move, FEN: engine.BoardToFEN(board), HalfmoveClock: board.HalfmoveClock, Count: positionCount[posHash],
-			})
+			analysis.DrawPositions = append(analysis.DrawPositions, DrawPosition{Move: move, Board: board.Copy(), Count: positionCount[posHash]})
 		}
 
 		// 3-fold repetition

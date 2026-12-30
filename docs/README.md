@@ -331,7 +331,7 @@ pgn-extract -H 823c9b50fd114196 games.pgn
 pgn-extract -Tf "*/*/*/*/???PP*/*/*/*" --markmatches "center" games.pgn
 ```
 
-A game in the output can then start with `1. e4 e6 2. d4 {center} d5`. The text `FEN` stands for the FEN of the position. The option also marks the positions for `-y`, `-z`, `--piececount`, `--fifty`, `--75`, `--repetition` and `--repetition5`, but not for CQL queries.
+A game in the output can then start with `1. e4 e6 2. d4 {center} 2... d5`. The text `FEN` stands for the FEN of the position. The option also marks the positions for `-y`, `-z`, `--piececount`, `--fifty`, `--75`, `--repetition` and `--repetition5`, but not for CQL queries.
 
 ### By Game Ending
 
@@ -573,6 +573,51 @@ Write the moves without move numbers, or without the signs `+` and `#` for check
 ```bash
 pgn-extract --nomovenumbers --nochecks games.pgn
 ```
+
+A black move has a number if a comment or a variation stands before it: `1. e4 {comment} 1... e5`.
+
+### Position Comments
+
+Add the FEN of the last position to each game as a comment:
+
+```bash
+pgn-extract -F games.pgn
+```
+
+These options add a comment after each move, also in the variations:
+
+```bash
+# The FEN of the position
+pgn-extract --fencomments games.pgn
+
+# A simple evaluation of the position
+pgn-extract --evaluation games.pgn
+
+# The Polyglot hash code of the position
+pgn-extract --hashcomments games.pgn
+```
+
+`--evaluation` adds the values of the pieces (pawn 1, knight 3, bishop 3, rook 5, queen 9) and 0.1 for each legal move, for White minus Black. After `1. e4` the evaluation is `1.00`, because White has 30 legal moves and Black 20. It does not look ahead as a chess engine does.
+
+`-F=diagram` replaces each comment `{diagram}` by the FEN of its position. You can use any other text:
+
+```bash
+pgn-extract -F=diagram games.pgn
+```
+
+`--fencommentformat` changes the form of a comment with a FEN. `%s` stands for the FEN, and `%%` for a percent sign:
+
+```bash
+# Comments such as {[%fen 4k3/8/8/8/8/8/8/4K3 w - - 0 1]}
+pgn-extract -F --fencommentformat "[%%fen %s]" games.pgn
+```
+
+`-C` removes the comments of the input, but not the comments of these options. An illegal move ends them, because the program does not know the later positions.
+
+Two options change each FEN that the program writes:
+
+- `--nofauxep` leaves out the en passant square if no pawn can capture there.
+- `--chess960` writes the files of the rooks for the castling rights, for example `HAha` for `KQkq` (Shredder-FEN).
 
 ### Line Length
 
@@ -1050,6 +1095,14 @@ This fixes:
 - **Whitespace**: Trims leading/trailing spaces from tag values
 - **Control characters**: Removes non-printable characters from tags
 
+#### Castling Rights in a FEN Tag
+
+Some programs write a `FEN` tag without castling rights, although the players castle later. `--addfencastling` adds the rights if the tag has none, for each king and rook on the squares of the usual start position:
+
+```bash
+pgn-extract --addfencastling games.pgn
+```
+
 ### Combining Options
 
 Use `--fixable` with `--strict` to fix what can be fixed, then validate:
@@ -1112,19 +1165,23 @@ pgn-extract --fixable --validate -o verified.pgn dirty.pgn
 |------|-------------|
 | `-C` | Don't output comments |
 | `-N` | Don't output NAGs |
-| `-V` | Don't output variations |
+| `-V` | Don't output variations. The comments after a variation stay |
 | `--noresults` | Don't output results in moves |
 | `--noclocks` | Strip clock annotations (`[%clk ...]`) from comments |
 | `--nomovenumbers` | Don't output move numbers |
 | `--nochecks` | Don't output check and mate signs (`+` and `#`) |
 | `--plycount` | Add PlyCount tag to games |
 | `--addhashcode` | Add HashCode tag to games |
-| `--fencomments` | Add FEN position as comment after each move (`fen` field with `-J`) |
-| `--hashcomments` | Add position hash as comment after each move (`hash` field with `-J`) |
+| `-F` | Add the FEN of the final position as a comment (`finalFEN` field with `-J`). `-F=TEXT` replaces the comments that have this text by the FEN of their position |
+| `--fencomments` | Add the FEN after each move as a comment (`fen` field with `-J`) |
+| `--fencommentformat <text>` | Form of the comments of `-F` and `--fencomments`. `%s` stands for the FEN and `%%` for a percent sign |
+| `--evaluation` | Add a simple evaluation after each move as a comment (`evaluation` field with `-J`) |
+| `--hashcomments` | Add the position hash after each move as a comment (`hash` field with `-J`) |
+| `--nofauxep` | Leave out the en passant square of a FEN if no pawn can capture there |
 | `--fixresulttags` | Correct a Result tag that disagrees with checkmate or stalemate on the board, or with the result after the moves |
 | `--fixtagstrings` | Fix malformed tag strings |
 | `--splitvariants` | Output each variation as a separate game |
-| `--chess960` | Write castling in `-W uci` as in Chess960: the king moves to its own rook. Chess960 games have this form without the option |
+| `--chess960` | Write castling as in Chess960. In `-W uci` the king moves to its own rook, which Chess960 games have without the option. A FEN names the files of the rooks, such as `HAha` |
 
 ### Shortening Games
 
@@ -1145,6 +1202,7 @@ If a game loses its first moves, its `FEN` tag has the new start position.
 | `--strict` | Only output games that parse without errors (all 7 required tags present) |
 | `--validate` | Verify all moves are legal, skip games with illegal moves |
 | `--fixable` | Fix common issues (missing tags, result and date formats, spaces and control characters in tags) |
+| `--addfencastling` | Add castling rights to a `FEN` tag that has none, for each king and rook on its usual start square |
 
 ### Filtering Options
 
@@ -1437,10 +1495,10 @@ pgn-extract --stopafter 10 --checkmate games.pgn
 
 ### Add Analysis Annotations
 
-Add FEN positions as comments for engine analysis:
+Add the FEN and a simple evaluation after each move:
 
 ```bash
-pgn-extract --fencomments games.pgn > annotated.pgn
+pgn-extract --fencomments --evaluation games.pgn > annotated.pgn
 ```
 
 ### Report Errors
