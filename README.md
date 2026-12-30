@@ -177,6 +177,8 @@ These are the most important options. The [guide](docs/README.md#command-referen
 | `-S` | Use Soundex for player name matching |
 | `--tagsubstr` | Match tag values as substring |
 | `--stopafter N` | Stop after matching N games |
+| `--selectonly list` | Output only the matched games with these numbers, for example `1:10,15` |
+| `--nonmatching file` | Write the games that don't match to this file |
 
 ### Game Feature Filters
 

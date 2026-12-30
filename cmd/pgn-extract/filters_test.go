@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"reflect"
 	"testing"
 
 	"github.com/lgbarn/pgn-extract-go/internal/chess"
@@ -125,16 +126,16 @@ func TestMatchedCountOperations(t *testing.T) {
 
 func TestParseGameNumbers(t *testing.T) {
 	tests := []struct {
-		name     string
-		input    string
-		wantKeys []int
-		wantLen  int
+		name  string
+		input string
+		want  gameNumbers
 	}{
-		{"empty string", "", nil, 0},
-		{"single value", "5", []int{5}, 1},
-		{"multiple values", "1,2,3", []int{1, 2, 3}, 3},
-		{"with whitespace", " 1 , 2 , 3 ", []int{1, 2, 3}, 3},
-		{"duplicates", "1,1,2", []int{1, 2}, 2},
+		{"empty string", "", nil},
+		{"single value", "5", gameNumbers{{5, 5}}},
+		{"multiple values", "1,2,3", gameNumbers{{1, 1}, {2, 2}, {3, 3}}},
+		{"range", "2:10", gameNumbers{{2, 10}}},
+		{"range and value", "2:10,1", gameNumbers{{2, 10}, {1, 1}}},
+		{"with whitespace", " 1 , 2:3 ", gameNumbers{{1, 1}, {2, 3}}},
 	}
 
 	for _, tt := range tests {
@@ -143,13 +144,8 @@ func TestParseGameNumbers(t *testing.T) {
 			if err != nil {
 				t.Fatalf("parseGameNumbers(%q) error: %v", tt.input, err)
 			}
-			if len(got) != tt.wantLen {
-				t.Errorf("parseGameNumbers(%q) has %d entries; want %d", tt.input, len(got), tt.wantLen)
-			}
-			for _, k := range tt.wantKeys {
-				if !got[k] {
-					t.Errorf("parseGameNumbers(%q) missing key %d", tt.input, k)
-				}
+			if !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("parseGameNumbers(%q) = %v; want %v", tt.input, got, tt.want)
 			}
 		})
 	}
@@ -161,10 +157,11 @@ func TestParseGameNumbersRejectsOtherText(t *testing.T) {
 		input string
 		want  string
 	}{
-		{"word in the list", "1,abc,3", `"abc" is not a game number`},
-		{"negative number", "-1,2", `"-1" is not a game number`},
-		{"zero", "0", `"0" is not a game number`},
-		{"empty item", "1,,2", `"" is not a game number`},
+		{"word in the list", "1,abc,3", `"abc" is not a game number or a range such as 1:10`},
+		{"negative number", "-1,2", `"-1" is not a game number or a range such as 1:10`},
+		{"zero", "0", `"0" is not a game number or a range such as 1:10`},
+		{"range that starts with zero", "0:3", `"0:3" is not a game number or a range such as 1:10`},
+		{"empty item", "1,,2", `"" is not a game number or a range such as 1:10`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -311,54 +308,6 @@ func TestCheckMoveBounds(t *testing.T) {
 			}
 		})
 	}
-}
-
-func TestCheckGamePosition(t *testing.T) {
-	oldSelectOnly := selectOnlySet
-	oldSkipMatching := skipMatchingSet
-	defer func() {
-		selectOnlySet = oldSelectOnly
-		skipMatchingSet = oldSkipMatching
-	}()
-
-	t.Run("both empty returns true", func(t *testing.T) {
-		selectOnlySet = nil
-		skipMatchingSet = nil
-		if !checkGamePosition(1) {
-			t.Error("expected true when both sets empty")
-		}
-	})
-
-	t.Run("selectOnly includes position", func(t *testing.T) {
-		selectOnlySet = map[int]bool{1: true, 3: true, 5: true}
-		skipMatchingSet = nil
-		if !checkGamePosition(3) {
-			t.Error("expected true for position in selectOnlySet")
-		}
-		if checkGamePosition(2) {
-			t.Error("expected false for position not in selectOnlySet")
-		}
-	})
-
-	t.Run("skipMatching excludes position", func(t *testing.T) {
-		selectOnlySet = nil
-		skipMatchingSet = map[int]bool{2: true, 4: true}
-		if !checkGamePosition(1) {
-			t.Error("expected true for position not in skipMatchingSet")
-		}
-		if checkGamePosition(2) {
-			t.Error("expected false for position in skipMatchingSet")
-		}
-	})
-
-	t.Run("selectOnly takes precedence over skipMatching", func(t *testing.T) {
-		selectOnlySet = map[int]bool{1: true}
-		skipMatchingSet = map[int]bool{1: true}
-		// selectOnly is checked first due to len > 0
-		if !checkGamePosition(1) {
-			t.Error("expected true: selectOnly takes precedence")
-		}
-	})
 }
 
 func TestCountPieces(t *testing.T) {
@@ -1159,108 +1108,25 @@ func TestTruncateMoves(t *testing.T) {
 	})
 }
 
-func TestInitSelectionSets(t *testing.T) {
-	oldSelectOnly := *selectOnly
-	oldSkipMatching := *skipMatching
-	oldPlyRange := *plyRange
-	oldMoveRange := *moveRange
-	oldSelectOnlySet := selectOnlySet
-	oldSkipMatchingSet := skipMatchingSet
-	oldParsedPlyRange := parsedPlyRange
-	oldParsedMoveRange := parsedMoveRange
+func TestInitSelectionReadsTheRanges(t *testing.T) {
+	oldPlyRange, oldMoveRange := *plyRange, *moveRange
+	oldParsedPlyRange, oldParsedMoveRange := parsedPlyRange, parsedMoveRange
 	defer func() {
-		*selectOnly = oldSelectOnly
-		*skipMatching = oldSkipMatching
-		*plyRange = oldPlyRange
-		*moveRange = oldMoveRange
-		selectOnlySet = oldSelectOnlySet
-		skipMatchingSet = oldSkipMatchingSet
-		parsedPlyRange = oldParsedPlyRange
-		parsedMoveRange = oldParsedMoveRange
+		*plyRange, *moveRange = oldPlyRange, oldMoveRange
+		parsedPlyRange, parsedMoveRange = oldParsedPlyRange, oldParsedMoveRange
 	}()
+	*plyRange, *moveRange = "10-20", "5-15"
 
-	t.Run("populates selectOnlySet", func(t *testing.T) {
-		*selectOnly = "1,3,5"
-		*skipMatching = ""
-		*plyRange = ""
-		*moveRange = ""
-		selectOnlySet = nil
-		skipMatchingSet = nil
-		if err := initSelectionSets(); err != nil {
-			t.Fatalf("initSelectionSets: %v", err)
-		}
-		if len(selectOnlySet) != 3 {
-			t.Errorf("selectOnlySet has %d entries; want 3", len(selectOnlySet))
-		}
-		if !selectOnlySet[1] || !selectOnlySet[3] || !selectOnlySet[5] {
-			t.Errorf("selectOnlySet missing expected values: %v", selectOnlySet)
-		}
-	})
+	if err := initSelection(); err != nil {
+		t.Fatal(err)
+	}
 
-	t.Run("populates skipMatchingSet", func(t *testing.T) {
-		*selectOnly = ""
-		*skipMatching = "2,4"
-		*plyRange = ""
-		*moveRange = ""
-		selectOnlySet = nil
-		skipMatchingSet = nil
-		if err := initSelectionSets(); err != nil {
-			t.Fatalf("initSelectionSets: %v", err)
-		}
-		if len(skipMatchingSet) != 2 {
-			t.Errorf("skipMatchingSet has %d entries; want 2", len(skipMatchingSet))
-		}
-	})
-
-	t.Run("populates plyRange", func(t *testing.T) {
-		*selectOnly = ""
-		*skipMatching = ""
-		*plyRange = "10-20"
-		*moveRange = ""
-		selectOnlySet = nil
-		skipMatchingSet = nil
-		parsedPlyRange = [2]int{0, 0}
-		if err := initSelectionSets(); err != nil {
-			t.Fatalf("initSelectionSets: %v", err)
-		}
-		if parsedPlyRange != [2]int{10, 20} {
-			t.Errorf("parsedPlyRange = %v; want [10, 20]", parsedPlyRange)
-		}
-	})
-
-	t.Run("populates moveRange", func(t *testing.T) {
-		*selectOnly = ""
-		*skipMatching = ""
-		*plyRange = ""
-		*moveRange = "5-15"
-		selectOnlySet = nil
-		skipMatchingSet = nil
-		parsedMoveRange = [2]int{0, 0}
-		if err := initSelectionSets(); err != nil {
-			t.Fatalf("initSelectionSets: %v", err)
-		}
-		if parsedMoveRange != [2]int{5, 15} {
-			t.Errorf("parsedMoveRange = %v; want [5, 15]", parsedMoveRange)
-		}
-	})
-
-	t.Run("empty flags leave sets nil", func(t *testing.T) {
-		*selectOnly = ""
-		*skipMatching = ""
-		*plyRange = ""
-		*moveRange = ""
-		selectOnlySet = nil
-		skipMatchingSet = nil
-		if err := initSelectionSets(); err != nil {
-			t.Fatalf("initSelectionSets: %v", err)
-		}
-		if selectOnlySet != nil {
-			t.Error("expected nil selectOnlySet")
-		}
-		if skipMatchingSet != nil {
-			t.Error("expected nil skipMatchingSet")
-		}
-	})
+	if want := [2]int{10, 20}; parsedPlyRange != want {
+		t.Errorf("parsedPlyRange = %v; want %v", parsedPlyRange, want)
+	}
+	if want := [2]int{5, 15}; parsedMoveRange != want {
+		t.Errorf("parsedMoveRange = %v; want %v", parsedMoveRange, want)
+	}
 }
 
 func TestApplyValidation(t *testing.T) {

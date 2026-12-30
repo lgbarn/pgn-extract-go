@@ -4,6 +4,8 @@ package main
 import (
 	"errors"
 	"fmt"
+	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -15,22 +17,23 @@ import (
 	"github.com/lgbarn/pgn-extract-go/internal/processing"
 )
 
-// Parsed selection sets (initialized once at startup)
+// Parsed selection flags (initialized once at startup)
 var (
-	selectOnlySet   map[int]bool
-	skipMatchingSet map[int]bool
-	parsedPlyRange  [2]int // [min, max]
-	parsedMoveRange [2]int // [min, max]
+	selectedNumbers    gameNumbers // -selectonly
+	lastSelectedNumber int
+	skippedNumbers     gameNumbers // -skipmatching
+	parsedPlyRange     [2]int      // [min, max]
+	parsedMoveRange    [2]int      // [min, max]
 )
 
-// initSelectionSets parses the selection flags into sets for O(1) lookup.
-// It returns an error if a range flag is not valid.
-func initSelectionSets() error {
+// initSelection parses the selection flags. It returns an error if one is not valid.
+func initSelection() error {
 	var err error
-	if selectOnlySet, err = parseGameNumbers(*selectOnly); err != nil {
+	if selectedNumbers, err = parseGameNumbers(*selectOnly); err != nil {
 		return fmt.Errorf("invalid -selectonly %q: %w", *selectOnly, err)
 	}
-	if skipMatchingSet, err = parseGameNumbers(*skipMatching); err != nil {
+	lastSelectedNumber = selectedNumbers.last()
+	if skippedNumbers, err = parseGameNumbers(*skipMatching); err != nil {
 		return fmt.Errorf("invalid -skipmatching %q: %w", *skipMatching, err)
 	}
 	if *plyRange != "" {
@@ -46,22 +49,47 @@ func initSelectionSets() error {
 	return nil
 }
 
-// parseGameNumbers parses a comma-separated list of game numbers into a set.
-// An empty list gives a nil set.
-func parseGameNumbers(list string) (map[int]bool, error) {
+// gameNumbers is a list of ranges of game numbers, such as 1:10,15.
+type gameNumbers [][2]int
+
+// contains reports whether a range has the number.
+func (ranges gameNumbers) contains(number int) bool {
+	return slices.ContainsFunc(ranges, func(r [2]int) bool { return r[0] <= number && number <= r[1] })
+}
+
+// last returns the greatest number of the ranges, or 0 if there is no range.
+func (ranges gameNumbers) last() int {
+	last := 0
+	for _, r := range ranges {
+		last = max(last, r[1])
+	}
+	return last
+}
+
+// parseGameNumbers parses a comma-separated list of game numbers and ranges.
+// An empty text gives an empty list.
+func parseGameNumbers(list string) (gameNumbers, error) {
 	if list == "" {
 		return nil, nil
 	}
-	numbers := make(map[int]bool)
+	var ranges gameNumbers
 	for part := range strings.SplitSeq(list, ",") {
 		part = strings.TrimSpace(part)
-		n, err := strconv.Atoi(part)
-		if err != nil || n < 1 {
-			return nil, fmt.Errorf("%q is not a game number", part)
+		first, last, isRange := strings.Cut(part, ":")
+		if !isRange {
+			last = first
 		}
-		numbers[n] = true
+		low, lowErr := strconv.Atoi(first)
+		high, highErr := strconv.Atoi(last)
+		if lowErr != nil || highErr != nil || low < 1 {
+			return nil, fmt.Errorf("%q is not a game number or a range such as 1:10", part)
+		}
+		if low > high {
+			return nil, fmt.Errorf("the range %q ends before it starts", part)
+		}
+		ranges = append(ranges, [2]int{low, high})
 	}
-	return numbers, nil
+	return ranges, nil
 }
 
 // parseRange parses a range string like "20-40" into [min, max].
@@ -150,7 +178,7 @@ func applyFilters(game *chess.Game, ctx *ProcessingContext) FilterResult {
 		result.Matched = !result.Matched
 	}
 
-	if result.Matched {
+	if result.Matched || ctx.cfg.NonMatchingFile != nil {
 		addAnnotations(game, &result, ctx.cfg)
 	}
 
@@ -440,7 +468,7 @@ func checkRatingWinner(game *chess.Game) bool {
 	return true
 }
 
-// addAnnotations adds requested annotations to a matched game.
+// addAnnotations adds requested annotations to a game for output.
 func addAnnotations(game *chess.Game, result *FilterResult, cfg *config.Config) {
 	if cfg.Annotation.AddPlyCount {
 		game.Tags["PlyCount"] = strconv.Itoa(result.PlyCount)
@@ -477,7 +505,7 @@ func parseElo(s string) int {
 // Global state for stopAfter (atomic for thread safety)
 var matchedCount atomic.Int64
 
-// gamePositionCounter tracks the position of games being processed (1-indexed)
+// gamePositionCounter counts the games of all input files
 var gamePositionCounter atomic.Int64
 
 // IncrementMatchedCount atomically increments the matched game counter
@@ -495,18 +523,18 @@ func IncrementGamePosition() int64 {
 	return gamePositionCounter.Add(1)
 }
 
-// checkGamePosition checks if the game at the given position should be processed.
-// Returns true if the game should be processed, false if it should be skipped.
-func checkGamePosition(position int) bool {
-	// If selectOnly is specified, only include games at those positions
-	if len(selectOnlySet) > 0 {
-		return selectOnlySet[position]
+// gamesLeft returns how many more games the program can read with -gamelimit.
+func gamesLeft() int {
+	if *gameLimit == 0 {
+		return math.MaxInt
 	}
-	// If skipMatching is specified, exclude games at those positions
-	if len(skipMatchingSet) > 0 {
-		return !skipMatchingSet[position]
-	}
-	return true
+	return *gameLimit - int(gamePositionCounter.Load())
+}
+
+// isNumberSelected reports whether -selectonly and -skipmatching permit the output of
+// a game. The number counts the matched games.
+func isNumberSelected(number int) bool {
+	return (len(selectedNumbers) == 0 || selectedNumbers.contains(number)) && !skippedNumbers.contains(number)
 }
 
 // truncateMoves applies the -dropply, -startply, -dropbefore and -plylimit options.

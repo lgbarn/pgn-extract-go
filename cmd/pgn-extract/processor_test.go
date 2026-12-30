@@ -618,8 +618,7 @@ func resetGlobalState(t *testing.T) {
 	t.Helper()
 	matchedCount.Store(0)
 	gamePositionCounter.Store(0)
-	selectOnlySet = nil
-	skipMatchingSet = nil
+	selectedNumbers, lastSelectedNumber, skippedNumbers = nil, 0, nil
 	parsedPlyRange = [2]int{0, 0}
 	parsedMoveRange = [2]int{0, 0}
 }
@@ -1216,7 +1215,7 @@ func TestOutputGamesSequentialSelectOnly(t *testing.T) {
 	*quiet = true
 
 	// selectOnly=2 means only output the 2nd game
-	selectOnlySet = map[int]bool{2: true}
+	selectedNumbers, lastSelectedNumber = gameNumbers{{2, 2}}, 2
 
 	games := testutil.MustParseGames(t, threeGamePGN)
 	buf := &bytes.Buffer{}

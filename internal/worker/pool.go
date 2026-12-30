@@ -10,8 +10,9 @@ import (
 
 // WorkItem represents a game to be processed.
 type WorkItem struct {
-	Game  *chess.Game
-	Index int // Original index for tracking
+	Game     *chess.Game
+	Index    int  // Original index for tracking
+	Excluded bool // The game cannot match, because of its number in the input
 }
 
 // ProcessResult represents the result of processing a game.

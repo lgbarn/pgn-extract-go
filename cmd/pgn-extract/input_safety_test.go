@@ -53,6 +53,7 @@ func TestAnInputFileIsNotOverwritten(t *testing.T) {
 		{"output file is the CQL file", []string{"-cql-file", "DIR/query.cql", "-o", "DIR/query.cql", "DIR/in.pgn"}, "query.cql"},
 		{"output file is the argument file", []string{"-A", "DIR/args.txt", "-o", "DIR/args.txt", "DIR/in.pgn"}, "args.txt"},
 		{"duplicate file", []string{"-D", "-d", "DIR/in.pgn", "DIR/in.pgn"}, "in.pgn"},
+		{"file for games that do not match", []string{"--nonmatching", "DIR/in.pgn", "DIR/in.pgn"}, "in.pgn"},
 		{"log file", []string{"-l", "DIR/in.pgn", "DIR/in.pgn"}, "in.pgn"},
 		{"log file with append", []string{"-L", "DIR/in.pgn", "DIR/in.pgn"}, "in.pgn"},
 		{"game count split file", []string{"-#", "1", "-o", "DIR/out.pgn", "DIR/out_1.pgn"}, "out_1.pgn"},
