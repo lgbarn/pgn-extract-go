@@ -20,18 +20,24 @@ type Parser struct {
 	lastLine     uint             // Line on which the token before currentToken ends
 	ravDepth     int              // Current parseVariant recursion depth
 	nextComments []*chess.Comment // Comments that belong to the next game
+	commentLists pool[*chess.Comment]
 	cfg          *config.Config
 }
 
 // NewParser creates a new parser for the given reader.
 // If cfg is nil, a default config is created.
 func NewParser(r io.Reader, cfg *config.Config) *Parser {
+	return newParser(&blockReader{reader: r, buffer: make([]byte, blockSize)}, cfg)
+}
+
+func newParser(text input, cfg *config.Config) *Parser {
 	if cfg == nil {
 		cfg = config.NewConfig()
 	}
 	return &Parser{
-		lexer: NewLexer(r, cfg),
-		cfg:   cfg,
+		lexer:        newLexer(text, cfg),
+		commentLists: pool[*chess.Comment]{size: 64},
+		cfg:          cfg,
 	}
 }
 
@@ -101,6 +107,7 @@ func (p *Parser) ParseGame() (*chess.Game, error) {
 // follow it. A comment belongs to this game if it starts on the line of the
 // result or if no other game follows. Other comments belong to the next game.
 func (p *Parser) parseGameResult(game *chess.Game) string {
+	p.lexer.EndMoves()
 	if p.currentToken.Type != TerminatingResult {
 		game.ParseErrors, game.DoubtfulMoves = p.lexer.takeProblems()
 		return ""
@@ -109,14 +116,16 @@ func (p *Parser) parseGameResult(game *chess.Game) string {
 	result := p.currentToken.TokenString
 	resultLine := p.currentToken.Line
 	game.ParseErrors, game.DoubtfulMoves = p.lexer.takeProblems()
+	p.lexer.betweenGames = true
 	p.nextToken()
+	p.lexer.betweenGames = false
 
 	var comments []*chess.Comment
 	for p.currentToken.Type == CommentToken {
 		if p.currentToken.Line == resultLine {
-			comments = append(comments, p.currentToken.Comments...)
+			comments = append(comments, p.currentToken.Comment)
 		} else {
-			p.nextComments = append(p.nextComments, p.currentToken.Comments...)
+			p.nextComments = append(p.nextComments, p.currentToken.Comment)
 		}
 		p.nextToken()
 	}
@@ -143,7 +152,7 @@ func (p *Parser) skipToNextGame() []*chess.Comment {
 		case EOFToken, TagToken, MoveToken, TerminatingResult:
 			return comments
 		case CommentToken:
-			comments = append(comments, p.currentToken.Comments...)
+			comments = append(comments, p.currentToken.Comment)
 		}
 		p.nextToken()
 	}
@@ -230,7 +239,7 @@ func (p *Parser) skipToMove() []*chess.Comment {
 		case MoveToken, TerminatingResult, TagToken, EOFToken:
 			return comments
 		case CommentToken:
-			comments = append(comments, p.currentToken.Comments...)
+			comments = append(comments, p.currentToken.Comment)
 		case MoveNumber, NAGToken:
 			// Not needed: the move list gives the number, and a NAG needs a move
 		case RAVStart:
@@ -324,15 +333,17 @@ func withCheckSymbol(text, symbol string) string {
 
 // parseOptCommentList parses zero or more comments.
 func (p *Parser) parseOptCommentList() []*chess.Comment {
-	var comments []*chess.Comment
-
-	for p.currentToken.Type == CommentToken {
-		if p.currentToken.Comments != nil {
-			comments = append(comments, p.currentToken.Comments...)
-		}
-		p.nextToken()
+	if p.currentToken.Type != CommentToken {
+		return nil
 	}
 
+	comments := p.commentLists.nextList() // most lists have only one comment
+	comments[0] = p.currentToken.Comment
+	p.nextToken()
+	for p.currentToken.Type == CommentToken {
+		comments = append(comments, p.currentToken.Comment)
+		p.nextToken()
+	}
 	return comments
 }
 

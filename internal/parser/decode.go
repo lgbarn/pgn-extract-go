@@ -111,14 +111,20 @@ func (d *moveDecoder) skipCapture() {
 
 // DecodeMove parses a move string and returns a Move structure with decoded information.
 func DecodeMove(moveString string) *chess.Move {
-	d := newMoveDecoder(moveString)
-	d.decode()
-
 	move := chess.NewMove()
 	move.Text = moveString
+	decodeMove(move)
+	return move
+}
+
+// decodeMove adds the information in the text of a new move to the move.
+func decodeMove(move *chess.Move) {
+	d := newMoveDecoder(move.Text)
+	d.decode()
+
 	move.Class = d.class
 	if move.Class == chess.UnknownMove {
-		return move // the squares before the unreadable part mean nothing
+		return // the squares before the unreadable part mean nothing
 	}
 	move.PieceToMove = d.pieceToMove
 	move.PromotedPiece = d.promotedPiece
@@ -126,8 +132,6 @@ func DecodeMove(moveString string) *chess.Move {
 	move.FromRank = d.fromRank
 	move.ToCol = d.toCol
 	move.ToRank = d.toRank
-
-	return move
 }
 
 func (d *moveDecoder) decode() {

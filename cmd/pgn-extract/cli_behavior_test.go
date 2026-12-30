@@ -611,6 +611,8 @@ func TestMoveTextOutput(t *testing.T) {
 		{"German piece letters in the game and in a variation", nil,
 			pgnGame("g", "1. e4 e5 2. Sf3 Sc6 3. Lb5 Sf6 4. O-O Le7 5. Te1 (5. Te1 O-O) *"),
 			"1. e4 e5 2. Nf3 Nc6 3. Bb5 Nf6 4. O-O Be7 5. Re1 ( 5. Re1 O-O) *"},
+		{"other notation only in a variation of a variation", nil, pgnGame("g", "1. e4 (1. d4 d5 (1... g8f6)) e5 *"),
+			"1. e4 ( 1. d4 d5 ( 1... Nf6)) 1... e5 *"},
 		{"captures with a colon", nil, pgnGame("g", "1. e4 d5 2. e:d5 Q:d5 *"), "1. e4 d5 2. exd5 Qxd5 *"},
 		{"bishops with a small letter", nil, pgnGame("g", "1. e4 e5 2. bc4 bc5 3. bxf7+ Kxf7 *"), "1. e4 e5 2. Bc4 Bc5 3. Bxf7+ Kxf7 *"},
 		{"capture that a pawn on the b file and a bishop can make", nil,

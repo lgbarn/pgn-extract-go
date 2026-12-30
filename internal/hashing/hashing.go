@@ -7,6 +7,7 @@ import (
 	"maps"
 	"math"
 	"slices"
+	"strings"
 
 	"github.com/lgbarn/pgn-extract-go/internal/chess"
 	"github.com/lgbarn/pgn-extract-go/internal/engine"
@@ -265,7 +266,8 @@ type setup struct {
 func setupOf(game *chess.Game) setup {
 	if fen := game.FEN(); fen != "" {
 		if _, err := engine.NewBoardFromFEN(fen); err != nil {
-			return setup{invalidFEN: fen}
+			// The text can be a part of a larger text, which would stay in memory with it
+			return setup{invalidFEN: strings.Clone(fen)}
 		}
 	}
 	return setup{positionHash: GenerateZobristHash(engine.NewBoardForGame(game))}

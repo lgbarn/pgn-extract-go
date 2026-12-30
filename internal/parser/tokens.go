@@ -97,11 +97,8 @@ type Token struct {
 	// MoveNum holds move numbers
 	MoveNum uint
 
-	// Comments holds comment text
-	Comments []*chess.Comment
-
-	// TagIndex is an index into the tag list
-	TagIndex int
+	// Comment holds comment text
+	Comment *chess.Comment
 
 	// Line and column for error reporting
 	Line   uint

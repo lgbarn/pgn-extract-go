@@ -394,16 +394,49 @@ func (ew *ECOSplitWriter) OpenHandleCount() int {
 func processInput(r io.Reader, name string, cfg *config.Config) []*chess.Game {
 	cfg.CurrentInputFile = name
 
-	games, _ := parseBatch(parser.NewParser(r, cfg), name, cfg, 0, math.MaxInt)
+	p := newGameParser(r, cfg)
+	defer p.Close()
+	games, _ := parseBatch(p, name, cfg, 0, math.MaxInt)
 	return games
 }
 
 // parseBatchSize is the number of games that processStream holds in memory.
 const parseBatchSize = 512
 
+// maxParsers limits the number of goroutines that parse games. The other work on the games takes
+// longer, so more parsers would need more memory and not save time.
+const maxParsers = 8
+
+// gameParser returns the games of an input one after the other, and nil after the last one.
+type gameParser interface {
+	ParseGame() (*chess.Game, error)
+	Close()
+}
+
+// newGameParser returns a parser for r. It parses in the background if there is more than one worker.
+func newGameParser(r io.Reader, cfg *config.Config) gameParser {
+	if n := numWorkers(); n > 1 {
+		return parser.NewParallelParser(r, cfg, min(n, maxParsers))
+	}
+	return simpleParser{parser.NewParser(r, cfg)}
+}
+
+// simpleParser is a gameParser without goroutines.
+type simpleParser struct{ *parser.Parser }
+
+func (simpleParser) Close() {}
+
+// numWorkers returns the value of -workers, or the number of processor cores.
+func numWorkers() int {
+	if *workers > 0 {
+		return *workers
+	}
+	return runtime.NumCPU()
+}
+
 // processStream parses and outputs the games from r in batches. It stops
-// reading at the -gamelimit, or when it has all games that -stopafter or -selectonly
-// asks for, so total counts only the games read.
+// at the -gamelimit, or when it has all games that -stopafter or -selectonly
+// asks for, so total counts only the games up to there. The parser can have read a little more of r.
 // Split output uses a single batch, because a split file can replace the input file.
 func processStream(r io.Reader, name string, ctx *ProcessingContext) (total, outputGames, duplicates int) {
 	cfg := ctx.cfg
@@ -416,7 +449,8 @@ func processStream(r io.Reader, name string, ctx *ProcessingContext) (total, out
 		limit = math.MaxInt
 	}
 
-	p := parser.NewParser(input, cfg)
+	p := newGameParser(input, cfg)
+	defer p.Close()
 	for more := true; more && gamesLeft() > 0; {
 		var games []*chess.Game
 		games, more = parseBatch(p, name, cfg, total, min(limit, gamesLeft()))
@@ -464,7 +498,7 @@ func snapshotInput(r io.Reader) (io.Reader, bool) {
 // parseBatch parses up to limit games.
 // parsed is the number of games already read from this input.
 // It returns false when the input has no more games.
-func parseBatch(p *parser.Parser, name string, cfg *config.Config, parsed, limit int) ([]*chess.Game, bool) {
+func parseBatch(p gameParser, name string, cfg *config.Config, parsed, limit int) ([]*chess.Game, bool) {
 	var games []*chess.Game
 	for len(games) < limit {
 		game, err := p.ParseGame()
@@ -488,15 +522,10 @@ func parseBatch(p *parser.Parser, name string, cfg *config.Config, parsed, limit
 // outputGamesWithProcessing outputs games with optional filtering, ECO classification, and duplicate detection.
 // Returns the number of games output and the number of duplicates found.
 func outputGamesWithProcessing(games []*chess.Game, ctx *ProcessingContext) (int, int) {
-	numWorkers := *workers
-	if numWorkers <= 0 {
-		numWorkers = runtime.NumCPU()
-	}
-
 	// Use parallel processing for multiple workers and enough games
 	inOrder := ctx.query != nil && ctx.query.InOrder()
-	if numWorkers > 1 && len(games) > 2 && !inOrder {
-		return outputGamesParallel(games, ctx, numWorkers)
+	if n := numWorkers(); n > 1 && len(games) > 2 && !inOrder {
+		return outputGamesParallel(games, ctx, n)
 	}
 
 	return outputGamesSequential(games, ctx)

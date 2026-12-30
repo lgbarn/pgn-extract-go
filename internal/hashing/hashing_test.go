@@ -1,9 +1,15 @@
 package hashing
 
 import (
+	"fmt"
+	"runtime"
+	"strings"
 	"testing"
 
 	"github.com/lgbarn/pgn-extract-go/internal/chess"
+	"github.com/lgbarn/pgn-extract-go/internal/config"
+	"github.com/lgbarn/pgn-extract-go/internal/parser"
+	"github.com/lgbarn/pgn-extract-go/internal/testutil"
 )
 
 func TestZobristHash_IdenticalBoards_SameHash(t *testing.T) {
@@ -482,4 +488,33 @@ func TestDuplicateDetector_BehaviorUnchanged_Unlimited(t *testing.T) {
 	if detector.UniqueCount() != actualUnique {
 		t.Errorf("After duplicates: UniqueCount=%d, want %d (unchanged)", detector.UniqueCount(), actualUnique)
 	}
+}
+
+// The parser returns texts that are parts of the input. The comments are so long that the
+// texts of each game are in another part, and all parts together have 13 million bytes.
+func TestSetupDuplicateDetectorDoesNotKeepTheInputInMemory(t *testing.T) {
+	const games = 200
+	comment := strings.Repeat("x", 64<<10)
+	var input strings.Builder
+	for i := range games {
+		fmt.Fprintf(&input, "[FEN \"invalid %d\"]\n\n1. e4 {%s} *\n\n", i, comment)
+	}
+	detector := NewSetupDuplicateDetector()
+	p := parser.NewParser(strings.NewReader(input.String()), config.NewConfig())
+
+	before := testutil.HeapSize()
+	for i := range games {
+		game, err := p.ParseGame()
+		if err != nil || game == nil {
+			t.Fatalf("game %d = %v, %v; want a game", i+1, game, err)
+		}
+		if detector.CheckAndAdd(game) {
+			t.Errorf("game %d is a duplicate; want a new setup", i+1)
+		}
+	}
+	if added := testutil.HeapSize() - before; added > 1_000_000 {
+		t.Errorf("a detector with %d setups needs %d bytes; want less than a million", games, added)
+	}
+	runtime.KeepAlive(&input)
+	runtime.KeepAlive(detector)
 }

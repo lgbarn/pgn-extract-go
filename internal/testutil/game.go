@@ -4,6 +4,7 @@
 package testutil
 
 import (
+	"runtime"
 	"strings"
 	"testing"
 
@@ -56,4 +57,12 @@ func MustParseGames(t *testing.T, pgn string) []*chess.Game {
 		t.Fatalf("failed to parse any games from PGN:\n%s", pgn)
 	}
 	return games
+}
+
+// HeapSize returns the number of bytes that are in use on the heap.
+func HeapSize() int64 {
+	runtime.GC()
+	var stats runtime.MemStats
+	runtime.ReadMemStats(&stats)
+	return int64(stats.HeapAlloc) // #nosec G115 -- far below the limit
 }

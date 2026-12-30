@@ -909,9 +909,9 @@ Queries that are longer than one line get the line and the column. Common errors
 
 ## Speed
 
-Reading the PGN file takes most of the time of a normal query. The program uses all processor cores for the queries. Some filters need more time:
+A normal query needs little more time than reading the PGN file. The program uses all processor cores for both. For example, `mate` takes 0.15 seconds for 26,000 games with 68 MB, on a computer with 18 cores. Some filters need more time:
 
-- `matein 1` is fast, but each move more takes about 30 times longer. For 6,000 games and with 18 processor cores, `matein 2` takes 0.7 seconds, and `matein 3` takes about 20 seconds. Put other filters before it, so that it has fewer positions to look at: `result 1-0 #a <= 3 matein 3` takes 0.2 seconds.
+- `matein 1` is fast, but each move more takes about 30 times longer. For 6,000 games on the same computer, `matein 2` takes 0.6 seconds, and `matein 3` takes about 25 seconds. Put other filters before it, so that it has fewer positions to look at: `result 1-0 #a <= 3 matein 3` takes 0.1 seconds.
 - `echo` compares each position with all others of the game.
 - `sort`, `persistent` variables, and dictionaries need the games in order.
 

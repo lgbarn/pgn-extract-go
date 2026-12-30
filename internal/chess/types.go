@@ -178,14 +178,5 @@ func ExtractPiece(colouredPiece Piece) Piece {
 // NullMoveString is the PGN representation of a null move.
 const NullMoveString = "--"
 
-// CheckStatus indicates whether a move gives check or checkmate.
-type CheckStatus int
-
-const (
-	NoCheck CheckStatus = iota
-	Check
-	Checkmate
-)
-
 // MaxMoveLen is the maximum length of a move text string.
 const MaxMoveLen = 15

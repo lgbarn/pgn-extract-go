@@ -5,9 +5,9 @@ import (
 	"bytes"
 	"fmt"
 	"io"
-	"maps"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/lgbarn/pgn-extract-go/internal/chess"
@@ -25,7 +25,7 @@ func stripClockAnnotations(text string) string {
 
 // OutputWriter handles formatted output with line length control.
 type OutputWriter struct {
-	w             io.Writer
+	w             *bytes.Buffer
 	lineLength    int
 	maxLineLength int
 	needsSpace    bool
@@ -35,7 +35,7 @@ type OutputWriter struct {
 }
 
 // NewOutputWriter creates a new output writer.
-func NewOutputWriter(w io.Writer, maxLineLength int) *OutputWriter {
+func NewOutputWriter(w *bytes.Buffer, maxLineLength int) *OutputWriter {
 	if maxLineLength <= 0 {
 		maxLineLength = 80
 	}
@@ -45,40 +45,46 @@ func NewOutputWriter(w io.Writer, maxLineLength int) *OutputWriter {
 	}
 }
 
-// Write writes a string, adding a space separator if needed.
-func (o *OutputWriter) Write(s string) {
-	if o.needsSpace && !o.needsLine && len(s) > 0 {
+// Write writes a text, adding a space separator if needed. The text can have several parts.
+func (o *OutputWriter) Write(parts ...string) {
+	length := 0
+	for _, part := range parts {
+		length += len(part)
+	}
+	if o.needsSpace && !o.needsLine && length > 0 {
 		// Check if we need a new line
-		if o.lineLength+1+len(s) > o.maxLineLength {
-			fmt.Fprintln(o.w)
+		if o.lineLength+1+length > o.maxLineLength {
+			o.w.WriteByte('\n')
 			o.lineLength = 0
 			o.needsSpace = false
 		} else {
-			fmt.Fprint(o.w, " ")
+			o.w.WriteByte(' ')
 			o.lineLength++
 		}
 	}
 
-	o.WriteNoSpace(s)
+	o.WriteNoSpace(parts...)
 }
 
 // WriteNoSpace writes without adding a leading space.
-func (o *OutputWriter) WriteNoSpace(s string) {
+func (o *OutputWriter) WriteNoSpace(parts ...string) {
 	if o.needsLine {
 		o.NewLine()
 	}
-	fmt.Fprint(o.w, s)
-	if lastBreak := strings.LastIndexByte(s, '\n'); lastBreak >= 0 {
-		o.lineLength = len(s) - lastBreak - 1
-	} else {
-		o.lineLength += len(s)
+	for _, part := range parts {
+		o.w.WriteString(part)
+		if lastBreak := strings.LastIndexByte(part, '\n'); lastBreak >= 0 {
+			o.lineLength = len(part) - lastBreak - 1
+		} else {
+			o.lineLength += len(part)
+		}
 	}
 	o.needsSpace = true
 }
 
 // NewLine starts a new line.
 func (o *OutputWriter) NewLine() {
-	fmt.Fprintln(o.w)
+	o.w.WriteByte('\n')
 	o.lineLength = 0
 	o.needsSpace = false
 	o.needsLine = false
@@ -88,7 +94,8 @@ func (o *OutputWriter) NewLine() {
 // It sends the complete game to dst in one write, because dst is usually an
 // unbuffered file. It returns the write error.
 func OutputGameTo(game *chess.Game, cfg *config.Config, dst io.Writer) error {
-	w := &bytes.Buffer{}
+	const usualSize = 4096 // Most games are shorter
+	w := bytes.NewBuffer(make([]byte, 0, usualSize))
 
 	switch cfg.Output.Format {
 	case config.EPD, config.FEN:
@@ -130,9 +137,9 @@ func writePosition(board *chess.Board, cfg *config.Config, w io.Writer) {
 }
 
 // outputTags outputs the game tags.
-func outputTags(game *chess.Game, cfg *config.Config, w io.Writer) {
+func outputTags(game *chess.Game, cfg *config.Config, w *bytes.Buffer) {
 	for _, tag := range tagsToWrite(game.Tags, cfg.Output) {
-		fmt.Fprintf(w, "[%s \"%s\"]\n", tag, escapeTagValue(tagValue(game.Tags, tag)))
+		w.WriteString("[" + tag + " \"" + escapeTagValue(tagValue(game.Tags, tag)) + "\"]\n")
 	}
 }
 
@@ -148,19 +155,20 @@ func tagsToWrite(tags map[string]string, cfg *config.OutputConfig) []string {
 		roster = chess.SevenTagRoster
 	}
 
-	var names []string
+	names := make([]string, 0, len(roster)+len(tags))
 	for _, tag := range roster {
 		if _, ok := tags[tag]; ok || chess.IsSevenTagRosterTag(tag) {
 			names = append(names, tag)
 		}
 	}
 	if !cfg.OnlyTagRoster {
-		// Sort the other tags because Go map order changes on each run.
-		for _, tag := range slices.Sorted(maps.Keys(tags)) {
+		others := len(names)
+		for tag := range tags {
 			if !slices.Contains(roster, tag) && keepsTag(tag, cfg.TagFormat) {
 				names = append(names, tag)
 			}
 		}
+		slices.Sort(names[others:]) // because Go map order changes on each run
 	}
 	return slices.DeleteFunc(names, func(tag string) bool { return slices.Contains(cfg.RemovedTags, tag) })
 }
@@ -221,6 +229,8 @@ func (h halfMove) isWhite() bool { return h%2 == 0 }
 
 func (h halfMove) moveNumber() uint { return uint(h / 2) }
 
+func (h halfMove) number() string { return strconv.FormatUint(uint64(h.moveNumber()), 10) }
+
 // copyBoard returns a copy of a board, or nil for the board of a position that is not known.
 func copyBoard(board *chess.Board) *chess.Board {
 	if board == nil {
@@ -239,7 +249,7 @@ func applyMove(board *chess.Board, move *chess.Move) *chess.Board {
 }
 
 // outputMoves outputs the game moves.
-func outputMoves(game *chess.Game, cfg *config.Config, w io.Writer) {
+func outputMoves(game *chess.Game, cfg *config.Config, w *bytes.Buffer) {
 	ow := NewOutputWriter(w, int(cfg.Output.MaxLineLength))
 	ow.commentLines = cfg.Output.SeparateCommentLines
 
@@ -251,7 +261,11 @@ func outputMoves(game *chess.Game, cfg *config.Config, w io.Writer) {
 		ow.writeComment(text)
 	}
 
-	board = outputLine(game.Moves, nextHalfMove(board), board, cfg, ow)
+	place := nextHalfMove(board)
+	if !needsPositions(cfg) {
+		board = nil // so that outputLine does not replay the moves
+	}
+	board = outputLine(game.Moves, place, board, cfg, ow)
 	ow.writeComment(finalPositionComment(game, board, cfg))
 
 	// Output result
@@ -263,6 +277,14 @@ func outputMoves(game *chess.Game, cfg *config.Config, w io.Writer) {
 	ow.NewLine()
 }
 
+// needsPositions reports whether the output of the moves depends on the positions of the game.
+// Without other options, it depends only on the text of each move.
+func needsPositions(cfg *config.Config) bool {
+	added := cfg.Annotation
+	return (cfg.Output.Format != config.SAN && cfg.Output.Format != config.Source) ||
+		added.AddEvaluation || added.AddFENComments || added.AddHashComments || added.AddFinalFEN
+}
+
 // outputLine writes the moves of the game or of a variation with their comments and variations.
 // place and board belong to the first move. The function changes the board, and returns it with the
 // position after the last move. A board is nil if the position is not known.
@@ -271,9 +293,9 @@ func outputLine(moves *chess.Move, place halfMove, board *chess.Board, cfg *conf
 	for move := moves; move != nil; move, place = move.Next, place+1 {
 		if cfg.Output.KeepMoveNumbers {
 			if place.isWhite() {
-				ow.Write(fmt.Sprintf("%d.", place.moveNumber()))
+				ow.Write(place.number(), ".")
 			} else if ow.afterComment {
-				ow.Write(fmt.Sprintf("%d...", place.moveNumber()))
+				ow.Write(place.number(), "...")
 			}
 		}
 		ow.Write(formatMove(move, board, cfg))
@@ -345,7 +367,11 @@ func (o *OutputWriter) writeComment(text string) {
 	if o.commentLines && o.lineLength > 0 {
 		o.needsLine = true
 	}
-	o.Write(wrapText("{"+text+"}", o.maxLineLength))
+	if len("{")+len(text)+len("}") <= o.maxLineLength {
+		o.Write("{", text, "}")
+	} else {
+		o.Write(wrapText("{"+text+"}", o.maxLineLength))
+	}
 	o.needsLine = o.commentLines
 	o.afterComment = true
 }

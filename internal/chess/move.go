@@ -47,21 +47,6 @@ type Move struct {
 	// The piece promoted to (Empty if not a promotion).
 	PromotedPiece Piece
 
-	// Whether this move gives check or checkmate.
-	CheckStatus CheckStatus
-
-	// EPD representation of the board immediately before this move.
-	EPD string
-
-	// The move count suffix for FEN (e.g., "1 1" for halfmove clock and fullmove).
-	FENSuffix string
-
-	// Zobrist hash code of the position after this move.
-	Zobrist uint64
-
-	// Evaluation of the position after this move.
-	Evaluation float64
-
 	// Numeric Annotation Glyphs (!, ?, !!, ??, etc.).
 	NAGs []*NAG
 
@@ -84,7 +69,6 @@ func NewMove() *Move {
 	return &Move{
 		CapturedPiece: Empty,
 		PromotedPiece: Empty,
-		CheckStatus:   NoCheck,
 	}
 }
 
@@ -153,7 +137,8 @@ func (m *Move) AppendComment(text string) {
 	m.Comments = append(m.Comments, &Comment{Text: text})
 }
 
-// AppendCommentsAfter adds comments after this move and all of its variations.
+// AppendCommentsAfter adds comments after this move and all of its variations. The move can keep
+// the list, so the caller must not change it later.
 func (m *Move) AppendCommentsAfter(comments []*Comment) {
 	if len(comments) == 0 {
 		return
@@ -161,6 +146,10 @@ func (m *Move) AppendCommentsAfter(comments []*Comment) {
 	if n := len(m.Variations); n > 0 {
 		last := m.Variations[n-1]
 		last.SuffixComment = append(last.SuffixComment, comments...)
+		return
+	}
+	if len(m.Comments) == 0 {
+		m.Comments = comments
 		return
 	}
 	m.Comments = append(m.Comments, comments...)
