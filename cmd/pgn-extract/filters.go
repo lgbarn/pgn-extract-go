@@ -489,12 +489,19 @@ func addAnnotations(game *chess.Game, result *FilterResult, cfg *config.Config) 
 	}
 }
 
-// addMatchInfo adds the comments of -markmatches and the tag of -addlabeltag to a game.
+// addMatchInfo adds the comments of -markmatches and the tags of -addlabeltag and
+// -addmatchtag to a game.
 func addMatchInfo(game *chess.Game, positions []matching.Match) {
 	if *addLabelTag {
 		hasLabel := func(position matching.Match) bool { return position.Label != "" }
 		if i := slices.IndexFunc(positions, hasLabel); i >= 0 {
 			game.SetTag("MatchLabel", positions[i].Label)
+		}
+	}
+	if *addMatchTag {
+		hasMaterial := func(position matching.Match) bool { return position.FirstSide != "" }
+		if i := slices.IndexFunc(positions, hasMaterial); i >= 0 {
+			game.SetTag("MaterialMatch", positions[i].FirstSide)
 		}
 	}
 	if *matchMark == "" {

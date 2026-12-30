@@ -312,8 +312,8 @@ func TestLoadMaterialMatcher(t *testing.T) {
 	})
 
 	t.Run("empty materialMatch returns nil", func(t *testing.T) {
-		*materialMatch = ""
-		*materialMatchExact = ""
+		*materialMatch = nil
+		*materialMatchExact = nil
 		got := loadMaterialMatcher()
 		if got != nil {
 			t.Error("loadMaterialMatcher() expected nil with empty flags")
@@ -321,8 +321,8 @@ func TestLoadMaterialMatcher(t *testing.T) {
 	})
 
 	t.Run("with materialMatch", func(t *testing.T) {
-		*materialMatch = "Q:q"
-		*materialMatchExact = ""
+		*materialMatch = []string{"Q:q"}
+		*materialMatchExact = nil
 		got := loadMaterialMatcher()
 		if got == nil {
 			t.Error("loadMaterialMatcher() expected non-nil with materialMatch set")
@@ -330,20 +330,11 @@ func TestLoadMaterialMatcher(t *testing.T) {
 	})
 
 	t.Run("with materialMatchExact", func(t *testing.T) {
-		*materialMatch = ""
-		*materialMatchExact = "KQR:kqr"
+		*materialMatch = nil
+		*materialMatchExact = []string{"KQR:kqr"}
 		got := loadMaterialMatcher()
 		if got == nil {
 			t.Error("loadMaterialMatcher() expected non-nil with materialMatchExact set")
-		}
-	})
-
-	t.Run("materialMatchExact takes precedence", func(t *testing.T) {
-		*materialMatch = "Q:q"
-		*materialMatchExact = "KQR:kqr"
-		got := loadMaterialMatcher()
-		if got == nil {
-			t.Error("loadMaterialMatcher() expected non-nil")
 		}
 	})
 }

@@ -63,76 +63,61 @@ const shortGamePGN = `[Event "Test"]
 // Task 1: LoadFromFile tests
 // ===========================================================================
 
-func TestLoadFromFile_BasicMoveSequences(t *testing.T) {
-	dir := t.TempDir()
-	content := "1. e4 e5 2. Nf3 Nc6\n1. d4 d5 2. c4\n"
-	path := writeTempFile(t, dir, "moves.txt", content)
-
+// matcherForFile returns a matcher for the lines of a file with this content.
+func matcherForFile(t *testing.T, content string) *VariationMatcher {
+	t.Helper()
 	vm := NewVariationMatcher()
-	if err := vm.LoadFromFile(path); err != nil {
+	if err := vm.LoadFromFile(writeTempFile(t, t.TempDir(), "moves.txt", content)); err != nil {
 		t.Fatalf("LoadFromFile: %v", err)
 	}
+	return vm
+}
 
-	if len(vm.moveSequences) != 2 {
-		t.Fatalf("expected 2 move sequences, got %d", len(vm.moveSequences))
-	}
-
-	// Move numbers should be stripped
-	want0 := []string{"e4", "e5", "Nf3", "Nc6"}
-	want1 := []string{"d4", "d5", "c4"}
-	for i, w := range want0 {
-		if vm.moveSequences[0][i] != w {
-			t.Errorf("seq[0][%d] = %q, want %q", i, vm.moveSequences[0][i], w)
+// matcherForLines returns a matcher for lines of moves.
+func matcherForLines(t *testing.T, lines ...string) *VariationMatcher {
+	t.Helper()
+	vm := NewVariationMatcher()
+	for _, line := range lines {
+		if err := vm.AddLine(line); err != nil {
+			t.Fatalf("AddLine(%q): %v", line, err)
 		}
 	}
-	for i, w := range want1 {
-		if vm.moveSequences[1][i] != w {
-			t.Errorf("seq[1][%d] = %q, want %q", i, vm.moveSequences[1][i], w)
+	return vm
+}
+
+func TestLoadFromFile_BasicMoveSequences(t *testing.T) {
+	vm := matcherForFile(t, "1. e4 e5 2. Nf3 Nc6\n1. d4 d5 2. c4\n")
+
+	for moves, want := range map[string]bool{
+		"1. e4 e5 2. Nf3 Nc6 *": true,
+		"1. e4 e5 2. Nf3 *":     false,
+		"1. d4 d5 2. c4 *":      true,
+		"1. d4 d5 2. Nf3 *":     false,
+	} {
+		if got := vm.MatchGame(testutil.MustParseGame(t, "[Event \"Test\"]\n\n"+moves+"\n")); got != want {
+			t.Errorf("MatchGame(%s) = %v, want %v", moves, got, want)
 		}
 	}
 }
 
 func TestLoadFromFile_CommentsAndEmptyLines(t *testing.T) {
-	dir := t.TempDir()
-	content := "# This is a comment\n\n1. e4 e5\n# Another comment\n\n1. d4 d5\n"
-	path := writeTempFile(t, dir, "moves.txt", content)
+	vm := matcherForFile(t, "# This is a comment\n\n1. e4 c5\n# Another comment\n\n1. d4 d5\n")
 
-	vm := NewVariationMatcher()
-	if err := vm.LoadFromFile(path); err != nil {
-		t.Fatalf("LoadFromFile: %v", err)
+	if vm.MatchGame(testutil.MustParseGame(t, shortGamePGN)) {
+		t.Error("the game 1. e4 e5 matched, although no line has these moves")
 	}
-
-	if len(vm.moveSequences) != 2 {
-		t.Errorf("expected 2 move sequences (comments and blanks skipped), got %d", len(vm.moveSequences))
+	if !vm.MatchGame(testutil.MustParseGame(t, sicilianPGN)) {
+		t.Error("the Sicilian game did not match the line 1. e4 c5")
 	}
 }
 
-func TestLoadFromFile_EmptyFile(t *testing.T) {
-	dir := t.TempDir()
-	path := writeTempFile(t, dir, "empty.txt", "")
-
-	vm := NewVariationMatcher()
-	if err := vm.LoadFromFile(path); err != nil {
-		t.Fatalf("LoadFromFile on empty file: %v", err)
-	}
-
-	if len(vm.moveSequences) != 0 {
-		t.Errorf("expected 0 move sequences from empty file, got %d", len(vm.moveSequences))
-	}
-}
-
-func TestLoadFromFile_OnlyComments(t *testing.T) {
-	dir := t.TempDir()
-	content := "# comment 1\n# comment 2\n"
-	path := writeTempFile(t, dir, "comments.txt", content)
-
-	vm := NewVariationMatcher()
-	if err := vm.LoadFromFile(path); err != nil {
-		t.Fatalf("LoadFromFile: %v", err)
-	}
-
-	if len(vm.moveSequences) != 0 {
-		t.Errorf("expected 0 move sequences from comment-only file, got %d", len(vm.moveSequences))
+func TestLoadFromFile_WithoutLines(t *testing.T) {
+	for name, content := range map[string]string{"empty file": "", "only comments": "# comment 1\n% comment 2\n"} {
+		t.Run(name, func(t *testing.T) {
+			if matcherForFile(t, content).HasCriteria() {
+				t.Error("HasCriteria() = true, want false")
+			}
+		})
 	}
 }
 
@@ -238,10 +223,10 @@ func TestNormalizeMove(t *testing.T) {
 func TestMatchMoveSequence_MatchAtStart(t *testing.T) {
 	game := testutil.MustParseGame(t, italianGamePGN)
 
-	vm := NewVariationMatcher()
+	vm := matcherForLines(t, "e4 e5 Nf3")
 
 	// Sequence that matches from the start: e4 e5 Nf3
-	if !vm.matchMoveSequence(game, []string{"e4", "e5", "Nf3"}) {
+	if !vm.MatchGame(game) {
 		t.Error("expected match for opening sequence e4 e5 Nf3")
 	}
 }
@@ -249,20 +234,20 @@ func TestMatchMoveSequence_MatchAtStart(t *testing.T) {
 func TestMatchMoveSequence_MatchAnywhere(t *testing.T) {
 	game := testutil.MustParseGame(t, italianGamePGN)
 
-	vm := NewVariationMatcher()
+	vm := matcherForLines(t, "Nf3 Nc6 Bc4")
 	vm.SetMatchAnywhere(true)
 
 	// Sequence later in the game: Nf3 Nc6 Bc4
-	if !vm.matchMoveSequence(game, []string{"Nf3", "Nc6", "Bc4"}) {
+	if !vm.MatchGame(game) {
 		t.Error("expected match for mid-game sequence Nf3 Nc6 Bc4")
 	}
 }
 
 func TestMatchMoveSequence_DefaultRejectsMidGameSequence(t *testing.T) {
 	game := testutil.MustParseGame(t, italianGamePGN)
-	vm := NewVariationMatcher()
+	vm := matcherForLines(t, "Nf3 Nc6 Bc4")
 
-	if vm.matchMoveSequence(game, []string{"Nf3", "Nc6", "Bc4"}) {
+	if vm.MatchGame(game) {
 		t.Error("mid-game sequence matched although matchAnywhere is off")
 	}
 }
@@ -270,47 +255,47 @@ func TestMatchMoveSequence_DefaultRejectsMidGameSequence(t *testing.T) {
 func TestMatchMoveSequence_NoMatch(t *testing.T) {
 	game := testutil.MustParseGame(t, italianGamePGN)
 
-	vm := NewVariationMatcher()
+	vm := matcherForLines(t, "d4 d5 c4")
 
 	// Sequence not in the game
-	if vm.matchMoveSequence(game, []string{"d4", "d5", "c4"}) {
+	if vm.MatchGame(game) {
 		t.Error("expected no match for d4 d5 c4 in Italian Game")
 	}
 }
 
 func TestMatchMoveSequence_EmptySequence(t *testing.T) {
 	game := testutil.MustParseGame(t, shortGamePGN)
-	vm := NewVariationMatcher()
+	vm := matcherForLines(t, "")
 
-	if !vm.matchMoveSequence(game, []string{}) {
+	if !vm.MatchGame(game) {
 		t.Error("expected match for empty sequence")
 	}
 }
 
 func TestMatchMoveSequence_FullGameMatch(t *testing.T) {
 	game := testutil.MustParseGame(t, shortGamePGN)
-	vm := NewVariationMatcher()
+	vm := matcherForLines(t, "e4 e5")
 
-	if !vm.matchMoveSequence(game, []string{"e4", "e5"}) {
+	if !vm.MatchGame(game) {
 		t.Error("expected match for complete game moves")
 	}
 }
 
 func TestMatchMoveSequence_SequenceLongerThanGame(t *testing.T) {
 	game := testutil.MustParseGame(t, shortGamePGN)
-	vm := NewVariationMatcher()
+	vm := matcherForLines(t, "e4 e5 Nf3 Nc6")
 
-	if vm.matchMoveSequence(game, []string{"e4", "e5", "Nf3", "Nc6"}) {
+	if vm.MatchGame(game) {
 		t.Error("expected no match when sequence is longer than game")
 	}
 }
 
 func TestMatchMoveSequence_WithAnnotations(t *testing.T) {
 	game := testutil.MustParseGame(t, italianGamePGN)
-	vm := NewVariationMatcher()
+	vm := matcherForLines(t, "e4+ e5! Nf3#")
 
 	// Annotations should be stripped during comparison
-	if !vm.matchMoveSequence(game, []string{"e4+", "e5!", "Nf3#"}) {
+	if !vm.MatchGame(game) {
 		t.Error("expected match despite annotations in search sequence")
 	}
 }
@@ -320,10 +305,10 @@ func TestMatchMoveSequence_ResetOnMismatch(t *testing.T) {
 	// Search: e5 Nf3 Nc6
 	// After matching e4 (no), e5 should start matching
 	game := testutil.MustParseGame(t, italianGamePGN)
-	vm := NewVariationMatcher()
+	vm := matcherForLines(t, "e5 Nf3 Nc6")
 	vm.SetMatchAnywhere(true)
 
-	if !vm.matchMoveSequence(game, []string{"e5", "Nf3", "Nc6"}) {
+	if !vm.MatchGame(game) {
 		t.Error("expected match for sequence starting at move 2")
 	}
 }
@@ -348,13 +333,13 @@ func TestMatchMoveSequence_ResetRestartsFromCurrent(t *testing.T) {
 		prev = mv
 	}
 
-	vm := NewVariationMatcher()
+	vm := matcherForLines(t, "a3 a6 b3")
 	vm.SetMatchAnywhere(true)
 	// a3 a6 b3 is NOT contiguous in the game -- the actual sequence is a3 a6 a3 a6 b3
 	// After first a3, a6 matches. Then a3 mismatches b3, reset. a3 matches, a6 matches, b3 matches!
 	// Actually: positions a3(match a3) -> a6(match a6) -> a3(mismatch b3, reset, check a3==a3 yes, seqIdx=1)
 	// -> a6(match a6, seqIdx=2) -> b3(match b3, seqIdx=3, done!) => TRUE
-	if !vm.matchMoveSequence(game, []string{"a3", "a6", "b3"}) {
+	if !vm.MatchGame(game) {
 		t.Error("expected match for a3 a6 b3 in game a3 a6 a3 a6 b3")
 	}
 }
@@ -375,8 +360,7 @@ func TestMatchGame_NoCriteria(t *testing.T) {
 
 func TestMatchGame_WithMoveSequence(t *testing.T) {
 	game := testutil.MustParseGame(t, italianGamePGN)
-	vm := NewVariationMatcher()
-	vm.AddMoveSequence([]string{"e4", "e5", "Nf3"})
+	vm := matcherForLines(t, "e4 e5 Nf3")
 
 	if !vm.MatchGame(game) {
 		t.Error("expected MatchGame to return true for matching move sequence")
@@ -385,8 +369,7 @@ func TestMatchGame_WithMoveSequence(t *testing.T) {
 
 func TestMatchGame_WithNonMatchingMoveSequence(t *testing.T) {
 	game := testutil.MustParseGame(t, italianGamePGN)
-	vm := NewVariationMatcher()
-	vm.AddMoveSequence([]string{"d4", "d5", "c4"})
+	vm := matcherForLines(t, "d4 d5 c4")
 
 	if vm.MatchGame(game) {
 		t.Error("expected MatchGame to return false for non-matching move sequence")
@@ -395,10 +378,7 @@ func TestMatchGame_WithNonMatchingMoveSequence(t *testing.T) {
 
 func TestMatchGame_MultipleSequencesOneMatches(t *testing.T) {
 	game := testutil.MustParseGame(t, italianGamePGN)
-	vm := NewVariationMatcher()
-	vm.AddMoveSequence([]string{"d4", "d5"}) // does not match
-	vm.AddMoveSequence([]string{"e4", "e5"}) // matches
-	vm.AddMoveSequence([]string{"c4", "e5"}) // does not match
+	vm := matcherForLines(t, "d4 d5", "e4 e5", "c4 e5")
 
 	if !vm.MatchGame(game) {
 		t.Error("expected MatchGame to return true when at least one sequence matches")
@@ -407,9 +387,7 @@ func TestMatchGame_MultipleSequencesOneMatches(t *testing.T) {
 
 func TestMatchGame_AllSequencesFail(t *testing.T) {
 	game := testutil.MustParseGame(t, italianGamePGN)
-	vm := NewVariationMatcher()
-	vm.AddMoveSequence([]string{"d4", "d5"})
-	vm.AddMoveSequence([]string{"c4", "e5"})
+	vm := matcherForLines(t, "d4 d5", "c4 e5")
 
 	if vm.MatchGame(game) {
 		t.Error("expected MatchGame to return false when no sequences match")
@@ -422,8 +400,7 @@ func TestMatchGame_AllSequencesFail(t *testing.T) {
 
 func TestMatch_DelegatesToMatchGame(t *testing.T) {
 	game := testutil.MustParseGame(t, shortGamePGN)
-	vm := NewVariationMatcher()
-	vm.AddMoveSequence([]string{"e4", "e5"})
+	vm := matcherForLines(t, "e4 e5")
 
 	if !vm.Match(game) {
 		t.Error("expected Match() to delegate to MatchGame and return true")
@@ -453,51 +430,11 @@ func TestSetMatchAnywhere(t *testing.T) {
 }
 
 func TestHasCriteria(t *testing.T) {
-	tests := []struct {
-		name     string
-		setup    func(*VariationMatcher)
-		expected bool
-	}{
-		{
-			name:     "no criteria",
-			setup:    func(vm *VariationMatcher) {},
-			expected: false,
-		},
-		{
-			name: "with move sequence",
-			setup: func(vm *VariationMatcher) {
-				vm.AddMoveSequence([]string{"e4", "e5"})
-			},
-			expected: true,
-		},
+	if NewVariationMatcher().HasCriteria() {
+		t.Error("HasCriteria() = true without lines, want false")
 	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			vm := NewVariationMatcher()
-			tt.setup(vm)
-			if got := vm.HasCriteria(); got != tt.expected {
-				t.Errorf("HasCriteria() = %v, want %v", got, tt.expected)
-			}
-		})
-	}
-}
-
-func TestAddMoveSequence(t *testing.T) {
-	vm := NewVariationMatcher()
-
-	vm.AddMoveSequence([]string{"e4", "e5"})
-	if len(vm.moveSequences) != 1 {
-		t.Fatalf("expected 1 move sequence, got %d", len(vm.moveSequences))
-	}
-
-	vm.AddMoveSequence([]string{"d4", "d5"})
-	if len(vm.moveSequences) != 2 {
-		t.Fatalf("expected 2 move sequences, got %d", len(vm.moveSequences))
-	}
-
-	if vm.moveSequences[0][0] != "e4" || vm.moveSequences[1][0] != "d4" {
-		t.Error("move sequences not stored in order")
+	if !matcherForLines(t, "e4 e5").HasCriteria() {
+		t.Error("HasCriteria() = false with a line, want true")
 	}
 }
 
@@ -513,8 +450,8 @@ func TestNewVariationMatcher(t *testing.T) {
 	if vm == nil {
 		t.Fatal("NewVariationMatcher() returned nil")
 	}
-	if vm.moveSequences != nil {
-		t.Error("expected moveSequences to be nil initially")
+	if vm.HasCriteria() {
+		t.Error("expected no lines initially")
 	}
 	if vm.matchAnywhere {
 		t.Error("expected matchAnywhere to be false initially")
@@ -548,8 +485,7 @@ func TestLoadFromFile_ThenMatch(t *testing.T) {
 
 func TestMatchGame_NilMoves(t *testing.T) {
 	game := chess.NewGame()
-	vm := NewVariationMatcher()
-	vm.AddMoveSequence([]string{"e4"})
+	vm := matcherForLines(t, "e4")
 
 	if vm.MatchGame(game) {
 		t.Error("expected no match for game with nil moves")

@@ -49,6 +49,8 @@ func TestAnInputFileIsNotOverwritten(t *testing.T) {
 		{"output file is the tag file", []string{"-t", "DIR/tags.txt", "-o", "DIR/tags.txt", "DIR/in.pgn"}, "tags.txt"},
 		{"output file is the variation file", []string{"-v", "DIR/moves.txt", "-o", "DIR/moves.txt", "DIR/in.pgn"}, "moves.txt"},
 		{"output file is the position file", []string{"-x", "DIR/moves.txt", "-o", "DIR/moves.txt", "DIR/in.pgn"}, "moves.txt"},
+		{"output file is the material file of -z", []string{"-z", "DIR/material.txt", "-o", "DIR/material.txt", "DIR/in.pgn"}, "material.txt"},
+		{"output file is the material file of -y", []string{"-y", "DIR/material.txt", "-o", "DIR/material.txt", "DIR/in.pgn"}, "material.txt"},
 		{"output file is the tag roster", []string{"-R", "DIR/roster.txt", "-o", "DIR/roster.txt", "DIR/in.pgn"}, "roster.txt"},
 		{"output file is the CQL file", []string{"-cql-file", "DIR/query.cql", "-o", "DIR/query.cql", "DIR/in.pgn"}, "query.cql"},
 		{"output file is the argument file", []string{"-A", "DIR/args.txt", "-o", "DIR/args.txt", "DIR/in.pgn"}, "args.txt"},
@@ -63,7 +65,7 @@ func TestAnInputFileIsNotOverwritten(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			dir := writeFiles(t, map[string]string{
 				"in.pgn": game, "other.pgn": game, "out_1.pgn": game, "out_C.pgn": game,
-				"list.txt": "DIR/in.pgn\n", "tags.txt": "Event \"a\"\n", "moves.txt": "e4\n", "query.cql": "wtm", "args.txt": "-7\n", "roster.txt": "White\n",
+				"list.txt": "DIR/in.pgn\n", "tags.txt": "Event \"a\"\n", "moves.txt": "e4\n", "query.cql": "wtm", "args.txt": "-7\n", "roster.txt": "White\n", "material.txt": "Q Q\n",
 			})
 			if err := os.Link(filepath.Join(dir, "in.pgn"), filepath.Join(dir, "link.pgn")); err != nil {
 				t.Fatal(err)
@@ -77,6 +79,38 @@ func TestAnInputFileIsNotOverwritten(t *testing.T) {
 			}
 			if status != 1 || !strings.Contains(stderr, "the program also reads this file") {
 				t.Errorf("status %d, stderr %q; want status 1 and the reason", status, stderr)
+			}
+		})
+	}
+}
+
+func TestAnErrorInAnOptionKeepsTheOutputFile(t *testing.T) {
+	const content = "[Event \"from the last run\"]\n\n1. d4 *\n\n"
+	tests := []struct {
+		name string
+		args []string
+	}{
+		{"material", []string{"-z", "Q:x"}},
+		{"description of material", []string{"--materialy", "x"}},
+		{"file with move lines", []string{"-v", "DIR/bad.txt"}},
+		{"file with positions", []string{"-x", "DIR/bad.txt"}},
+		{"file with tags", []string{"-t", "DIR/bad.txt"}},
+		{"position", []string{"-Tf", "x"}},
+		{"hash code", []string{"-H", "x"}},
+		{"date", []string{"-Td", "x"}},
+		{"CQL query", []string{"-cql", "x"}},
+		{"check file that does not exist", []string{"-c", "DIR/missing.pgn"}},
+		{"ECO file that does not exist", []string{"-e", "DIR/missing.pgn"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := writeFiles(t, map[string]string{"in.pgn": pgnGame("a", "1. e4 *"), "out.pgn": content, "bad.txt": "?\n"})
+			args := append(tt.args, "-o", "DIR/out.pgn", "DIR/in.pgn")
+
+			_, stderr, status := runForStatus(t, inDir(dir, args)...)
+
+			if got := readTestFile(t, filepath.Join(dir, "out.pgn")); got != content || status != 1 {
+				t.Errorf("output file = %q with status %d, want it unchanged with status 1\nstderr: %s", got, status, stderr)
 			}
 		})
 	}

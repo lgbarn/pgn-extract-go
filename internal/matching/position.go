@@ -20,6 +20,9 @@ type Match struct {
 	Move  *chess.Move // the last move before the position, or nil for the start position
 	FEN   string
 	Label string // the label of the pattern, if it has one
+
+	// FirstSide is the side that has the first pieces of a material filter: White or Black.
+	FirstSide string
 }
 
 // FindPosition returns the first position of the main line for which matches is true, or nil.
