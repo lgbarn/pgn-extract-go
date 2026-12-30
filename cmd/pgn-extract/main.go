@@ -79,7 +79,13 @@ func main() {
 		}
 		files = append(files, fileList...)
 	}
-	recordInputFiles(files)
+	checkFiles, err := findCheckFiles(*checkFile)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Error opening check file %s: %v\n", *checkFile, err)
+		os.Exit(1)
+	}
+	recordInputFiles(files, checkFiles)
+	cfg.Duplicate.NameFiles = max(len(files), 1)+len(checkFiles) > 1 // no files means the standard input
 
 	if *rosterFile != "" {
 		roster, err := loadTagRoster(*rosterFile)
@@ -95,7 +101,7 @@ func main() {
 	setupLogFile(cfg)
 
 	// Create duplicate detector and load check file if needed
-	detector := setupDuplicateDetector(cfg)
+	detector := setupDuplicateDetector(cfg, checkFiles)
 
 	// Load ECO classifier if specified
 	ecoClassifier := loadECOClassifier(cfg)
@@ -120,22 +126,23 @@ func main() {
 
 	// Set up output splitting
 	var splitWriter *SplitWriter
-	if *splitGames > 0 {
+	if splitGames > 0 {
 		base := "output"
 		if *outputFile != "" {
 			base = strings.TrimSuffix(*outputFile, filepath.Ext(*outputFile))
 		}
 		pattern := *splitPattern
-		if cfg.Output.JSONFormat && pattern == defaultSplitPattern {
-			pattern = "%s_%d.json"
+		if pattern == defaultSplitPattern {
+			pattern = "%s_%d." + splitFileExtension(cfg)
 		}
-		splitWriter = NewSplitWriterWithPattern(base, *splitGames, pattern)
+		splitWriter = NewSplitWriterWithPattern(base, splitGames, pattern)
+		splitWriter.fileNumber = firstFile
 		cfg.OutputFile = splitWriter
 	}
 
 	// Set up ECO-based output splitting
 	var ecoSplitWriter *ECOSplitWriter
-	if *ecoSplit > 0 && *ecoSplit <= 3 {
+	if *ecoSplit > 0 {
 		base := "output"
 		if *outputFile != "" {
 			base = strings.TrimSuffix(*outputFile, filepath.Ext(*outputFile))
@@ -171,7 +178,7 @@ func main() {
 	totalGames, outputGames, duplicates := processAllInputs(ctx, files)
 
 	// Report statistics
-	if cfg.Verbosity > 0 && !*quiet && !*reportOnly {
+	if *summary || (!*quiet && !*reportOnly) {
 		reportStatistics(detector, outputGames, duplicates, totalGames)
 	}
 
@@ -188,8 +195,11 @@ func validateFlags() error {
 	if _, _, err := parseOutputFormat(*outputFormat); err != nil {
 		return err
 	}
-	if *ecoSplit < 0 || *ecoSplit > 3 {
-		return fmt.Errorf("invalid -E %d: use 1, 2 or 3", *ecoSplit)
+	if err := validateSplitFlags(); err != nil {
+		return err
+	}
+	if *fuzzyDepth < -1 {
+		return fmt.Errorf("invalid -fuzzydepth %d: use the number of plies, or 0 for the last position", *fuzzyDepth)
 	}
 	if *rosterFile != "" && *sevenTagOnly {
 		return errors.New("-7 cannot be used with -R, because it has its own tags and order")
@@ -246,7 +256,18 @@ func validateFlags() error {
 	if *jsonOutput && *appendOutput {
 		return errors.New("-a cannot be used with -J, because a JSON file holds one document")
 	}
-	if *splitGames > 0 && !splitPatternRegex.MatchString(*splitPattern) {
+	return nil
+}
+
+// validateSplitFlags reports values of -#, -splitpattern and -E that the program cannot use.
+func validateSplitFlags() error {
+	if *ecoSplit < 0 || *ecoSplit > maxECOLevel {
+		return fmt.Errorf("invalid -E %d: use a number from 1 to %d", *ecoSplit, maxECOLevel)
+	}
+	if splitGames > 0 && *ecoSplit > 0 {
+		return errors.New("-# cannot be used with -E, because both choose the output file")
+	}
+	if splitGames > 0 && !splitPatternRegex.MatchString(*splitPattern) {
 		return fmt.Errorf("invalid -splitpattern %q: use one %%d for the number, and optionally %%s before it for the base name", *splitPattern)
 	}
 	return nil
@@ -380,7 +401,7 @@ func setupLogFile(cfg *config.Config) {
 func setupOutputFile(cfg *config.Config) {
 	// Split output writes only to its own files, and -r writes no games, so an
 	// existing file with this name must stay as it is.
-	if *outputFile == "" || *splitGames > 0 || *ecoSplit > 0 || *reportOnly {
+	if *outputFile == "" || splitGames > 0 || *ecoSplit > 0 || *reportOnly {
 		return
 	}
 
@@ -404,7 +425,7 @@ func openOutput(filename string) (*os.File, error) {
 var gameInputs, optionInputs []os.FileInfo
 
 // recordInputFiles records the files that openForWriting must not change.
-func recordInputFiles(files []string) {
+func recordInputFiles(files, checkFiles []string) {
 	for _, filename := range files {
 		if info, err := os.Stat(filename); err == nil {
 			gameInputs = append(gameInputs, info)
@@ -416,6 +437,7 @@ func recordInputFiles(files []string) {
 		}
 	}
 	optionFiles := []string{*argsFile, *fileListFile, *checkFile, *ecoFile, *rosterFile, *tagFile, *variationFile, *positionFile, *cqlFile, *eloFile, *fideIDFile}
+	optionFiles = append(optionFiles, checkFiles...)
 	for _, material := range slices.Concat(*materialMatch, *materialMatchExact) {
 		if isMaterialFile(material) {
 			optionFiles = append(optionFiles, material)
@@ -481,7 +503,7 @@ func openGameFile(filename, description string, cfg *config.Config) io.Writer {
 }
 
 // setupDuplicateDetector creates and configures the duplicate detector.
-func setupDuplicateDetector(cfg *config.Config) hashing.DuplicateChecker {
+func setupDuplicateDetector(cfg *config.Config, checkFiles []string) hashing.DuplicateChecker {
 	if !*suppressDuplicates && *duplicateFile == "" && !*outputDupsOnly && *checkFile == "" {
 		return nil
 	}
@@ -491,21 +513,16 @@ func setupDuplicateDetector(cfg *config.Config) hashing.DuplicateChecker {
 
 	// The positional check has no thread-safe form, because one goroutine does all
 	// duplicate detection.
-	if *fuzzyDepth > 0 {
+	if *fuzzyDepth >= 0 {
 		detector := hashing.NewPlyDepthChecker(*fuzzyDepth, cfg.Duplicate.MaxCapacity)
-		for _, game := range loadCheckFile(cfg) {
-			detector.CheckAndAdd(game, nil)
-		}
+		loadCheckFiles(checkFiles, cfg, func(game *chess.Game) { detector.CheckAndAdd(game, nil) })
 		return detector
 	}
 
-	// Load the check file into a temporary non-thread-safe detector
+	// Load the check files into a temporary non-thread-safe detector
 	if *checkFile != "" {
 		tempDetector := hashing.NewDuplicateDetector(false, cfg.Duplicate.MaxCapacity)
-		for _, game := range loadCheckFile(cfg) {
-			board := replayGame(game)
-			tempDetector.CheckAndAdd(game, board)
-		}
+		loadCheckFiles(checkFiles, cfg, func(game *chess.Game) { tempDetector.CheckAndAdd(game, replayGame(game)) })
 
 		// Create thread-safe detector and load from temporary detector
 		detector := hashing.NewThreadSafeDuplicateDetector(false, cfg.Duplicate.MaxCapacity)
@@ -517,24 +534,63 @@ func setupDuplicateDetector(cfg *config.Config) hashing.DuplicateChecker {
 	return hashing.NewThreadSafeDuplicateDetector(false, cfg.Duplicate.MaxCapacity)
 }
 
-// loadCheckFile returns the games in the check file, or nil without a check file.
-func loadCheckFile(cfg *config.Config) []*chess.Game {
-	if *checkFile == "" {
-		return nil
-	}
+// tagLineRegex matches a line with a tag, such as [Event "x"].
+var tagLineRegex = regexp.MustCompile(`(?m)^\s*\[\s*\w+\s*"`)
 
-	file, err := os.Open(*checkFile)
+// findCheckFiles returns the PGN files that the -c option names: the file itself, or the files in
+// a list with one name on each line. As in the C version, a file that ends in .pgn is not a list.
+// A file with tags is not a list either. A pipe is no list, because the program can read it only once.
+func findCheckFiles(filename string) ([]string, error) {
+	if filename == "" {
+		return nil, nil
+	}
+	info, err := os.Stat(filename)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "Error opening check file %s: %v\n", *checkFile, err)
-		os.Exit(1)
+		return nil, err
+	}
+	if strings.EqualFold(filepath.Ext(filename), ".pgn") || !info.Mode().IsRegular() {
+		return []string{filename}, nil
+	}
+	file, err := os.Open(filename) // #nosec G304 -- the user names the file
+	if err != nil {
+		return nil, err
 	}
 	defer file.Close()
 
-	games := processInput(file, *checkFile, cfg)
-	if cfg.Verbosity > 0 {
-		fmt.Fprintf(cfg.LogFile, "Loaded %d games from check file\n", len(games))
+	hasTags := tagLineRegex.MatchReader(bufio.NewReader(file))
+	// /dev/stdin can keep its offset when the program opens it again.
+	if _, err := file.Seek(0, io.SeekStart); err != nil {
+		return nil, err
 	}
-	return games
+	if hasTags {
+		return []string{filename}, nil
+	}
+	return loadFileList(filename)
+}
+
+// loadCheckFiles calls add for each game in the check files. It has the games of only one file in
+// memory.
+func loadCheckFiles(files []string, cfg *config.Config, add func(*chess.Game)) {
+	if len(files) == 0 {
+		return
+	}
+	count := 0
+	for _, filename := range files {
+		file, err := os.Open(filename) // #nosec G304 -- the user names the file
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "Error opening check file %s: %v\n", filename, err)
+			os.Exit(1)
+		}
+		for _, game := range processInput(file, filename, cfg) {
+			game.SourceFile = filename
+			add(game)
+			count++
+		}
+		_ = file.Close() // the program only read it
+	}
+	if cfg.Verbosity > 0 {
+		fmt.Fprintf(cfg.LogFile, "Loaded %d games from check file\n", count)
+	}
 }
 
 // loadECOClassifier loads the ECO classification file if specified.
@@ -753,7 +809,7 @@ func processAllInputs(ctx *ProcessingContext, files []string) (totalGames, outpu
 
 // reportStatistics prints the final statistics to stderr.
 func reportStatistics(detector hashing.DuplicateChecker, outputGames, duplicates, totalGames int) {
-	if detector != nil {
+	if detector != nil && !*reportOnly {
 		fmt.Fprintf(os.Stderr, "%d game(s) output, %d duplicate(s) out of %d.\n", outputGames, duplicates, totalGames)
 	} else {
 		fmt.Fprintf(os.Stderr, "%d game(s) matched out of %d.\n", GetMatchedCount(), totalGames)
@@ -796,10 +852,18 @@ func parseArgs(args []string) []string {
 		if len(rest) == 0 {
 			return files
 		}
-		if parsed := len(args) - len(rest); parsed > 0 && args[parsed-1] == "--" {
+		last := ""
+		if parsed := len(args) - len(rest); parsed > 0 {
+			last = args[parsed-1]
+		}
+		if last == "--" {
 			return append(files, rest...)
 		}
-		files = append(files, rest[0])
+		// In commands of the C version, the depth is the next argument after -splitvariants.
+		isDepth := (last == "-splitvariants" || last == "--splitvariants") && parseSplitVariants(rest[0]) == nil
+		if !isDepth {
+			files = append(files, rest[0])
+		}
 		args = rest[1:]
 	}
 }

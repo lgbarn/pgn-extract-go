@@ -45,6 +45,8 @@ func TestAnInputFileIsNotOverwritten(t *testing.T) {
 		{"output file is in the file list", []string{"-f", "DIR/list.txt", "-o", "DIR/in.pgn"}, "in.pgn"},
 		{"output file is the file list", []string{"-f", "DIR/list.txt", "-o", "DIR/list.txt"}, "list.txt"},
 		{"output file is the check file", []string{"-c", "DIR/in.pgn", "-o", "DIR/in.pgn", "DIR/other.pgn"}, "in.pgn"},
+		{"output file is in the list of check files", []string{"-c", "DIR/list.txt", "-o", "DIR/in.pgn", "DIR/other.pgn"}, "in.pgn"},
+		{"output file is the list of check files", []string{"-c", "DIR/list.txt", "-o", "DIR/list.txt", "DIR/other.pgn"}, "list.txt"},
 		{"output file is the ECO file", []string{"-e", "DIR/in.pgn", "-o", "DIR/in.pgn", "DIR/other.pgn"}, "in.pgn"},
 		{"output file is the tag file", []string{"-t", "DIR/tags.txt", "-o", "DIR/tags.txt", "DIR/in.pgn"}, "tags.txt"},
 		{"output file is the variation file", []string{"-v", "DIR/moves.txt", "-o", "DIR/moves.txt", "DIR/in.pgn"}, "moves.txt"},
@@ -100,6 +102,7 @@ func TestAnErrorInAnOptionKeepsTheOutputFile(t *testing.T) {
 		{"date", []string{"-Td", "x"}},
 		{"CQL query", []string{"-cql", "x"}},
 		{"check file that does not exist", []string{"-c", "DIR/missing.pgn"}},
+		{"list of check files that does not exist", []string{"-c", "DIR/missing.txt"}},
 		{"ECO file that does not exist", []string{"-e", "DIR/missing.pgn"}},
 	}
 	for _, tt := range tests {

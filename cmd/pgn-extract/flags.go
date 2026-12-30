@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"regexp"
+	"strconv"
 	"strings"
 
 	"github.com/lgbarn/pgn-extract-go/internal/config"
@@ -23,7 +24,8 @@ var (
 	lineLength   = flag.Int("w", 80, "Maximum line length")
 	outputFormat = flag.String("W", "", "Output format: "+formatNames)
 	jsonOutput   = flag.Bool("J", false, "Output in JSON format")
-	splitGames   = flag.Int("#", 0, "Split output into files of N games each")
+	splitGames   int // -#: the number of games in a file, or 0
+	firstFile    int // -#: the number of the first file
 
 	// Content options
 	noComments   = flag.Bool("C", false, "Don't output comments")
@@ -38,7 +40,7 @@ var (
 	suppressDuplicates = flag.Bool("D", false, "Suppress duplicate games")
 	duplicateFile      = flag.String("d", "", "Output duplicates to this file")
 	outputDupsOnly     = flag.Bool("U", false, "Output only duplicates (suppress unique games)")
-	checkFile          = flag.String("c", "", "Check file for duplicate detection")
+	checkFile          = flag.String("c", "", "Check `file` for duplicate detection: a PGN file, or a list of PGN files with one name on each line")
 	duplicateCapacity  = flag.Int("duplicate-capacity", 0, "Maximum duplicate hash table entries (0 = unlimited)")
 
 	// ECO classification
@@ -83,7 +85,7 @@ var (
 	gameLimit = flag.Int("gamelimit", 0, "Read only the first N games of the input (0 = no limit)")
 
 	// Move truncation and range
-	dropPly    = flag.Int("dropply", 0, "Remove first N plies from output")
+	dropPly    = flag.Int("dropply", 0, "Remove first N plies from output. A negative number keeps only the last plies: -1 keeps the last one")
 	plyLimit   = flag.Int("plylimit", 0, "Limit output to first N plies")
 	quietPlies = flag.Int("quiescent", 0, "With -plylimit, continue until N plies have no capture, check or promotion")
 	startPly   = flag.Int("startply", 0, "Begin output at ply N (skip earlier moves)")
@@ -180,6 +182,7 @@ var (
 
 	// Other options
 	quiet   = flag.Bool("s", false, "Silent mode (no game count)")
+	summary = flag.Bool("summary", false, "Print the game count, also with -s or -r")
 	help    = flag.Bool("h", false, "Show help")
 	version = flag.Bool("version", false, "Show version")
 
@@ -192,7 +195,7 @@ var (
 	argsFile = flag.String("A", "", "File containing command-line arguments (one per line, # for comments)")
 
 	// ECO-based output splitting
-	ecoSplit      = flag.Int("E", 0, "Split output by ECO code: 1=A-E, 2=A0-E9, 3=A00-E99")
+	ecoSplit      = flag.Int("E", 0, "Split output by the first N characters of the ECO code: 1=A-E, 2=A0-E9, 3=A00-E99, 4 to 10 for longer codes such as B12j1")
 	ecoMaxHandles = flag.Int("eco-max-handles", 128, "Maximum open file handles for ECO splitting")
 
 	// Split output filename pattern
@@ -205,13 +208,41 @@ var (
 	nestedComments = flag.Bool("nestedcomments", false, "Allow nested comments in PGN parsing")
 
 	// Fuzzy duplicate detection
-	fuzzyDepth = flag.Int("fuzzydepth", 0, "Match duplicates at this ply depth (positional)")
+	fuzzyDepth = flag.Int("fuzzydepth", -1, "Match duplicates by the position at this ply depth, or by the last position for 0. Without this option all moves must be the same")
 
 	// Variation splitting
-	splitVariants = flag.Bool("splitvariants", false, "Output each variation as a separate game")
+	splitVariants = new(bool)
+	splitDepth    int // the depth of the variations to split, or 0 for all variations
+
+	// Commands of the C version can have this option. The C version then stores the table of games in a file.
+	_ = flag.Bool("Z", false, "No effect. The table for duplicates always stays in memory")
 )
 
+// longNames has the options with a second, long name in the C version.
+var longNames = map[string]string{
+	"50":           "fifty",
+	"checkfile":    "c",
+	"duplicates":   "d",
+	"json":         "J",
+	"linelength":   "w",
+	"nocomments":   "C",
+	"noduplicates": "D",
+	"nonags":       "N",
+	"nounique":     "U",
+	"novars":       "V",
+	"output":       "o",
+	"quiet":        "s",
+	"seven":        "7",
+	"seventyfive":  "75",
+}
+
 func init() {
+	for long, short := range longNames {
+		flag.Var(flag.Lookup(short).Value, long, "Same as -"+short)
+	}
+	flag.Func("append", "Add the games to the end of this `file`. Same as -a -o file", parseAppend)
+	flag.Func("#", "Split output into files of `N` games each. A second number, such as 250,100, is the number of the first file", parseSplitGames)
+	flag.BoolFunc("splitvariants", "Output each variation as a separate game. With a depth, such as -splitvariants 1, only the variations to this depth", parseSplitVariants)
 	flag.Var(flag.Lookup("p").Value, "Tp", "Same as -p `name`")
 	flag.Var(flag.Lookup("Tf").Value, "fenpattern", "Same as -Tf `position`")
 	flag.BoolFunc("F", "Add the FEN of the final position as a comment. With text, such as -F=here, replace the comments that have this text by the FEN of their position", parseFinalFEN)
@@ -225,6 +256,47 @@ func listFlag(name, usage string) *[]string {
 		return nil
 	})
 	return &values
+}
+
+// parseAppend stores the value of -append. The option -a has no value, so the next option can be
+// here by mistake.
+func parseAppend(filename string) error {
+	if filename == "" || strings.HasPrefix(filename, "-") {
+		return errors.New("use the name of the output file")
+	}
+	*outputFile, *appendOutput = filename, true
+	return nil
+}
+
+// parseSplitGames stores the value of -#: the number of games in a file, and optionally the
+// number of the first file.
+func parseSplitGames(value string) error {
+	first := "1"
+	games, second, hasSecond := strings.Cut(value, ",")
+	if hasSecond {
+		first = second
+	}
+	var err1, err2 error
+	splitGames, err1 = strconv.Atoi(games)
+	firstFile, err2 = strconv.Atoi(first)
+	if err1 != nil || err2 != nil || splitGames < 0 || firstFile < 0 {
+		return errors.New("use the number of games in a file, and optionally a comma and the number of the first file, such as 250,100")
+	}
+	return nil
+}
+
+// parseSplitVariants stores the value of -splitvariants, which is a depth or, for the option
+// alone, "true".
+func parseSplitVariants(value string) error {
+	*splitVariants, splitDepth = value != "false", 0
+	if value == "true" || value == "false" {
+		return nil
+	}
+	var err error
+	if splitDepth, err = strconv.Atoi(value); err != nil || splitDepth < 0 {
+		return errors.New("use the depth of the variations, or 0 for all variations")
+	}
+	return nil
 }
 
 // parseFinalFEN stores the value of -F, which is a text or, for -F alone, "true".
@@ -266,6 +338,7 @@ func applyPhase4Flags(cfg *config.Config) {
 	cfg.LineNumberMarker = *lineNumberMarker
 	cfg.Output.SeparateCommentLines = *commentLines
 	cfg.SplitVariants = *splitVariants
+	cfg.SplitDepthLimit = splitDepth
 	cfg.Chess960Mode = *chess960Mode
 	cfg.SuppressRedundantEPInfo = *legalEnPassant
 	cfg.FuzzyDepth = *fuzzyDepth

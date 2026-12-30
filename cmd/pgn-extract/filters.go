@@ -661,6 +661,9 @@ func isNumberSelected(number int) bool {
 // tag. It returns true if it changed the game.
 func truncateMoves(game *chess.Game, cfg *config.Config) bool {
 	skip := max(*dropPly, *startPly-1, 0)
+	if *dropPly < 0 {
+		skip = max(processing.CountPlies(game)+*dropPly, skip)
+	}
 	if *dropBefore != "" {
 		skip = max(skip, findCommentPly(game, *dropBefore)-1)
 	}
