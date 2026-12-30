@@ -8,7 +8,7 @@ type square int8
 // noSquare stands for a square that does not exist, such as that of a captured piece.
 const noSquare square = -1
 
-func squareAt(file, rank int) square { return square(rank*8 + file) }
+func squareAt(file, rank int) square { return square(rank*8 + file) } // #nosec G115 -- both are from 0 to 7
 
 func (s square) file() int { return int(s) & 7 }
 
@@ -23,7 +23,7 @@ func (s square) set() bitboard {
 }
 
 func (s square) String() string {
-	return string([]byte{byte('a' + s.file()), byte('1' + s.rank())})
+	return string("abcdefgh"[s.file()]) + string("12345678"[s.rank()])
 }
 
 // bitboard is a set of squares. The bit with the number of a square stands for it.

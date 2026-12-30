@@ -3,6 +3,7 @@ package cql
 import (
 	"cmp"
 	"fmt"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -131,6 +132,8 @@ func isStandardTag(name string) bool {
 		slices.Contains([]string{"Event", "Site", "Date", "ECO", "FEN", "Round", "Result", "EventDate", "SetUp"}, name)
 }
 
+var tagNamePattern = regexp.MustCompile(`^[A-Za-z0-9_]+$`)
+
 // parseSetTag parses settag("Name" value).
 func parseSetTag(p *parser, tok token) *node {
 	if !p.tok.is("(") {
@@ -141,7 +144,7 @@ func parseSetTag(p *parser, tok token) *node {
 	if name.kind != stringToken || name.text == "" {
 		p.unexpected("a tag in quotes")
 	}
-	if strings.ContainsFunc(name.text, func(r rune) bool { return r > '~' || !isNameByte(byte(r)) || r == '$' }) {
+	if !tagNamePattern.MatchString(name.text) {
 		p.fail(name, "the name of a tag can have only letters, digits, and _, not %q", name.text)
 	}
 	if isStandardTag(name.text) {

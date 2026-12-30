@@ -15,7 +15,7 @@ func readGuide(t *testing.T) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return string(text)
+	return strings.ReplaceAll(string(text), "\r\n", "\n") // Git writes \r\n on Windows
 }
 
 var (

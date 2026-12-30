@@ -289,19 +289,12 @@ func parsePin(p *parser, _ token) *node {
 // linePieces parses the optional parameters "from S", "through S" and "to S" of a filter
 // about three pieces on a line. The first one in the text gives the value of the filter.
 func (p *parser) linePieces(name string, build func(*compiler, *node) filter) *node {
-	args := []*node{pinFrom: nil, pinThrough: nil, pinTo: nil}
+	parts := map[string]int{"from": pinFrom, "through": pinThrough, "to": pinTo}
+	args := make([]*node, len(parts))
 	value := -1
-	for {
-		part := -1
-		switch {
-		case p.tok.isName("from"):
-			part = pinFrom
-		case p.tok.isName("through"):
-			part = pinThrough
-		case p.tok.isName("to"):
-			part = pinTo
-		}
-		if part < 0 || args[part] != nil {
+	for p.tok.kind == nameToken {
+		part, ok := parts[p.tok.text]
+		if !ok || args[part] != nil {
 			break
 		}
 		p.advance()

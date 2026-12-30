@@ -42,7 +42,9 @@ const (
 	king
 )
 
-func makePiece(c color, kind int) piece { return piece(int(c)*king + kind) }
+func makePiece(c color, kind int) piece {
+	return piece(int(c)*king + kind) // #nosec G115 -- the result is less than numPieces
+}
 
 // kind returns a number from pawn to king, or 0 for an empty square.
 func (p piece) kind() int {

@@ -25,9 +25,13 @@ func squareOf(col chess.Col, rank chess.Rank) square {
 	return squareAt(int(col)-chess.FirstCol, int(rank)-chess.FirstRank)
 }
 
-func (s square) col() chess.Col { return chess.Col(chess.FirstCol + s.file()) }
+func (s square) col() chess.Col {
+	return chess.Col(chess.FirstCol + s.file()) // #nosec G115 -- the file is from 0 to 7
+}
 
-func (s square) chessRank() chess.Rank { return chess.Rank(chess.FirstRank + s.rank()) }
+func (s square) chessRank() chess.Rank {
+	return chess.Rank(chess.FirstRank + s.rank()) // #nosec G115 -- the rank is from 0 to 7
+}
 
 // newPosition returns the first position of a game.
 func newPosition(b *chess.Board) position {

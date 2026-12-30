@@ -330,7 +330,6 @@ func sizeOf(f filter) func(*env) (int, bool) {
 	}
 }
 
-// arithmetic parses the right operand of a calculation.
 // arithmetic parses the right operand of a calculation, or of + between two texts. In
 // int "32" + 1 and ascii 65 + "C", the sum is not a part of the argument of int or ascii.
 func (p *parser) arithmetic(_ token, left *node, symbol token) *node {
