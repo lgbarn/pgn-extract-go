@@ -94,6 +94,20 @@ func TestRemoveCommentAfterAnnotationSign(t *testing.T) {
 	}
 }
 
+func TestRemoveCommentAroundVariation(t *testing.T) {
+	game := parseGame(t, "1. e4 {one} $1 {two} (1. d4 {other} d5) {three} e5 {four} *")
+	mustParse(t, "removecomment ply == 1").Match(game).Annotate(game)
+	var texts []string
+	for _, move := range []*chess.Move{game.Moves, game.Moves.Variations[0].Moves, game.Moves.Next} {
+		for _, comment := range move.AllComments() {
+			texts = append(texts, comment.Text)
+		}
+	}
+	if want := []string{"other", "four"}; !slices.Equal(texts, want) {
+		t.Errorf("the comments that remain are %q, want %q", texts, want)
+	}
+}
+
 func TestSetTag(t *testing.T) {
 	game := parseGame(t, "[Mark \"old\"]\n\n1. e4 e5 *")
 	query := mustParse(t, `terminal settag("Mark" str("ply " ply)) tag "Mark" == "old"`)

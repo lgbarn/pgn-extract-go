@@ -4,6 +4,8 @@ import (
 	"math"
 	"strconv"
 	"strings"
+
+	"github.com/lgbarn/pgn-extract-go/internal/chess"
 )
 
 // This file contains filters that read the clock times and the evaluations which Lichess,
@@ -43,20 +45,30 @@ func init() {
 	defineOwn("evalloss", plain("evalloss", numberValue, numberFilter(func(e *env) (int, bool) { return e.pos.evaluationLoss() })))
 }
 
-// eachComment yields the comments after the move that led to p.
+// eachComment yields the comments after the move that led to p, in the order of
+// [chess.Move.AllComments], but without a new list for each move.
 func (p *position) eachComment(yield func(text string) bool) {
 	if p.source == nil {
 		return
 	}
-	for _, nag := range p.source.NAGs {
-		for _, comment := range nag.Comments {
+	all := func(comments []*chess.Comment) bool {
+		for _, comment := range comments {
 			if !yield(comment.Text) {
-				return
+				return false
 			}
 		}
+		return true
 	}
-	for _, comment := range p.source.Comments {
-		if !yield(comment.Text) {
+	for _, nag := range p.source.NAGs {
+		if !all(nag.Comments) {
+			return
+		}
+	}
+	if !all(p.source.Comments) {
+		return
+	}
+	for _, variation := range p.source.Variations {
+		if !all(variation.SuffixComment) {
 			return
 		}
 	}

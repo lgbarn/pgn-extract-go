@@ -52,7 +52,7 @@ func TestCQLSortsTheGamesOfAllFiles(t *testing.T) {
 func TestCQLChangesTheOutput(t *testing.T) {
 	const query = `mate comment("mate by " a->K) settag("Length" ply)`
 	stdout, _ := runPgnExtract(t, "-s", "-cql", query, writeTestFile(t, "in.pgn", threeGames()))
-	if want := "1. f3 e5 2. g4 {a blunder} Qh4# {mate by h4} 0-1"; moveText(stdout) != want {
+	if want := "1. f3 e5 2. g4 {a blunder} 2... Qh4# {mate by h4} 0-1"; moveText(stdout) != want {
 		t.Errorf("the moves are %q, want %q", moveText(stdout), want)
 	}
 	if !strings.Contains(stdout, `[Length "4"]`) {
@@ -102,7 +102,7 @@ mate  // at the end
 /// "the end"
 `
 	stdout, _ := runPgnExtract(t, "-s", "-cql-file", writeTestFile(t, "query.cql", query), writeTestFile(t, "in.pgn", threeGames()))
-	if want := "1. f3 e5 2. g4 {a blunder} Qh4# {the end} 0-1"; moveText(stdout) != want {
+	if want := "1. f3 e5 2. g4 {a blunder} 2... Qh4# {the end} 0-1"; moveText(stdout) != want {
 		t.Errorf("the moves are %q, want %q", moveText(stdout), want)
 	}
 }

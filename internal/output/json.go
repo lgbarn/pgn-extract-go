@@ -36,6 +36,7 @@ type JSONMove struct {
 	// CommentsBefore holds the comments before the first move of a variation.
 	CommentsBefore []string     `json:"commentsBefore,omitempty"`
 	Variations     [][]JSONMove `json:"variations,omitempty"`
+	Evaluation     json.Number  `json:"evaluation,omitempty"`
 	FEN            string       `json:"fen,omitempty"`
 	Hash           string       `json:"hash,omitempty"`
 }
@@ -104,14 +105,14 @@ func GameToJSON(game *chess.Game, cfg *config.Config) *JSONGame {
 	jg.InitialFEN = initialFEN
 
 	// Convert moves and count plies
-	jg.Moves = convertMoveList(game.Moves, board, cfg, true)
+	jg.Moves, board = convertMoveList(game.Moves, nextHalfMove(board), board, cfg)
 	jg.PlyCount = countPlies(game.Moves)
 
 	jg.Result = tagValue(game.Tags, "Result")
 
 	// Final FEN if requested
-	if cfg.Annotation.OutputFEN {
-		jg.FinalFEN = engine.BoardToFEN(board)
+	if cfg.Annotation.AddFinalFEN && game.Moves != nil && board != nil {
+		jg.FinalFEN = FEN(board, cfg)
 	}
 
 	return jg
@@ -146,60 +147,61 @@ func countPlies(moves *chess.Move) int {
 	return count
 }
 
-// convertMoveList converts a move list to JSON format.
-// The includeFEN parameter controls whether FEN is added after each move.
-func convertMoveList(moves *chess.Move, board *chess.Board, cfg *config.Config, includeFEN bool) []JSONMove {
+// convertMoveList converts a move list to JSON format. place and board belong to the first move.
+// The function changes the board, and also returns it with the position after the last move. A board
+// is nil if the position is not known.
+func convertMoveList(moves *chess.Move, place halfMove, board *chess.Board, cfg *config.Config) ([]JSONMove, *chess.Board) {
 	result := make([]JSONMove, 0, countPlies(moves))
 
-	moveNum := board.MoveNumber
-	isWhite := board.ToMove == chess.White
-
-	for move := moves; move != nil; move = move.Next {
-		jm := convertSingleMove(move, board, cfg, moveNum, isWhite)
-
-		// Add FEN after move if requested (only for main line)
-		if includeFEN && cfg.Annotation.AddFENComments {
-			jm.FEN = engine.BoardToFEN(board)
-		}
-		if includeFEN && cfg.Annotation.AddHashComments {
-			jm.Hash = positionHash(board)
-		}
-
+	for move := moves; move != nil; move, place = move.Next, place+1 {
+		jm := convertSingleMove(move, place, board, cfg)
+		board = applyMove(board, move)
+		addPosition(&jm, board, cfg)
 		result = append(result, jm)
-
-		if !isWhite {
-			moveNum++
-		}
-		isWhite = !isWhite
 	}
 
-	return result
+	return result, board
 }
 
-// convertSingleMove converts a single move to JSON format and applies it to the board.
-func convertSingleMove(move *chess.Move, board *chess.Board, cfg *config.Config, moveNum uint, isWhite bool) JSONMove {
+// addPosition adds the requested details of the position after a move.
+func addPosition(jm *JSONMove, board *chess.Board, cfg *config.Config) {
+	if board == nil {
+		return
+	}
+	if cfg.Annotation.AddEvaluation {
+		jm.Evaluation = json.Number(evaluation(board))
+	}
+	if cfg.Annotation.AddFENComments {
+		jm.FEN = FEN(board, cfg)
+	}
+	if cfg.Annotation.AddHashComments {
+		jm.Hash = positionHash(board)
+	}
+}
+
+// convertSingleMove converts a single move to JSON format. The board is nil if the position before
+// the move is not known.
+func convertSingleMove(move *chess.Move, place halfMove, board *chess.Board, cfg *config.Config) JSONMove {
 	jm := JSONMove{
 		SAN:   withoutCheckSign(move.Text, cfg),
-		Color: colorName(isWhite),
+		Color: colorName(place.isWhite()),
 		Piece: pieceTypeName(move.PieceToMove),
-		UCI:   formatUCI(move, board),
 	}
 
-	if isWhite && cfg.Output.KeepMoveNumbers {
-		jm.MoveNumber = int(moveNum)
+	if place.isWhite() && cfg.Output.KeepMoveNumbers {
+		jm.MoveNumber = int(place.moveNumber()) //nolint:gosec // G115: a move number is far below the limit
 	}
 
-	// Source and destination squares
-	fromCol, fromRank := engine.FindSource(board, move)
-	if fromCol != 0 && fromRank != 0 {
-		jm.From = string([]byte{byte(fromCol), byte(fromRank)})
+	if board != nil {
+		jm.UCI = formatUCI(move, board)
+		if fromCol, fromRank := engine.FindSource(board, move); fromCol != 0 && fromRank != 0 {
+			jm.From = string([]byte{byte(fromCol), byte(fromRank)})
+		}
+		jm.Captured = pieceTypeName(engine.CapturedPiece(board, move))
 	}
 	if move.ToCol != 0 && move.ToRank != 0 {
 		jm.To = string([]byte{byte(move.ToCol), byte(move.ToRank)})
 	}
-
-	// Captured piece
-	jm.Captured = pieceTypeName(engine.CapturedPiece(board, move))
 
 	// Promotion
 	if move.Class == chess.PawnMoveWithPromotion && move.PromotedPiece != chess.Empty {
@@ -218,11 +220,8 @@ func convertSingleMove(move *chess.Move, board *chess.Board, cfg *config.Config,
 
 	// Variations
 	if cfg.Output.KeepVariations {
-		jm.Variations = convertVariationsJSON(move.Variations, board, cfg)
+		jm.Variations = convertVariationsJSON(move.Variations, place, board, cfg)
 	}
-
-	// Apply move to track position
-	engine.ApplyMove(board, move)
 
 	return jm
 }
@@ -250,17 +249,7 @@ func collectNAGs(move *chess.Move) []string {
 // collectComments collects the comments that follow a move: after its NAGs,
 // after the move, and after its variations.
 func collectComments(move *chess.Move, cfg *config.Config) []string {
-	var result []string
-	for _, nag := range move.NAGs {
-		result = appendComments(result, nag.Comments, cfg)
-	}
-	result = appendComments(result, move.Comments, cfg)
-	if cfg.Output.KeepVariations {
-		for _, variation := range move.Variations {
-			result = appendComments(result, variation.SuffixComment, cfg)
-		}
-	}
-	return result
+	return appendComments(nil, move.AllComments(), cfg)
 }
 
 // appendComments appends the comment texts that are not empty.
@@ -273,14 +262,15 @@ func appendComments(result []string, comments []*chess.Comment, cfg *config.Conf
 	return result
 }
 
-// convertVariationsJSON converts all variations of a move to JSON format.
-func convertVariationsJSON(variations []*chess.Variation, board *chess.Board, cfg *config.Config) [][]JSONMove {
+// convertVariationsJSON converts all variations of a move to JSON format. place and board belong to
+// the move.
+func convertVariationsJSON(variations []*chess.Variation, place halfMove, board *chess.Board, cfg *config.Config) [][]JSONMove {
 	if len(variations) == 0 {
 		return nil
 	}
 	var result [][]JSONMove
 	for _, v := range variations {
-		varMoves := convertMoveList(v.Moves, board.Copy(), cfg, false)
+		varMoves, _ := convertMoveList(v.Moves, place, copyBoard(board), cfg)
 		if len(varMoves) > 0 {
 			if cfg.Output.KeepComments {
 				varMoves[0].CommentsBefore = appendComments(nil, v.PrefixComment, cfg)

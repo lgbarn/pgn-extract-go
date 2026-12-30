@@ -266,29 +266,29 @@ func TestMarkMatches(t *testing.T) {
 		pgn  string
 		want string
 	}{
-		{"first position that matches", []string{"-Tf", "*/*/*/*/????P*/*/*/*"}, nil, "1. d4 d5 2. e4 dxe4 3. Nc3 *", "1. d4 d5 2. e4 {HERE} dxe4 3. Nc3 *"},
+		{"first position that matches", []string{"-Tf", "*/*/*/*/????P*/*/*/*"}, nil, "1. d4 d5 2. e4 dxe4 3. Nc3 *", "1. d4 d5 2. e4 {HERE} 2... dxe4 3. Nc3 *"},
 		{"start position", []string{"-Tf", startBoard}, nil, "{old} 1. d4 d5 *", "{HERE} {old} 1. d4 d5 *"},
-		{"after the other comments of the move", []string{"-Tf", afterD4}, nil, "1. d4 {old} d5 *", "1. d4 {old} {HERE} d5 *"},
+		{"after the other comments of the move", []string{"-Tf", afterD4}, nil, "1. d4 {old} d5 *", "1. d4 {old} {HERE} 1... d5 *"},
 
 		// The C version does not mark the main line here if a variation before it has a mark.
 		{"main line, and the variations before the match", []string{"-Tf", broadCenter}, nil, center,
-			"1. e4 e5 2. Nf3 ( 2. d4 {HERE} exd4) Nc6 3. d4 {HERE} ( 3. Bc4 Bc5 4. d4 {HERE} d6 ( 4... Bxd4)) exd4 4. Nxd4 ( 4. c3 d5) *"},
+			"1. e4 e5 2. Nf3 ( 2. d4 {HERE} 2... exd4) 2... Nc6 3. d4 {HERE} ( 3. Bc4 Bc5 4. d4 {HERE} 4... d6 ( 4... Bxd4)) 3... exd4 4. Nxd4 ( 4. c3 d5) *"},
 
 		// The C version adds two comments here.
 		{"two filters that match at one move give one mark", []string{"-Tf", "3k4/*/*/*/*/*/*/R3K3", "--fifty"}, []string{clock97},
 			"80. Rb1 Kd8 81. Ra1 *", "80. Rb1 Kd8 81. Ra1 {HERE} *"},
 		{"fifty moves without a capture or pawn move", []string{"--fifty"}, []string{clock97}, "80. Rb1 Kd8 81. Ra1 Ke8 82. e4 Kd8 *",
-			"80. Rb1 Kd8 81. Ra1 {HERE} Ke8 {HERE} 82. e4 Kd8 *"},
+			"80. Rb1 Kd8 81. Ra1 {HERE} 81... Ke8 {HERE} 82. e4 Kd8 *"},
 		{"75 moves without a capture or pawn move", []string{"--75"}, []string{clock147}, "105. Rb1 Kd8 106. Ra1 Ke8 107. e4 Kd8 *",
-			"105. Rb1 Kd8 106. Ra1 {HERE} Ke8 {HERE} 107. e4 Kd8 *"},
+			"105. Rb1 Kd8 106. Ra1 {HERE} 106... Ke8 {HERE} 107. e4 Kd8 *"},
 		{"five times the same position", []string{"--repetition5"}, nil, repeats5, repeats5 + " {HERE} *"},
 		{"repeated positions", []string{"--repetition"}, nil, repeats, "1. Nf3 Nf6 2. Ng1 Ng8 3. Nf3 Nf6 4. Ng1 Ng8 {HERE} 5. Nf3 {HERE} *"},
 		{"position and repetition", []string{"--repetition", "-Tf", "*/*/*/*/*/?????N*/*/*"}, nil, repeats,
-			"1. Nf3 {HERE} Nf6 2. Ng1 Ng8 3. Nf3 Nf6 4. Ng1 Ng8 {HERE} 5. Nf3 {HERE} *"},
-		{"first position with a number of pieces", []string{"--piececount", "31"}, nil, "1. e4 d5 2. exd5 c6 3. d4 *", "1. e4 d5 2. exd5 {HERE} c6 3. d4 *"},
+			"1. Nf3 {HERE} 1... Nf6 2. Ng1 Ng8 3. Nf3 Nf6 4. Ng1 Ng8 {HERE} 5. Nf3 {HERE} *"},
+		{"first position with a number of pieces", []string{"--piececount", "31"}, nil, "1. e4 d5 2. exd5 c6 3. d4 *", "1. e4 d5 2. exd5 {HERE} 2... c6 3. d4 *"},
 		{"number of pieces in the start position", []string{"--piececount", "32"}, nil, "1. e4 d5 *", "{HERE} 1. e4 d5 *"},
 		{"first position with the material", []string{"-y", "QRRBBNNPPPPPPPP:qrrbbnnppppppp"}, nil, "1. e4 d5 2. exd5 c6 3. d4 *",
-			"1. e4 d5 2. exd5 {HERE} c6 3. d4 *"},
+			"1. e4 d5 2. exd5 {HERE} 2... c6 3. d4 *"},
 
 		{"no mark without a filter for positions", []string{"-Tw", "Tal"}, []string{`[White "Tal"]`}, "1. e4 d5 *", "1. e4 d5 *"},
 		{"no mark in a game that does not match the tags", []string{"-n", "-Tf", broadCenter, "-Tw", "nobody"}, nil, "1. e4 e5 2. d4 *", "1. e4 e5 2. d4 *"},

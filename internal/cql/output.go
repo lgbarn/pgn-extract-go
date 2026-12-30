@@ -298,6 +298,9 @@ func (r Result) Annotate(game *chess.Game) {
 			for _, nag := range change.move.NAGs {
 				nag.Comments = nil
 			}
+			for _, variation := range change.move.Variations {
+				variation.SuffixComment = nil
+			}
 		}
 	}
 	added := map[effect]bool{}

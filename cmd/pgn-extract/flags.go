@@ -2,6 +2,7 @@
 package main
 
 import (
+	"errors"
 	"flag"
 	"fmt"
 	"regexp"
@@ -146,7 +147,13 @@ var (
 	addPlyCount     = flag.Bool("plycount", false, "Add PlyCount tag")
 	addFENComments  = flag.Bool("fencomments", false, "Add FEN comment after each move")
 	addHashComments = flag.Bool("hashcomments", false, "Add position hash after each move")
+	addEvaluation   = flag.Bool("evaluation", false, "Add a simple evaluation after each move: the values of the pieces, and 0.1 for each legal move, for White minus Black")
 	addHashcodeTag  = flag.Bool("addhashcode", false, "Add HashCode tag")
+	addFinalFEN     bool   // -F
+	replacedComment string // -F=TEXT
+	fenFormat       = flag.String("fencommentformat", "", "Format of the comments with a FEN, such as [%s]: %s is the FEN and %% a percent sign")
+	addFENCastling  = flag.Bool("addfencastling", false, "Add castling rights to a FEN tag that has none, if a king and a rook are on their usual start squares")
+	legalEnPassant  = flag.Bool("nofauxep", false, "Don't output the en passant square in a FEN if no pawn can capture there")
 
 	// Tag management
 	fixResultTags = flag.Bool("fixresulttags", false, "Fix inconsistent result tags")
@@ -183,7 +190,7 @@ var (
 	splitPattern = flag.String("splitpattern", defaultSplitPattern, "Filename pattern for split output (use %s for base, %d for number)")
 
 	// Chess960 support
-	chess960Mode = flag.Bool("chess960", false, "Enable Chess960 mode (use Shredder-FEN for castling)")
+	chess960Mode = flag.Bool("chess960", false, "Write castling as in Chess960: UCI moves to the rook, and rook files in a FEN, such as HAha (Shredder-FEN)")
 
 	// Nested comments
 	nestedComments = flag.Bool("nestedcomments", false, "Allow nested comments in PGN parsing")
@@ -198,6 +205,7 @@ var (
 func init() {
 	flag.Var(flag.Lookup("p").Value, "Tp", "Same as -p `name`")
 	flag.Var(flag.Lookup("Tf").Value, "fenpattern", "Same as -Tf `position`")
+	flag.BoolFunc("F", "Add the FEN of the final position as a comment. With text, such as -F=here, replace the comments that have this text by the FEN of their position", parseFinalFEN)
 }
 
 // listFlag defines an option that can occur more than once. It returns all values.
@@ -208,6 +216,20 @@ func listFlag(name, usage string) *[]string {
 		return nil
 	})
 	return &values
+}
+
+// parseFinalFEN stores the value of -F, which is a text or, for -F alone, "true".
+func parseFinalFEN(value string) error {
+	text := strings.Join(strings.Fields(value), " ")
+	if text == "" {
+		return errors.New("the text of the comments is empty")
+	}
+	addFinalFEN = text == "true"
+	replacedComment = ""
+	if !addFinalFEN {
+		replacedComment = text
+	}
+	return nil
 }
 
 // applyFlags applies command-line flags to the configuration.
@@ -232,6 +254,7 @@ func applyPhase4Flags(cfg *config.Config) {
 	cfg.AllowNestedComments = *nestedComments
 	cfg.SplitVariants = *splitVariants
 	cfg.Chess960Mode = *chess960Mode
+	cfg.SuppressRedundantEPInfo = *legalEnPassant
 	cfg.FuzzyDepth = *fuzzyDepth
 }
 
@@ -342,6 +365,11 @@ func applyAnnotationFlags(cfg *config.Config) {
 	cfg.Annotation.AddPlyCount = *addPlyCount
 	cfg.Annotation.AddFENComments = *addFENComments
 	cfg.Annotation.AddHashComments = *addHashComments
+	cfg.Annotation.AddFinalFEN = addFinalFEN
+	cfg.Annotation.ReplacedComment = replacedComment
+	cfg.Annotation.FENCommentFormat = *fenFormat
+	cfg.Annotation.AddEvaluation = *addEvaluation
+	cfg.Annotation.AddFENCastling = *addFENCastling
 	cfg.Annotation.AddHashTag = *addHashcodeTag
 	cfg.Annotation.FixResultTags = *fixResultTags
 	cfg.Annotation.FixTagStrings = *fixTagStrings

@@ -2,11 +2,13 @@ package config
 
 // AnnotationConfig holds settings for adding annotations to games.
 type AnnotationConfig struct {
-	// FEN annotations
-	OutputFEN      bool   // Output FEN string instead of moves
-	AddFENComments bool   // Add FEN as comments
-	AddFENCastling bool   // Include castling rights in FEN
-	FENPattern     string // Pattern for FEN comments
+	// Position annotations
+	AddFENComments   bool   // Add the FEN after each move as a comment
+	AddFinalFEN      bool   // Add the FEN of the final position as a comment
+	ReplacedComment  string // Replace the comments with this text by the FEN of their position
+	FENCommentFormat string // Format of a comment with a FEN: %s is the FEN and %% a percent sign
+	AddEvaluation    bool   // Add an evaluation after each move as a comment
+	AddFENCastling   bool   // Add missing castling rights to FEN tags
 
 	// Hash annotations
 	AddHashComments bool // Add position hash as comments

@@ -13,7 +13,6 @@ import (
 	"github.com/lgbarn/pgn-extract-go/internal/chess"
 	"github.com/lgbarn/pgn-extract-go/internal/config"
 	"github.com/lgbarn/pgn-extract-go/internal/engine"
-	"github.com/lgbarn/pgn-extract-go/internal/hashing"
 )
 
 // clockAnnotationRegex matches clock annotations like [%clk H:MM:SS] or [%clk H:MM:SS.d]
@@ -30,6 +29,7 @@ type OutputWriter struct {
 	lineLength    int
 	maxLineLength int
 	needsSpace    bool
+	afterComment  bool // a comment or a variation follows the last move
 }
 
 // NewOutputWriter creates a new output writer.
@@ -86,7 +86,7 @@ func OutputGameTo(game *chess.Game, cfg *config.Config, dst io.Writer) error {
 
 	switch cfg.Output.Format {
 	case config.EPD, config.FEN:
-		outputPositions(game, cfg.Output.Format, w)
+		outputPositions(game, cfg, w)
 	case config.CM:
 		outputChessmaster(game, cfg, w)
 	default:
@@ -102,22 +102,22 @@ func OutputGameTo(game *chess.Game, cfg *config.Config, dst io.Writer) error {
 
 // outputPositions writes the initial position and the position after each main
 // line move, one per line. A blank line ends the game.
-func outputPositions(game *chess.Game, format config.OutputFormat, w io.Writer) {
+func outputPositions(game *chess.Game, cfg *config.Config, w io.Writer) {
 	board := engine.NewBoardForGame(game)
-	writePosition(board, format, w)
+	writePosition(board, cfg, w)
 	for move := game.Moves; move != nil; move = move.Next {
 		if !engine.ApplyMove(board, move) {
 			break
 		}
-		writePosition(board, format, w)
+		writePosition(board, cfg, w)
 	}
 	fmt.Fprintln(w)
 }
 
 // writePosition writes one position. EPD is a FEN without the two move counters.
-func writePosition(board *chess.Board, format config.OutputFormat, w io.Writer) {
-	fen := engine.BoardToFEN(board)
-	if format == config.EPD {
+func writePosition(board *chess.Board, cfg *config.Config, w io.Writer) {
+	fen := FEN(board, cfg)
+	if cfg.Output.Format == config.EPD {
 		fen = strings.Join(strings.Fields(fen)[:4], " ")
 	}
 	fmt.Fprintln(w, fen)
@@ -199,6 +199,39 @@ func escapeTagValue(s string) string {
 	return s
 }
 
+// halfMove is the place of a move in a game: twice the move number, and one more for Black.
+type halfMove uint
+
+// nextHalfMove returns the place of the move that follows a position.
+func nextHalfMove(board *chess.Board) halfMove {
+	place := halfMove(2 * board.MoveNumber)
+	if board.ToMove == chess.Black {
+		place++
+	}
+	return place
+}
+
+func (h halfMove) isWhite() bool { return h%2 == 0 }
+
+func (h halfMove) moveNumber() uint { return uint(h / 2) }
+
+// copyBoard returns a copy of a board, or nil for the board of a position that is not known.
+func copyBoard(board *chess.Board) *chess.Board {
+	if board == nil {
+		return nil
+	}
+	return board.Copy()
+}
+
+// applyMove makes a move and returns the board. It returns nil if the position after the move is
+// not known, because the move is illegal or comes after an illegal move.
+func applyMove(board *chess.Board, move *chess.Move) *chess.Board {
+	if board == nil || !engine.ApplyMove(board, move) {
+		return nil
+	}
+	return board
+}
+
 // outputMoves outputs the game moves.
 func outputMoves(game *chess.Game, cfg *config.Config, w io.Writer) {
 	ow := NewOutputWriter(w, int(cfg.Output.MaxLineLength))
@@ -207,60 +240,11 @@ func outputMoves(game *chess.Game, cfg *config.Config, w io.Writer) {
 	board := engine.NewBoardForGame(game)
 	board.Chess960 = cfg.Chess960Mode || engine.IsChess960Game(game)
 
-	moveNum := board.MoveNumber
-	isWhite := board.ToMove == chess.White
-
 	// Comments before the first move
-	if cfg.Output.KeepComments {
-		for _, comment := range game.PrefixComment {
-			outputComment(comment, cfg, ow, false)
-		}
-	}
+	outputComments(game.PrefixComment, cfg, ow)
 
-	for move := game.Moves; move != nil; move = move.Next {
-		// Output move number
-		if cfg.Output.KeepMoveNumbers {
-			if isWhite {
-				ow.Write(fmt.Sprintf("%d.", moveNum))
-			} else if move.Prev == nil {
-				// Black to move at start
-				ow.Write(fmt.Sprintf("%d...", moveNum))
-			}
-		}
-
-		// Output the move in the configured format
-		ow.Write(formatMove(move, board, cfg))
-
-		// Output NAGs
-		outputNAGs(move, cfg, ow)
-
-		// Output comments
-		if cfg.Output.KeepComments {
-			for _, comment := range move.Comments {
-				outputComment(comment, cfg, ow, false)
-			}
-		}
-
-		// Output variations
-		if cfg.Output.KeepVariations {
-			outputVariations(move.Variations, board, cfg, ow)
-		}
-
-		// Apply the move to track position
-		if engine.ApplyMove(board, move) {
-			if cfg.Annotation.AddFENComments {
-				ow.Write("{" + engine.BoardToFEN(board) + "}")
-			}
-			if cfg.Annotation.AddHashComments {
-				ow.Write("{" + positionHash(board) + "}")
-			}
-		}
-
-		if !isWhite {
-			moveNum++
-		}
-		isWhite = !isWhite
-	}
+	board = outputLine(game.Moves, nextHalfMove(board), board, cfg, ow)
+	ow.writeComment(finalPositionComment(game, board, cfg))
 
 	// Output result
 	if cfg.Output.KeepResults {
@@ -271,9 +255,41 @@ func outputMoves(game *chess.Game, cfg *config.Config, w io.Writer) {
 	ow.NewLine()
 }
 
-// positionHash returns the Zobrist hash of a position in the form of the HashCode tag.
-func positionHash(board *chess.Board) string {
-	return fmt.Sprintf("%016x", hashing.GenerateZobristHash(board))
+// outputLine writes the moves of the game or of a variation with their comments and variations.
+// place and board belong to the first move. The function changes the board, and returns it with the
+// position after the last move. A board is nil if the position is not known.
+func outputLine(moves *chess.Move, place halfMove, board *chess.Board, cfg *config.Config, ow *OutputWriter) *chess.Board {
+	ow.afterComment = true // the first move always has a number
+	for move := moves; move != nil; move, place = move.Next, place+1 {
+		if cfg.Output.KeepMoveNumbers {
+			if place.isWhite() {
+				ow.Write(fmt.Sprintf("%d.", place.moveNumber()))
+			} else if ow.afterComment {
+				ow.Write(fmt.Sprintf("%d...", place.moveNumber()))
+			}
+		}
+		ow.Write(formatMove(move, board, cfg))
+		ow.afterComment = false
+
+		var before *chess.Board
+		if len(move.Variations) > 0 {
+			before = copyBoard(board)
+		}
+		board = applyMove(board, move)
+
+		outputNAGs(move, cfg, ow)
+		outputComments(move.Comments, cfg, ow)
+		for _, text := range positionComments(board, cfg) {
+			ow.writeComment(text)
+		}
+		for _, variation := range move.Variations {
+			if cfg.Output.KeepVariations {
+				outputVariation(variation, place, before, cfg, ow)
+			}
+			outputComments(variation.SuffixComment, cfg, ow)
+		}
+	}
+	return board
 }
 
 // getGameResult returns the result of a game, checking terminating result first. The
@@ -303,18 +319,23 @@ func commentText(comment *chess.Comment, cfg *config.Config) string {
 	return comment.Text
 }
 
-// outputComment writes a comment, optionally stripping clock annotations.
-func outputComment(comment *chess.Comment, cfg *config.Config, ow *OutputWriter, useNoSpace bool) {
-	text := commentText(comment, cfg)
+// outputComments writes the comments of one place in a game.
+func outputComments(comments []*chess.Comment, cfg *config.Config, ow *OutputWriter) {
+	if !cfg.Output.KeepComments {
+		return
+	}
+	for _, comment := range comments {
+		ow.writeComment(commentText(comment, cfg))
+	}
+}
+
+// writeComment writes the text of a comment in braces. It writes nothing for an empty text.
+func (o *OutputWriter) writeComment(text string) {
 	if text == "" {
 		return
 	}
-	formatted := wrapText("{"+text+"}", ow.maxLineLength)
-	if useNoSpace {
-		ow.WriteNoSpace(formatted)
-	} else {
-		ow.Write(formatted)
-	}
+	o.Write(wrapText("{"+text+"}", o.maxLineLength))
+	o.afterComment = true
 }
 
 // wrapText breaks each line that is longer than length at a space. A longer word stays
@@ -350,92 +371,26 @@ func outputNAGs(move *chess.Move, cfg *config.Config, ow *OutputWriter) {
 				ow.Write(text)
 			}
 		}
-		if cfg.Output.KeepComments {
-			for _, comment := range nag.Comments {
-				outputComment(comment, cfg, ow, false)
-			}
-		}
+		outputComments(nag.Comments, cfg, ow)
 	}
 }
 
-// outputVariations outputs all variations for a move.
-func outputVariations(variations []*chess.Variation, board *chess.Board, cfg *config.Config, ow *OutputWriter) {
-	for _, variation := range variations {
-		savedState := board.SaveState()
-		outputVariation(variation, board, cfg, ow)
-		board.RestoreState(savedState)
-	}
-}
-
-// outputVariation outputs a variation.
-func outputVariation(variation *chess.Variation, board *chess.Board, cfg *config.Config, ow *OutputWriter) {
+// outputVariation writes a variation in parentheses. place and board belong to its first move.
+func outputVariation(variation *chess.Variation, place halfMove, board *chess.Board, cfg *config.Config, ow *OutputWriter) {
 	ow.Write("(")
+	ow.needsSpace = false // a comment follows the parenthesis directly
+	outputComments(variation.PrefixComment, cfg, ow)
+	ow.needsSpace = true
 
-	// Prefix comments
-	if cfg.Output.KeepComments {
-		for _, comment := range variation.PrefixComment {
-			outputComment(comment, cfg, ow, true)
-		}
-	}
+	outputLine(variation.Moves, place, copyBoard(board), cfg, ow)
 
-	// Moves
-	moveNum := board.MoveNumber
-	isWhite := board.ToMove == chess.White
-	first := true
-
-	for move := variation.Moves; move != nil; move = move.Next {
-		// Output move number
-		if cfg.Output.KeepMoveNumbers && (isWhite || first) {
-			if isWhite {
-				ow.Write(fmt.Sprintf("%d.", moveNum))
-			} else {
-				ow.Write(fmt.Sprintf("%d...", moveNum))
-			}
-		}
-		first = false
-
-		// Output the move
-		ow.Write(formatMove(move, board, cfg))
-
-		// Output NAGs
-		outputNAGs(move, cfg, ow)
-
-		// Output comments
-		if cfg.Output.KeepComments {
-			for _, comment := range move.Comments {
-				outputComment(comment, cfg, ow, false)
-			}
-		}
-
-		// Nested variations
-		if cfg.Output.KeepVariations {
-			outputVariations(move.Variations, board, cfg, ow)
-		}
-
-		// Apply the move
-		engine.ApplyMove(board, move)
-
-		if !isWhite {
-			moveNum++
-		}
-		isWhite = !isWhite
-	}
-
-	// Result in variation
 	if cfg.Output.KeepResults {
 		if result := getVariationResult(variation); result != "" {
 			ow.Write(result)
 		}
 	}
-
 	ow.WriteNoSpace(")")
-
-	// Suffix comments
-	if cfg.Output.KeepComments {
-		for _, comment := range variation.SuffixComment {
-			outputComment(comment, cfg, ow, false)
-		}
-	}
+	ow.afterComment = true
 }
 
 // getVariationResult returns the terminating result of a variation, if any.
@@ -469,13 +424,15 @@ func formatMove(move *chess.Move, board *chess.Board, cfg *config.Config) string
 }
 
 // formatEnglishMove formats a move in the specified notation with the English piece letters.
+// A move keeps its text if the board is nil, because the position is not known.
 func formatEnglishMove(move *chess.Move, board *chess.Board, format config.OutputFormat) string {
-	switch format {
-	case config.Source:
-		if move.SourceText != "" {
-			return move.SourceText
-		}
+	if format == config.Source && move.SourceText != "" {
+		return move.SourceText
+	}
+	if board == nil {
 		return move.Text
+	}
+	switch format {
 	case config.LALG:
 		return formatLongAlgebraic(move, board, false, false)
 	case config.HALG:

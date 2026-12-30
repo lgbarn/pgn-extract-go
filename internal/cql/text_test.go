@@ -236,6 +236,16 @@ func TestComments(t *testing.T) {
 	})
 }
 
+func TestCommentsAroundSignsAndVariations(t *testing.T) {
+	const game = "1. e4 {one} $1 {two [%clk 0:01:00]} (1. d4 {other} d5) {three [%eval 0.5]} e5 *"
+	checkGame(t, game, []matchCase{
+		{`ply == 1 originalcomment == "one two [%clk 0:01:00] three [%eval 0.5]"`, true},
+		{`originalcomment "other"`, false},
+		{`cql(variations) variation originalcomment == "other"`, true},
+		{`ply == 1 clock white == 60 eval == 50`, true},
+	})
+}
+
 func TestFEN(t *testing.T) {
 	checkPosition(t, engine.InitialFEN, []matchCase{
 		{`fen == "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"`, true},

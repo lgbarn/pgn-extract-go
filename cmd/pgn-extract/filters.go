@@ -16,6 +16,7 @@ import (
 	"github.com/lgbarn/pgn-extract-go/internal/engine"
 	"github.com/lgbarn/pgn-extract-go/internal/hashing"
 	"github.com/lgbarn/pgn-extract-go/internal/matching"
+	"github.com/lgbarn/pgn-extract-go/internal/output"
 	"github.com/lgbarn/pgn-extract-go/internal/processing"
 )
 
@@ -431,9 +432,10 @@ func drawPositions(info *GameAnalysis) []matching.Match {
 	}
 	var positions []matching.Match
 	for _, draw := range info.DrawPositions {
-		if (*fiftyMoveFilter && draw.HalfmoveClock >= 100) || (*seventyFiveMoveFilter && draw.HalfmoveClock >= 150) ||
+		halfmoves := draw.Board.HalfmoveClock
+		if (*fiftyMoveFilter && halfmoves >= 100) || (*seventyFiveMoveFilter && halfmoves >= 150) ||
 			(*repetitionFilter && draw.Count >= 3) || (*fiveFoldRepFilter && draw.Count >= 5) {
-			positions = append(positions, matching.Match{Move: draw.Move, FEN: draw.FEN})
+			positions = append(positions, matching.Match{Move: draw.Move, Board: draw.Board})
 		}
 	}
 	return positions
@@ -493,11 +495,15 @@ func addAnnotations(game *chess.Game, result *FilterResult, cfg *config.Config) 
 		hash := hashing.GenerateZobristHash(result.Board)
 		game.Tags["HashCode"] = fmt.Sprintf("%016x", hash)
 	}
+
+	if cfg.Annotation.ReplacedComment != "" {
+		output.ReplaceComments(game, cfg)
+	}
 }
 
 // addMatchInfo adds the comments of -markmatches and the tags of -addlabeltag and
 // -addmatchtag to a game.
-func addMatchInfo(game *chess.Game, positions []matching.Match) {
+func addMatchInfo(game *chess.Game, positions []matching.Match, cfg *config.Config) {
 	if *addLabelTag {
 		hasLabel := func(position matching.Match) bool { return position.Label != "" }
 		if i := slices.IndexFunc(positions, hasLabel); i >= 0 {
@@ -521,7 +527,7 @@ func addMatchInfo(game *chess.Game, positions []matching.Match) {
 		marked[position.Move] = true
 		text := *matchMark
 		if text == "FEN" {
-			text = position.FEN
+			text = output.FEN(position.Board, cfg)
 		}
 		if position.Move == nil {
 			game.PrefixComment = slices.Insert(game.PrefixComment, 0, &chess.Comment{Text: text})
@@ -591,7 +597,7 @@ func isNumberSelected(number int) bool {
 // truncateMoves applies the -dropply, -startply, -dropbefore, -plylimit and -quiescent options.
 // When it removes moves from the start, it stores the new start position in the FEN
 // tag. It returns true if it changed the game.
-func truncateMoves(game *chess.Game) bool {
+func truncateMoves(game *chess.Game, cfg *config.Config) bool {
 	skip := max(*dropPly, *startPly-1, 0)
 	if *dropBefore != "" {
 		skip = max(skip, findCommentPly(game, *dropBefore)-1)
@@ -614,7 +620,7 @@ func truncateMoves(game *chess.Game) bool {
 		}
 		if skip > 0 {
 			game.Tags["SetUp"] = "1"
-			game.Tags["FEN"] = engine.BoardToFEN(board)
+			game.Tags["FEN"] = output.FEN(board, cfg)
 		}
 	}
 	game.Moves = truncateMoveList(game.Moves, skip, limit)
@@ -645,14 +651,14 @@ func quietLimit(game *chess.Game, skip, limit, quiet int) int {
 	return 0
 }
 
-// findCommentPly finds the ply number where a comment contains the given string.
-// Returns 0 if not found.
+// findCommentPly finds the ply number of the first move in the main line with a comment that
+// contains the given string. Returns 0 if not found.
 func findCommentPly(game *chess.Game, pattern string) int {
 	ply := 0
 	for move := game.Moves; move != nil; move = move.Next {
 		ply++
-		for _, comment := range move.Comments {
-			if comment != nil && strings.Contains(comment.Text, pattern) {
+		for _, comment := range move.AllComments() {
+			if strings.Contains(comment.Text, pattern) {
 				return ply
 			}
 		}

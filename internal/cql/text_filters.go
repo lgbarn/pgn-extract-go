@@ -188,18 +188,13 @@ func parseOriginalComment(p *parser, _ token) *node {
 // comment returns the comments of the game at a position.
 func (p *position) comment(game *chess.Game) string {
 	var texts []string
-	add := func(comments []*chess.Comment) {
-		for _, comment := range comments {
+	if p.parent == nil {
+		for _, comment := range game.PrefixComment {
 			texts = append(texts, comment.Text)
 		}
 	}
-	if p.parent == nil {
-		add(game.PrefixComment)
-	} else if p.source != nil {
-		for _, nag := range p.source.NAGs {
-			add(nag.Comments) // these come before the comments of the move
-		}
-		add(p.source.Comments)
+	for text := range p.eachComment {
+		texts = append(texts, text)
 	}
 	return strings.Join(texts, " ")
 }

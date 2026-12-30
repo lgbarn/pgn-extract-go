@@ -335,6 +335,12 @@ func (p *Parser) parseOptCommentList() []*chess.Comment {
 
 // parseOptNAGList parses zero or more NAGs.
 func (p *Parser) parseOptNAGList(move *chess.Move) {
+	// Output writes the NAGs before the comments of the move and before the variations. A comment
+	// between the move and the NAG keeps its place as a NAG without a text.
+	if len(move.Comments) > 0 {
+		move.NAGs = append(move.NAGs, &chess.NAG{Comments: move.Comments})
+		move.Comments = nil
+	}
 	for p.currentToken.Type == NAGToken {
 		nag := &chess.NAG{
 			Text: []string{p.currentToken.TokenString},
@@ -347,10 +353,8 @@ func (p *Parser) parseOptNAGList(move *chess.Move) {
 			p.nextToken()
 		}
 
-		// Output writes the comments of a NAG before those of the move. Keep the
-		// order of the input when the move already has comments or variations.
 		comments := p.parseOptCommentList()
-		if len(move.Comments) == 0 && len(move.Variations) == 0 {
+		if len(move.Variations) == 0 {
 			nag.Comments = comments
 		} else {
 			addCommentsAfter(move, comments)

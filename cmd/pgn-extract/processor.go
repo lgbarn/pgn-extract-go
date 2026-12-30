@@ -456,8 +456,11 @@ func parseBatch(p *parser.Parser, name string, cfg *config.Config, parsed, limit
 		games = append(games, game)
 
 		if fen, ok := game.Tags["FEN"]; ok {
-			if _, err := engine.NewBoardFromFEN(fen); err != nil {
+			board, err := engine.NewBoardFromFEN(fen)
+			if err != nil {
 				fmt.Fprintf(cfg.LogFile, "%s: game %d: invalid FEN tag, using the standard initial position: %v\n", name, parsed+len(games), err)
+			} else if cfg.Annotation.AddFENCastling {
+				addCastlingRights(game, board, cfg)
 			}
 		}
 	}
@@ -641,14 +644,14 @@ func handleGameOutput(game *chess.Game, board *chess.Board, ctx *ProcessingConte
 func gamesToOutput(game *chess.Game, cfg *config.Config) iter.Seq[*chess.Game] {
 	return func(yield func(*chess.Game) bool) {
 		if !cfg.SplitVariants {
-			if truncateMoves(game) {
+			if truncateMoves(game, cfg) {
 				updateAnnotations(game, cfg)
 			}
 			yield(game)
 			return
 		}
 		for g := range processing.SplitVariations(game) {
-			truncateMoves(g)
+			truncateMoves(g, cfg)
 			updateAnnotations(g, cfg)
 			if !yield(g) {
 				return
@@ -743,7 +746,7 @@ func processGameWorker(item worker.WorkItem, ctx *ProcessingContext) worker.Proc
 	filterResult := applyFilters(item.Game, ctx)
 	matched := filterResult.Matched && !filterResult.SkipOutput && !item.Excluded
 	if matched {
-		addMatchInfo(item.Game, filterResult.Positions)
+		addMatchInfo(item.Game, filterResult.Positions, ctx.cfg)
 		filterResult.Query.Annotate(item.Game)
 	}
 
