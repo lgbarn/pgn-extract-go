@@ -1,9 +1,15 @@
 package cql
 
 import (
+	"fmt"
+	"runtime"
+	"strings"
 	"testing"
 
+	"github.com/lgbarn/pgn-extract-go/internal/config"
 	"github.com/lgbarn/pgn-extract-go/internal/engine"
+	pgn "github.com/lgbarn/pgn-extract-go/internal/parser"
+	"github.com/lgbarn/pgn-extract-go/internal/testutil"
 )
 
 func TestVariables(t *testing.T) {
@@ -166,6 +172,35 @@ func TestValuesBetweenGames(t *testing.T) {
 			}
 		})
 	}
+}
+
+// The parser returns texts that are parts of the input. The comments are so long that the
+// texts of each game are in another part, and all parts together have 13 million bytes.
+func TestDictionaryDoesNotKeepTheInputInMemory(t *testing.T) {
+	const games = 200
+	comment := strings.Repeat("x", 64<<10)
+	var input strings.Builder
+	for i := range games {
+		fmt.Fprintf(&input, "[White \"player %d\"]\n\n1. e4 {%s} *\n\n", i, comment)
+	}
+	query := mustParse(t, `initial dictionary D D[player white]=player white #D == 200`)
+	p := pgn.NewParser(strings.NewReader(input.String()), config.NewConfig())
+
+	before := testutil.HeapSize()
+	for i := range games {
+		game, err := p.ParseGame()
+		if err != nil || game == nil {
+			t.Fatalf("game %d = %v, %v; want a game", i+1, game, err)
+		}
+		if got, want := query.Match(game).Matched, i == games-1; got != want {
+			t.Errorf("the query matches game %d = %v; want %v", i+1, got, want)
+		}
+	}
+	if added := testutil.HeapSize() - before; added > 1_000_000 {
+		t.Errorf("a dictionary with %d names needs %d bytes; want less than a million", games, added)
+	}
+	runtime.KeepAlive(&input)
+	runtime.KeepAlive(query)
 }
 
 // The two queries come from https://gadycosteff.com/cql/atomic.html. The game has a main

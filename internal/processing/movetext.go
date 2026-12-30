@@ -12,37 +12,43 @@ import (
 // ConvertToSAN rewrites the legal moves that have another notation, such as g1f3, Sf3 or
 // OO, so that the program handles them like the same moves in SAN.
 func ConvertToSAN(game *chess.Game) {
-	if hasOtherNotation(game.Moves) {
-		convertLineToSAN(engine.NewBoardForGame(game), game.Moves)
+	if last := lastOtherNotation(game.Moves); last != nil {
+		convertLineToSAN(engine.NewBoardForGame(game), game.Moves, last)
 	}
 }
 
-// hasOtherNotation reports whether a move or a move in a variation needs the conversion.
-func hasOtherNotation(moves *chess.Move) bool {
+// lastOtherNotation returns the last move of a line that needs the conversion, or has a
+// variation with such a move. It returns nil if there is none.
+func lastOtherNotation(moves *chess.Move) *chess.Move {
+	var last *chess.Move
 	for move := moves; move != nil; move = move.Next {
 		if needsConversion(move.Text) {
-			return true
+			last = move
+			continue
 		}
 		for _, variation := range move.Variations {
-			if hasOtherNotation(variation.Moves) {
-				return true
+			if lastOtherNotation(variation.Moves) != nil {
+				last = move
+				break
 			}
 		}
 	}
-	return false
+	return last
 }
 
-// convertLineToSAN converts a move list and its variations. The board shows the position
-// before the first move, and the function changes it.
-func convertLineToSAN(board *chess.Board, moves *chess.Move) {
+// convertLineToSAN converts a line and its variations, up to the given last move. The board
+// shows the position before the first move, and the function changes it.
+func convertLineToSAN(board *chess.Board, moves, last *chess.Move) {
 	for move := moves; move != nil; move = move.Next {
 		for _, variation := range move.Variations {
-			convertLineToSAN(board.Copy(), variation.Moves)
+			if lastInVariation := lastOtherNotation(variation.Moves); lastInVariation != nil {
+				convertLineToSAN(board.Copy(), variation.Moves, lastInVariation)
+			}
 		}
 		if needsConversion(move.Text) && engine.IsLegalMove(board, move) {
 			setSAN(move, engine.SAN(board, move))
 		}
-		if !engine.ApplyMove(board, move) {
+		if move == last || !engine.ApplyMove(board, move) {
 			return
 		}
 	}

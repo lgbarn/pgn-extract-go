@@ -2,9 +2,11 @@ package parser
 
 import (
 	"io"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
+	"weak"
 
 	"github.com/lgbarn/pgn-extract-go/internal/chess"
 	"github.com/lgbarn/pgn-extract-go/internal/config"
@@ -319,5 +321,30 @@ func TestGameWithoutTagsKeepsTheProblemOfItsFirstMove(t *testing.T) {
 	want := []string{"Unknown move text x4 on line 1."}
 	if !slices.Equal(game.ParseErrors, want) {
 		t.Errorf("ParseErrors = %q, want %q", game.ParseErrors, want)
+	}
+}
+
+func TestGamesDoNotKeepOtherGamesInMemory(t *testing.T) {
+	tests := []struct{ name, separator string }{
+		{"with tags", "\n\n[Event \"?\"]\n\n"},
+		{"without tags", " "}, // the parser reads the first move of a game together with the last game
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			games, err := NewParser(strings.NewReader(strings.Repeat("e4 {a} e5 {b} *"+tt.separator, 5)), nil).ParseAllGames()
+			if err != nil {
+				t.Fatal(err)
+			}
+			first, last := weak.Make(games[0].Moves), weak.Make(games[4].Moves)
+			game := games[2]
+			clear(games)
+
+			runtime.GC()
+
+			if first.Value() != nil || last.Value() != nil {
+				t.Errorf("the moves of the first and the last game are in memory: %t, %t; want false, false", first.Value() != nil, last.Value() != nil)
+			}
+			runtime.KeepAlive(game)
+		})
 	}
 }

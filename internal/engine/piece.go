@@ -75,15 +75,16 @@ func findPieceSource(board *chess.Board, move *chess.Move, colour chess.Colour) 
 	var firstRank chess.Rank
 	firstIsLegal := false
 
-	for col := chess.Col('a'); col <= 'h'; col++ {
-		for rank := chess.Rank('1'); rank <= '8'; rank++ {
-			if board.Get(col, rank) != piece {
+	for c := chess.Hedge; c < chess.Hedge+chess.BoardSize; c++ {
+		col := chess.ToCol(c)
+		if fromCol != 0 && col != fromCol {
+			continue
+		}
+		for r := chess.Hedge; r < chess.Hedge+chess.BoardSize; r++ {
+			if board.Squares[c][r] != piece {
 				continue
 			}
-			// Check disambiguation
-			if fromCol != 0 && col != fromCol {
-				continue
-			}
+			rank := chess.ToRank(r)
 			if fromRank != 0 && rank != fromRank {
 				continue
 			}

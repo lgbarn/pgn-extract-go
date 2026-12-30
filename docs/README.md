@@ -1676,8 +1676,8 @@ pgn-extract -c existing.pgn -o truly-new.pgn new-games.pgn
 
 ### Performance
 
-- Games are processed in parallel using multiple CPU cores by default
-- Use `--workers N` to control parallelism (0 = auto-detect, which is the default)
+- The program reads and processes games in parallel on multiple CPU cores by default. For example, 26,000 games with 68 MB take about 0.3 seconds on a computer with 18 cores
+- Use `--workers N` to control parallelism (0 = auto-detect, which is the default). `--workers 1` does all work in one thread
 - The output order is the input order for every number of workers
 - Process files in batches rather than one at a time when doing duplicate detection
 - Use `-s` (silent mode) when processing large files to avoid output overhead

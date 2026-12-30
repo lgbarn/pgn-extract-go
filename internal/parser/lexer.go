@@ -1,7 +1,7 @@
 package parser
 
 import (
-	"bufio"
+	"errors"
 	"fmt"
 	"io"
 	"strconv"
@@ -16,9 +16,10 @@ import (
 // maxProblems limits the problems that a game keeps. The log receives all of them.
 const maxProblems = 10
 
-// Lexer tokenizes PGN input.
+// Lexer tokenizes PGN input. The texts of its tokens are parts of the input, not copies.
 type Lexer struct {
-	reader   *bufio.Reader
+	input    input
+	block    string // Text of the input after the current line, if the lexer has it already
 	line     string
 	pos      int
 	lineNum  uint
@@ -30,8 +31,12 @@ type Lexer struct {
 	doubtful bool     // Move text since that call can be missing
 	cfg      *config.Config
 
-	// Comment nesting depth
-	commentDepth uint
+	// Whether the text up to the current position ends between two games, see input
+	betweenGames bool
+
+	token    Token // The last token
+	moves    pool[chess.Move]
+	comments pool[chess.Comment]
 }
 
 // Character classification table
@@ -139,13 +144,19 @@ var noToken = &Token{Type: NoToken}
 // NewLexer creates a new lexer for the given reader.
 // If cfg is nil, a default config is created.
 func NewLexer(r io.Reader, cfg *config.Config) *Lexer {
+	return newLexer(&blockReader{reader: r, buffer: make([]byte, blockSize)}, cfg)
+}
+
+func newLexer(text input, cfg *config.Config) *Lexer {
 	if cfg == nil {
 		cfg = config.NewConfig()
 	}
 	return &Lexer{
-		reader:  bufio.NewReader(r),
-		lineNum: 0,
-		cfg:     cfg,
+		input:    text,
+		lineNum:  0,
+		cfg:      cfg,
+		moves:    pool[chess.Move]{size: 16},
+		comments: pool[chess.Comment]{size: 64},
 	}
 }
 
@@ -162,13 +173,40 @@ const utf8BOM = "\xef\xbb\xbf"
 // brace in the text would end the comment there.
 var lineCommentBraces = strings.NewReplacer("{", "", "}", "")
 
+// cutLine returns the next line of the input with its line end. At the end of the input it
+// returns the rest of the text and an error.
+func (l *Lexer) cutLine() (string, error) {
+	var parts []string // of a line that starts in an earlier block
+	for {
+		if end := strings.IndexByte(l.block, '\n'); end >= 0 {
+			line := l.block[:end+1]
+			l.block = l.block[end+1:]
+			if parts != nil {
+				line = strings.Join(append(parts, line), "")
+			}
+			return line, nil
+		}
+
+		if l.block != "" {
+			parts = append(parts, l.block)
+		}
+		var err error
+		if l.block, err = l.input.next(l.betweenGames); err != nil {
+			return strings.Join(parts, ""), err
+		}
+	}
+}
+
 // readLine reads the next line from input.
 func (l *Lexer) readLine() bool {
-	line, err := l.reader.ReadString('\n')
-	if err != nil && (err != io.EOF || line == "") {
-		if err != io.EOF {
-			l.err = err
-		}
+	if l.eof {
+		return false
+	}
+	line, err := l.cutLine()
+	if err != nil && !errors.Is(err, io.EOF) {
+		l.err = err
+	}
+	if l.err != nil || (err != nil && line == "") {
 		l.eof = true
 		return false
 	}
@@ -227,7 +265,13 @@ func (l *Lexer) advance() {
 	}
 }
 
-// NextToken returns the next token from the input.
+// newToken puts a token in the place of the last one.
+func (l *Lexer) newToken(token Token) *Token {
+	l.token = token
+	return &l.token
+}
+
+// NextToken returns the next token from the input. The token is valid until the next call.
 func (l *Lexer) NextToken() *Token {
 	for {
 		token := l.getNextSymbol()
@@ -245,7 +289,7 @@ func (l *Lexer) getNextSymbol() *Token {
 	// Need a new line?
 	if l.line == "" || l.pos >= len(l.line) {
 		if !l.readLine() {
-			return &Token{Type: EOFToken}
+			return l.newToken(Token{Type: EOFToken})
 		}
 		return noToken
 	}
@@ -298,7 +342,7 @@ func (l *Lexer) getNextSymbol() *Token {
 			l.advance()
 		}
 		text := "$" + l.line[start:l.pos]
-		return &Token{Type: NAGToken, TokenString: text}
+		return l.newToken(Token{Type: NAGToken, TokenString: text})
 
 	case Annotate:
 		// Gather annotation symbols (!, ?, !!, ??, !?, ?!)
@@ -307,14 +351,14 @@ func (l *Lexer) getNextSymbol() *Token {
 		}
 		text := l.line[symbolStart:l.pos]
 		nagStr := annotationToNAG(text)
-		return &Token{Type: NAGToken, TokenString: nagStr}
+		return l.newToken(Token{Type: NAGToken, TokenString: nagStr})
 
 	case CheckSymbol:
 		// Allow ++ for double check
 		for l.pos < len(l.line) && chTab[l.currentChar()] == CheckSymbol {
 			l.advance()
 		}
-		return &Token{Type: CheckSymbol, TokenString: l.line[symbolStart:l.pos]}
+		return l.newToken(Token{Type: CheckSymbol, TokenString: l.line[symbolStart:l.pos]})
 
 	case Dot:
 		// Skip dots
@@ -325,12 +369,12 @@ func (l *Lexer) getNextSymbol() *Token {
 
 	case RAVStart:
 		l.ravLevel++
-		return &Token{Type: RAVStart}
+		return l.newToken(Token{Type: RAVStart})
 
 	case RAVEnd:
 		if l.ravLevel > 0 {
 			l.ravLevel--
-			return &Token{Type: RAVEnd}
+			return l.newToken(Token{Type: RAVEnd})
 		}
 		l.report("Too many ')' found on line %d.", l.lineNum)
 		return noToken
@@ -354,7 +398,7 @@ func (l *Lexer) getNextSymbol() *Token {
 		return l.withSourceText(l.gatherNumeric(ch), symbolStart)
 
 	case Star:
-		return &Token{Type: TerminatingResult, TokenString: "*"}
+		return l.newToken(Token{Type: TerminatingResult, TokenString: "*"})
 
 	case Dash:
 		if l.pos < len(l.line) && chTab[l.currentChar()] == Dash {
@@ -367,7 +411,7 @@ func (l *Lexer) getNextSymbol() *Token {
 	case EOS:
 		// End of string, get next line
 		if !l.readLine() {
-			return &Token{Type: EOFToken}
+			return l.newToken(Token{Type: EOFToken})
 		}
 		return noToken
 
@@ -415,19 +459,19 @@ func (l *Lexer) gatherTag() *Token {
 	}
 
 	if l.pos > start {
-		tagName := l.line[start:l.pos]
-		tagIndex, ok := chess.StringToTagName[tagName]
-		if !ok {
-			// New tag - for now just use a high index
-			tagIndex = chess.OriginalNumberOfTags
-		}
-		return &Token{Type: TagToken, TokenString: tagName, TagIndex: int(tagIndex)}
+		return l.newToken(Token{Type: TagToken, TokenString: l.line[start:l.pos]})
 	}
 	return noToken
 }
 
 // gatherString gathers a quoted string.
 func (l *Lexer) gatherString() *Token {
+	rest := l.line[l.pos:]
+	if end := strings.IndexAny(rest, `"\`); end >= 0 && rest[end] == '"' {
+		l.pos += end + 1
+		return l.newToken(Token{Type: StringToken, TokenString: rest[:end]})
+	}
+
 	var sb strings.Builder
 	escaped := false
 
@@ -448,7 +492,7 @@ func (l *Lexer) gatherString() *Token {
 
 		if ch == '"' {
 			// End of string
-			return &Token{Type: StringToken, TokenString: sb.String()}
+			return l.newToken(Token{Type: StringToken, TokenString: sb.String()})
 		}
 
 		sb.WriteByte(ch)
@@ -457,51 +501,53 @@ func (l *Lexer) gatherString() *Token {
 	// Without a closing quote, the string ends before the bracket at the end of the line
 	l.report("Missing closing quote on line %d.", l.lineNum)
 	text := strings.TrimSuffix(strings.TrimSpace(sb.String()), "]")
-	return &Token{Type: StringToken, TokenString: text}
+	return l.newToken(Token{Type: StringToken, TokenString: text})
 }
 
 // gatherComment gathers a comment block.
 func (l *Lexer) gatherComment() *Token {
-	var sb strings.Builder
+	l.betweenGames = false
+	braces := "}"
+	if l.cfg.AllowNestedComments {
+		braces = "{}"
+	}
+
 	startLine := l.lineNum
-	l.commentDepth++
-
+	depth := 1
+	var lines strings.Builder // the lines of the comment before the current one
 	for {
-		for l.pos < len(l.line) {
-			ch := l.currentChar()
-			l.advance()
-
-			switch {
-			case ch == '{' && l.cfg.AllowNestedComments:
-				l.commentDepth++
-				sb.WriteByte(ch)
-			case ch == '}':
-				if l.cfg.AllowNestedComments && l.commentDepth > 1 {
-					l.commentDepth--
-					sb.WriteByte(ch)
-				} else {
-					l.commentDepth--
-					token := l.makeCommentToken(sb.String())
-					token.Line = startLine
-					return token
-				}
-			default:
-				sb.WriteByte(ch)
+		start := l.pos
+		for depth > 0 {
+			brace := strings.IndexAny(l.line[l.pos:], braces)
+			if brace < 0 {
+				break
 			}
+			l.pos += brace + 1
+			if l.line[l.pos-1] == '{' {
+				depth++
+			} else {
+				depth--
+			}
+		}
+		if depth == 0 {
+			text := l.line[start : l.pos-1]
+			if lines.Len() > 0 {
+				lines.WriteString(text)
+				text = lines.String()
+			}
+			token := l.makeCommentToken(text)
+			token.Line = startLine
+			return token
 		}
 
 		// The text of the line includes its line end
+		lines.WriteString(l.line[start:])
 		if !l.readLine() {
-			break
+			l.pos = len(l.line)
+			l.report("Missing end of comment.")
+			return l.makeCommentToken(lines.String())
 		}
 	}
-
-	if l.commentDepth > 0 {
-		l.commentDepth = 0
-		l.report("Missing end of comment.")
-	}
-
-	return l.makeCommentToken(sb.String())
 }
 
 // withSourceText adds the text of the input to a move token if the text of the move is
@@ -517,10 +563,9 @@ func (l *Lexer) withSourceText(token *Token, start int) *Token {
 
 // makeCommentToken creates a comment token from the given text.
 func (l *Lexer) makeCommentToken(text string) *Token {
-	return &Token{
-		Type:     CommentToken,
-		Comments: []*chess.Comment{{Text: strings.TrimSpace(text)}},
-	}
+	comment := l.comments.next()
+	comment.Text = strings.TrimSpace(text)
+	return l.newToken(Token{Type: CommentToken, Comment: comment})
 }
 
 // gatherAlpha handles alpha characters (potential moves).
@@ -542,8 +587,10 @@ func (l *Lexer) gatherAlpha(ch byte, symbolStart int) *Token {
 	}
 
 	// A sign at the end, such as = or -+, is an evaluation and not part of the move
-	moveText := strings.TrimRight(l.line[symbolStart:l.pos], "-=")
-	l.pos = symbolStart + len(moveText)
+	for l.pos > symbolStart && (l.line[l.pos-1] == '-' || l.line[l.pos-1] == '=') {
+		l.pos--
+	}
+	moveText := l.line[symbolStart:l.pos]
 
 	// Remove the en passant suffix (ep, e.p or e.p.), attached or separate. The
 	// board shows that the move is an en passant capture.
@@ -559,7 +606,8 @@ func (l *Lexer) gatherAlpha(ch byte, symbolStart int) *Token {
 		return noToken
 	}
 
-	move := DecodeMove(moveText)
+	move := l.newMove(moveText)
+	decodeMove(move)
 	switch {
 	case move.Class == chess.UnknownMove && namesSquare(moveText):
 		l.report("Unknown move text %s on line %d.", moveText, l.lineNum)
@@ -570,7 +618,15 @@ func (l *Lexer) gatherAlpha(ch byte, symbolStart int) *Token {
 		l.doubtful = true // it can also be a word that is not a move, such as de
 	}
 	l.lastMove = moveText
-	return &Token{Type: MoveToken, MoveDetails: move}
+	return l.newToken(Token{Type: MoveToken, MoveDetails: move})
+}
+
+// newMove returns a move with the given text.
+func (l *Lexer) newMove(text string) *chess.Move {
+	move := l.moves.next()
+	move.Text = text
+	move.CapturedPiece, move.PromotedPiece = chess.Empty, chess.Empty
+	return move
 }
 
 // namesSquare reports whether a text has a file and a rank. It is then a move, although
@@ -604,7 +660,7 @@ func (l *Lexer) gatherEvaluation(start int) *Token {
 		rest, ok := strings.CutPrefix(text, evaluation.sign)
 		if ok && (rest == "" || strings.IndexByte(moveSeparators, rest[0]) >= 0) {
 			l.pos = start + len(evaluation.sign)
-			return &Token{Type: NAGToken, TokenString: evaluation.nag}
+			return l.newToken(Token{Type: NAGToken, TokenString: evaluation.nag})
 		}
 	}
 	return nil
@@ -612,11 +668,10 @@ func (l *Lexer) gatherEvaluation(start int) *Token {
 
 // makeNullMoveToken creates a token for a null move.
 func (l *Lexer) makeNullMoveToken() *Token {
-	move := chess.NewMove()
-	move.Text = chess.NullMoveString
+	move := l.newMove(chess.NullMoveString)
 	move.Class = chess.NullMove
-	l.lastMove = chess.NullMoveString
-	return &Token{Type: MoveToken, MoveDetails: move}
+	l.lastMove = move.Text
+	return l.newToken(Token{Type: MoveToken, MoveDetails: move})
 }
 
 // gatherNumeric handles numeric tokens (move numbers, results, castling).
@@ -628,7 +683,7 @@ func (l *Lexer) gatherNumeric(initialDigit byte) *Token {
 		// Could be 0-1 (result) or 0-0 / 0-0-0 (castling)
 		if strings.HasPrefix(remaining, "-1") {
 			l.pos += 2
-			return &Token{Type: TerminatingResult, TokenString: "0-1"}
+			return l.newToken(Token{Type: TerminatingResult, TokenString: "0-1"})
 		}
 		if strings.HasPrefix(remaining, "-0-0") {
 			l.pos += 4
@@ -655,14 +710,14 @@ func (l *Lexer) gatherNumeric(initialDigit byte) *Token {
 	case '1':
 		if strings.HasPrefix(remaining, "-0") {
 			l.pos += 2
-			return &Token{Type: TerminatingResult, TokenString: "1-0"}
+			return l.newToken(Token{Type: TerminatingResult, TokenString: "1-0"})
 		}
 		if strings.HasPrefix(remaining, "/2") {
 			l.pos += 2
 			if strings.HasPrefix(l.line[l.pos:], "-1/2") {
 				l.pos += 4
 			}
-			return &Token{Type: TerminatingResult, TokenString: "1/2-1/2"}
+			return l.newToken(Token{Type: TerminatingResult, TokenString: "1/2-1/2"})
 		}
 	}
 
@@ -671,12 +726,11 @@ func (l *Lexer) gatherNumeric(initialDigit byte) *Token {
 
 // makeCastleToken creates a castling move token.
 func (l *Lexer) makeCastleToken(text string, class chess.MoveClass) *Token {
-	move := chess.NewMove()
-	move.Text = text
+	move := l.newMove(text)
 	move.Class = class
 	move.PieceToMove = chess.King
 	l.lastMove = text
-	return &Token{Type: MoveToken, MoveDetails: move}
+	return l.newToken(Token{Type: MoveToken, MoveDetails: move})
 }
 
 // gatherMoveNumber parses a move number token.
@@ -685,19 +739,19 @@ func (l *Lexer) gatherMoveNumber(initialDigit byte) *Token {
 	for l.pos < len(l.line) && unicode.IsDigit(rune(l.currentChar())) {
 		l.advance()
 	}
+	digits := l.line[start:l.pos]
 
 	// Skip trailing dots
 	for l.pos < len(l.line) && l.currentChar() == '.' {
 		l.advance()
 	}
 
-	numStr := strings.TrimRight(l.line[start:l.pos], ".")
-	moveNum, err := strconv.ParseUint(numStr, 10, 0)
+	moveNum, err := strconv.ParseUint(digits, 10, 0)
 	if err != nil {
 		moveNum = 0
 	}
 
-	return &Token{Type: MoveNumber, MoveNum: uint(moveNum)}
+	return l.newToken(Token{Type: MoveNumber, MoveNum: uint(moveNum)})
 }
 
 // annotationToNAG converts annotation symbols to NAG strings.
@@ -723,6 +777,12 @@ func annotationToNAG(text string) string {
 // isMoveEnd reports whether a move can end before the text.
 func isMoveEnd(rest string) bool {
 	return rest == "" || strings.IndexByte(moveSeparators+"+#!?", rest[0]) >= 0
+}
+
+// EndMoves tells the lexer that the next move belongs to another game. The moves of a game refer
+// to each other, so a common group would keep all games in memory that follow a game in use.
+func (l *Lexer) EndMoves() {
+	l.moves.startGroup()
 }
 
 // RestartForNewGame resets lexer state for a new game.

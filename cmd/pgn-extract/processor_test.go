@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/lgbarn/pgn-extract-go/internal/chess"
@@ -1396,19 +1397,38 @@ func TestProcessStream_OutputsEveryGameAcrossBatches(t *testing.T) {
 	}
 }
 
+// countingReader counts the bytes that any goroutine reads.
+type countingReader struct {
+	io.Reader
+	count atomic.Int64
+}
+
+func (r *countingReader) Read(p []byte) (int, error) {
+	n, err := r.Reader.Read(p)
+	r.count.Add(int64(n))
+	return n, err
+}
+
 func TestProcessStream_StopAfterStopsReadingInput(t *testing.T) {
-	resetGlobalState(t)
-	defer saveFlagPointers(t)()
-	*stopAfter = 1
-	input := strings.NewReader(strings.Repeat(streamTestGame, 3*parseBatchSize))
+	// With several workers the parser reads up to about a million bytes ahead.
+	const size = 10_000_000
+	for _, n := range []int{1, 8} {
+		t.Run(fmt.Sprintf("%d workers", n), func(t *testing.T) {
+			resetGlobalState(t)
+			defer saveFlagPointers(t)()
+			*workers = n
+			*stopAfter = 1
+			input := &countingReader{Reader: strings.NewReader(strings.Repeat(streamTestGame, size/len(streamTestGame)))}
 
-	total, out, _ := processStream(input, "s.pgn", newTestContext(&bytes.Buffer{}))
+			total, out, _ := processStream(input, "s.pgn", newTestContext(&bytes.Buffer{}))
 
-	if total != parseBatchSize || out != 1 {
-		t.Errorf("total, out = %d, %d; want %d, 1", total, out, parseBatchSize)
-	}
-	if input.Len() == 0 {
-		t.Error("processStream read all of the input after -stopafter was satisfied")
+			if total != parseBatchSize || out != 1 {
+				t.Errorf("total, out = %d, %d; want %d, 1", total, out, parseBatchSize)
+			}
+			if got := input.count.Load(); got > size/2 {
+				t.Errorf("processStream read %d of %d bytes after -stopafter was satisfied", got, size)
+			}
+		})
 	}
 }
 

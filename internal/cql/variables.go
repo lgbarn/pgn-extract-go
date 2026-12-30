@@ -494,6 +494,7 @@ func buildEntryAssign(c *compiler, n *node) filter {
 	i := n.variable.index
 	key := valueOf(n.args[0].kind, c.compile(n.args[0]))
 	operand := valueOf(n.args[1].kind, c.compile(n.args[1]))
+	keep := n.variable.keep
 	return conditionFilter(func(e *env) bool {
 		k, ok := key(e)
 		if !ok {
@@ -501,6 +502,10 @@ func buildEntryAssign(c *compiler, n *node) filter {
 		}
 		v, ok := operand(e)
 		if ok {
+			if keep {
+				// A text of a game can be a part of a larger text, which stays in memory with it
+				k.text, v.text = strings.Clone(k.text), strings.Clone(v.text)
+			}
 			e.tables[i][k] = v
 		}
 		return ok

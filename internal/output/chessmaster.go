@@ -1,6 +1,7 @@
 package output
 
 import (
+	"bytes"
 	"fmt"
 	"io"
 	"strings"
@@ -20,7 +21,7 @@ const (
 // outputChessmaster writes the main line of a game in the format of the program Chessmaster.
 // The C version of pgn-extract is the only description of this format, so the layout is the
 // same as there.
-func outputChessmaster(game *chess.Game, cfg *config.Config, w io.Writer) {
+func outputChessmaster(game *chess.Game, cfg *config.Config, w *bytes.Buffer) {
 	width := NewOutputWriter(w, int(cfg.Output.MaxLineLength)).maxLineLength
 	fmt.Fprintf(w, "WHITE: %s\nBLACK: %s\n\n", game.Tags["White"], game.Tags["Black"])
 	if comments := commentsBeforeMoves(game, cfg); len(comments) > 0 {
