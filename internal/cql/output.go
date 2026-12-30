@@ -295,6 +295,9 @@ func (r Result) Annotate(game *chess.Game) {
 			game.PrefixComment = nil
 		case change.kind == removeComments:
 			change.move.Comments = nil
+			for _, nag := range change.move.NAGs {
+				nag.Comments = nil
+			}
 		}
 	}
 	added := map[effect]bool{}

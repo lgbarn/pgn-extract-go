@@ -77,10 +77,19 @@ type parser struct {
 	inDash  bool // = starts a promotion
 	listed  bool // a text after a filter is the next argument of a list
 
+	converts bool         // the text is the argument of ascii or int
+	mixed    map[sum]bool // the sums of a text and a number in such an argument
+
 	// Properties of the complete query.
 	output     bool // a filter writes comments, tags or messages
 	keeps      bool // a variable keeps its value between games
 	usesGroups bool // a filter uses \1 or a similar name
+}
+
+// sum is a + in the text of the query, with the type of the value before it.
+type sum struct {
+	pos  int
+	left valueKind
 }
 
 // Parse reads a CQL query. It accepts the language of CQL 6.2, and the older form of
@@ -203,10 +212,10 @@ func (p *parser) newNode(name string, kind valueKind, build func(*compiler, *nod
 // apart parses a text between brackets or a list of arguments. The rules for the text
 // around it do not apply there.
 func (p *parser) apart(parse func()) {
-	repeats, inPath, inDash, listed := p.repeats, p.inPath, p.inDash, p.listed
-	p.repeats, p.inPath, p.inDash, p.listed = false, false, false, false
+	repeats, inPath, inDash, listed, converts := p.repeats, p.inPath, p.inDash, p.listed, p.converts
+	p.repeats, p.inPath, p.inDash, p.listed, p.converts = false, false, false, false, false
 	parse()
-	p.repeats, p.inPath, p.inDash, p.listed = repeats, inPath, inDash, listed
+	p.repeats, p.inPath, p.inDash, p.listed, p.converts = repeats, inPath, inDash, listed, converts
 }
 
 // sequence parses the filters of a compound filter.
@@ -279,9 +288,17 @@ func (p *parser) operators(start token, n *node, level int) *node {
 		if !ok || p.tok.kind != symbolToken && p.tok.kind != nameToken || operator.level < level || !operator.accepts(p, n) {
 			return n
 		}
+		if p.inPath && p.tok.blank {
+			return n // an empty line ends the path
+		}
 		symbol := p.tok
 		p.advance()
-		n = operator.parse(p, start, n, symbol)
+		next := operator.parse(p, start, n, symbol)
+		if next == nil {
+			p.reset(symbol.pos)
+			return n
+		}
+		n = next
 	}
 }
 

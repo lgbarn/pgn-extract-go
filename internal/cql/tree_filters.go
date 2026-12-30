@@ -3,7 +3,6 @@ package cql
 import "math"
 
 func init() {
-	defineCondition("initial", func(e *env) bool { return e.pos.parent == nil })
 	defineCondition("mainline", func(e *env) bool { return e.pos.depth == 0 })
 	defineCondition("variation", func(e *env) bool { return e.pos.depth > 0 })
 	defineCondition("terminal", func(e *env) bool { return e.childOf(e.pos) == nil })
@@ -17,6 +16,12 @@ func init() {
 	defineNumber("movenumber", func(e *env) (int, bool) { return e.pos.number, true })
 	defineNumber("positionid", func(e *env) (int, bool) { return e.pos.id, true })
 
+	definePosition("initial", func(e *env) *position {
+		if e.pos.parent != nil {
+			return nil
+		}
+		return e.pos
+	})
 	definePosition("initialposition", func(e *env) *position { return &e.tree.positions[0] })
 	definePosition("currentposition", func(e *env) *position { return e.pos })
 	definePosition("parent", func(e *env) *position { return e.pos.parent })
@@ -205,16 +210,18 @@ func (p *parser) at(_ token, left *node, _ token) *node {
 	}, left, right)
 }
 
-// eachFrom calls the function with p and the positions after it, until it returns false.
-func (e *env) eachFrom(p *position, visit func(*position) bool) bool {
-	for ; p != nil; p = e.childOf(p) {
+// eachFrom calls the function with a position and the positions after it, until it returns
+// false. A line comes before its variations, and the last variation comes first.
+func (e *env) eachFrom(start *position, visit func(*position) bool) bool {
+	last := start
+	for p := start; p != nil; p = e.childOf(p) {
 		if !visit(p) {
 			return false
 		}
-		if p.child == nil {
-			continue
-		}
-		for next := p.child.sibling; next != nil; next = next.sibling {
+		last = p
+	}
+	for p := last; p != start; p = p.parent {
+		for next := p.sibling; next != nil; next = next.sibling {
 			if !e.eachFrom(next, visit) {
 				return false
 			}

@@ -187,21 +187,19 @@ func parseOriginalComment(p *parser, _ token) *node {
 
 // comment returns the comments of the game at a position.
 func (p *position) comment(game *chess.Game) string {
-	var comments []*chess.Comment
+	var texts []string
+	add := func(comments []*chess.Comment) {
+		for _, comment := range comments {
+			texts = append(texts, comment.Text)
+		}
+	}
 	if p.parent == nil {
-		comments = game.PrefixComment
+		add(game.PrefixComment)
 	} else if p.source != nil {
-		comments = p.source.Comments
-	}
-	switch len(comments) {
-	case 0:
-		return ""
-	case 1:
-		return comments[0].Text
-	}
-	texts := make([]string, len(comments))
-	for i, comment := range comments {
-		texts[i] = comment.Text
+		for _, nag := range p.source.NAGs {
+			add(nag.Comments) // these come before the comments of the move
+		}
+		add(p.source.Comments)
 	}
 	return strings.Join(texts, " ")
 }
@@ -336,6 +334,16 @@ func caseFunction(name string, convert func(string) string) func(*parser, token)
 
 var integerPattern = regexp.MustCompile(`^-?[0-9]+$`)
 
+// converted parses the argument of ascii or int.
+func (p *parser) converted(kinds ...valueKind) *node {
+	start, converts := p.tok, p.converts
+	p.converts = true
+	n := p.filter(convertLevel)
+	p.converts = converts
+	p.require(start, n, kinds...)
+	return n
+}
+
 func parseInt(p *parser, _ token) *node {
 	return p.newNode("int", numberValue, func(c *compiler, n *node) filter {
 		text := c.compile(n.args[0]).text
@@ -347,14 +355,12 @@ func parseInt(p *parser, _ token) *node {
 			number, err := strconv.Atoi(t)
 			return number, err == nil
 		})
-	}, p.value(textValue, convertLevel))
+	}, p.converted(textValue))
 }
 
 // parseASCII parses the filter that converts a character to a number, or back.
 func parseASCII(p *parser, _ token) *node {
-	start := p.tok
-	operand := p.filter(convertLevel)
-	p.require(start, operand, numberValue, textValue)
+	operand := p.converted(numberValue, textValue)
 	if operand.kind == textValue {
 		return p.newNode("ascii number", numberValue, func(c *compiler, n *node) filter {
 			text := c.compile(n.args[0]).text

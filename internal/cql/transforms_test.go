@@ -289,3 +289,107 @@ func TestParseTransformNestingCost(t *testing.T) {
 		})
 	}
 }
+
+// The expected values come from https://gadycosteff.com/cql/transformformal.html, if a
+// comment does not give another source.
+func TestNumberOfVersions(t *testing.T) {
+	// A filter that contains only squares always matches, so count gives all versions.
+	checkPosition(t, "k7/8/8/8/8/8/8/K7 w - - 0 1", []matchCase{
+		{"{flip count a1} == 4", true},
+		{"{flip count b1} == 8", true},
+		{"{flip count e4} == 4", true},
+		{"{flip count .} == 1", true},
+		{"{shift count a1} == 64", true},
+		{"{shiftvertical count [a1,a8]} == 9", true},
+		{"{shiftvertical count a1-8} == 1", true},
+		{"{shiftvertical count {a1 | a8}} == 1", true},
+		{"{shiftvertical count {a1 a8}} == 1", true},
+		{"{shifthorizontal count a-h2} == 1", true},
+		{"{shiftvertical count a-h2} == 8", true},
+		{"{shift count {a1 a3}} == 48", true},
+		{"{shift count flip {a1 a3}} == 192", true},
+		{"{shift flip count K} == 1", true},
+		{"{rotate90 count a1} == 4", true},
+		{"{fliphorizontal count a1} == 2", true},
+		{"{fliphorizontal count a1-8} == 1", true},
+		{"{flipvertical count a1-8} == 2", true},
+		{"{flipcolor count {Ka1 ka8}} == 2", true},
+		{"{flipcolor count [Kk]} == 1", true},
+		{"{flipcolor count Kh1} == 0", true}, // the filter always matches
+	})
+}
+
+func TestTransformedSquares(t *testing.T) {
+	checkPosition(t, engine.InitialFEN, []matchCase{
+		{"{flip a1} == [a1,h1,a8,h8]", true},
+		{"{flip b4} == [d2,e2,b4,g4,b5,g5,d7,e7]", true},
+		{"{flipvertical d3} == [d3,e3]", true},
+		{"{fliphorizontal d3} == [d3,d6]", true},
+		{"{rotate90 d3} == [d3,f4,e6,c5]", true},
+		{"{reversecolor [b-d4,g8]} == [b-d5,g1]", true},
+		{"{reversecolor Ke1} == e8", true},
+		{"{flipcolor P} == {P | p}", true},
+		{"{flipcolor #P} == 8", true},
+		{"{flipcolor K} == [e1,e8]", true},
+		// flip up 2 right 1 Q: https://gadycosteff.com/cql/direction.html
+		{"{flip up 2 right 1 Q} == [f2,e3,c3,b2]", true},
+		// U2V3 [a-h2,c4] is [a-h5,e7]: https://gadycosteff.com/cql/shift.html
+		{"shift {[a-h2,c4] == [a-h5,e7]}", false}, // both sides move
+		{"X=[a-h5,e7] shift {[a-h2,c4] == X}", true},
+		{"X=[a-h5,e6] shift {[a-h2,c4] == X}", false},
+		{"X=[c4,f6] shift {[a1,d3] == X}", true},
+	})
+}
+
+func TestTransformedDirections(t *testing.T) {
+	checkPosition(t, "4k3/8/8/8/3R4/8/8/4K3 w - - 0 1", []matchCase{
+		{"{flip up R} == {orthogonal R}", true},
+		{"{rotate90 up 1 R} == [c4,d5,e4,d3]", true},
+		{"{fliphorizontal up 1 R} == [d3,d5]", true},
+		{"{flipvertical up 1 R} == d5", true},
+		{"{flipvertical left 1 R} == [c4,e4]", true},
+		{"{rotate45 up 1 R} == {anydirection 1 R}", true},
+		{"{rotate45 orthogonal 1 R} == {anydirection 1 R}", true},
+		{"rotate45 {up 1 R a1}", true},              // the version without a rotation
+		{"{rotate45 count {up 1 R a1}} == 1", true}, // the others would need to turn a1
+		{"{flip northeast 1 R} == {diagonal 1 R}", true},
+	})
+}
+
+func TestTransformedColors(t *testing.T) {
+	checkPosition(t, "4k3/8/8/8/8/8/3q4/4K3 w - - 0 1", []matchCase{
+		{"flipcolor {k->Q wtm}", false},
+		{"flipcolor {K->q wtm}", true},
+		{"flipcolor {k->Q btm}", true},
+		{"flipcolor {sidetomove == black}", true},
+		{"{reversecolor power A} == 9", true},
+		{"{flipcolor power A} == 9", true}, // the maximum of 0 and 9
+		{"{reversecolor light .} == {dark .}", true},
+		{"{flipcolor light K} == []", true}, // e1 is dark, and e8 is light
+		{"{flipcolor dark K} == [e1,e8]", true},
+		{"flipcolor {x=K x == e1 btm}", true},
+		{"reversecolor {x=K x == e1 wtm}", false},
+	})
+}
+
+func TestFiltersThatDoNotChange(t *testing.T) {
+	checkPosition(t, "4k3/8/8/1P6/8/8/8/K7 w - - 0 1", []matchCase{
+		{"{rotate90 passedpawns} == passedpawns", true},
+		{"{flip notransform a1} == a1", true},
+		{"{flip count notransform a1} == 1", true},
+		{"flip {file K == 8}", false}, // file is not turned
+		{"flip {rank K == 8}", false},
+		{`{flip makesquare "a1"} == a1`, true},
+		{"X=a1 flip {X == h8}", true}, // h8 becomes a1
+		{"X=a1 flip {X == h8 X == a1}", false},
+	})
+}
+
+func TestCurrentTransform(t *testing.T) {
+	checkPosition(t, engine.InitialFEN, []matchCase{
+		{`currenttransform == "<>"`, true},
+		{`X=a1 flipvertical {X == h1 currenttransform == "<reflect_v>"}`, true},
+		{`X=a1 flipvertical {X == a1 currenttransform == "<>"}`, true},
+		{`X=a1 flipvertical {X == h1 currenttransform == "<>"}`, false},
+	})
+}

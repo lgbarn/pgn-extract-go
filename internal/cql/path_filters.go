@@ -831,7 +831,9 @@ func (r *pathRun) annotate() {
 					s = place
 				}
 			}
-			routes = append(routes, route)
+			if s != squares.first() {
+				routes = append(routes, route)
+			}
 		}
 		comment(r.start, " Focus path: "+strings.Join(routes, " "))
 	}

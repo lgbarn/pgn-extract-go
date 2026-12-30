@@ -15,6 +15,7 @@ type transform struct {
 	files    int       // the number of files to the right
 	ranks    int       // the number of ranks up
 	swapped  bool      // the colors are exchanged
+	loose    bool      // only directions turn, so squares have no new place
 }
 
 // The transforms of each filter, starting with the one that changes nothing.
@@ -22,12 +23,18 @@ var transformFilters = map[string]func() []transform{
 	"flip": func() []transform {
 		return append(rotations(false, 2), rotations(true, 2)...)
 	},
-	"fliphorizontal":  func() []transform { return []transform{{}, {mirrored: true}} },
-	"flipvertical":    func() []transform { return []transform{{}, {mirrored: true, turns: 4}} },
-	"flipcolor":       func() []transform { return []transform{{}, {mirrored: true, swapped: true}} },
-	"reversecolor":    func() []transform { return []transform{{mirrored: true, swapped: true}} },
-	"rotate90":        func() []transform { return rotations(false, 2) },
-	"rotate45":        func() []transform { return rotations(false, 1) },
+	"fliphorizontal": func() []transform { return []transform{{}, {mirrored: true}} },
+	"flipvertical":   func() []transform { return []transform{{}, {mirrored: true, turns: 4}} },
+	"flipcolor":      func() []transform { return []transform{{}, {mirrored: true, swapped: true}} },
+	"reversecolor":   func() []transform { return []transform{{mirrored: true, swapped: true}} },
+	"rotate90":       func() []transform { return rotations(false, 2) },
+	"rotate45": func() []transform {
+		list := rotations(false, 1)
+		for i := range list {
+			list[i].loose = list[i].turns != 0
+		}
+		return list
+	},
 	"shift":           func() []transform { return shifts(7, 7) },
 	"shifthorizontal": func() []transform { return shifts(7, 0) },
 	"shiftvertical":   func() []transform { return shifts(0, 7) },
@@ -54,7 +61,7 @@ func parseTransform(p *parser, tok token) *node {
 	versions := transformFilters[tok.text]()
 	counts := p.acceptName("count")
 	arg := p.filter(lowest)
-	if len(arg.transforms) > 0 && !arg.option && !counts {
+	if len(arg.transforms) > 0 && !arg.option {
 		// One transform can do the work of two, and it needs each version only once.
 		versions = combine(versions, arg.transforms)
 		arg = arg.args[0]
@@ -173,6 +180,7 @@ func (t transform) after(first transform) transform {
 		files:    files + t.files,
 		ranks:    ranks + t.ranks,
 		swapped:  t.swapped != first.swapped,
+		loose:    t.loose || first.loose,
 	}
 }
 
@@ -209,7 +217,7 @@ func (t transform) area(a area) (area, bool) {
 	if a == whole {
 		return a, true
 	}
-	if t.turns%2 != 0 {
+	if t.loose {
 		return area{}, false
 	}
 	still := transform{mirrored: t.mirrored, turns: t.turns}
@@ -271,10 +279,10 @@ func (t transform) apply(n *node) (*node, bool) {
 		result.squares = nil
 		for _, a := range n.squares {
 			moved, ok := t.area(a)
+			if t.loose && !ok {
+				return nil, false
+			}
 			if !ok {
-				if t.turns%2 != 0 {
-					return nil, false
-				}
 				continue
 			}
 			result.squares = append(result.squares, moved)

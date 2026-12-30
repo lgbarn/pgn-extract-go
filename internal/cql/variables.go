@@ -800,13 +800,15 @@ func (p *parser) call(tok token, f *function) *node {
 		p.fail(tok, "the function %q takes %d arguments, got %d", f.name, len(f.parameters), count)
 	}
 
-	after := p.tok.end
+	after, mixed := p.tok.end, p.mixed
 	p.arguments = append(p.arguments, names)
 	f.active = true
+	p.mixed = nil // the arguments of another call can have other types
 	p.reset(f.body)
 	filters = append(filters, p.braces(tok))
 	f.active = false
 	p.arguments = p.arguments[:len(p.arguments)-1]
+	p.mixed = mixed
 	p.reset(after)
 	n := p.newNode("{}", filters[len(filters)-1].kind, buildCompound, filters...)
 	n.grouped = true

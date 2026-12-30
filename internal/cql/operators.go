@@ -13,7 +13,8 @@ type infixOperator struct {
 	// the operator belongs to a filter around it, as in "find all check>20".
 	accepts func(p *parser, left *node) bool
 
-	// parse reads the right operand. The left one starts at the token start.
+	// parse reads the right operand. The left one starts at the token start. It returns nil
+	// if the operator belongs to a filter around the left operand.
 	parse func(p *parser, start token, left *node, symbol token) *node
 }
 
@@ -334,8 +335,24 @@ func sizeOf(f filter) func(*env) (int, bool) {
 }
 
 // arithmetic parses the right operand of a calculation.
+// arithmetic parses the right operand of a calculation, or of + between two texts. In
+// int "32" + 1 and ascii 65 + "C", the sum is not a part of the argument of int or ascii.
 func (p *parser) arithmetic(_ token, left *node, symbol token) *node {
-	right := p.value(left.kind, infixOperators[symbol.text].level+1)
+	place := sum{symbol.pos, left.kind}
+	if p.converts && p.mixed[place] {
+		return nil
+	}
+	start := p.tok
+	right := p.filter(infixOperators[symbol.text].level + 1)
+	mixed := left.kind == textValue && right.kind == numberValue || left.kind == numberValue && right.kind == textValue
+	if p.converts && mixed {
+		if p.mixed == nil {
+			p.mixed = map[sum]bool{}
+		}
+		p.mixed[place] = true
+		return nil
+	}
+	p.require(start, right, left.kind)
 	if left.kind == textValue {
 		return p.newNode("join", textValue, buildJoin, left, right)
 	}
