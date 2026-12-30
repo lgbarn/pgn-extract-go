@@ -6,6 +6,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -65,8 +66,7 @@ func main() {
 		os.Exit(1)
 	}
 
-	// Initialize selection sets for selectOnly/skipMatching flags
-	if err := initSelectionSets(); err != nil {
+	if err := initSelection(); err != nil {
 		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
 		os.Exit(1)
 	}
@@ -93,7 +93,8 @@ func main() {
 	// Set up logging and output files
 	setupLogFile(cfg)
 	setupOutputFile(cfg)
-	setupDuplicateFile(cfg)
+	cfg.Duplicate.DuplicateFile = openGameFile(*duplicateFile, "duplicate file", cfg)
+	cfg.NonMatchingFile = openGameFile(*nonMatchingFile, "file for the games that don't match", cfg)
 
 	// Create duplicate detector and load check file if needed
 	detector := setupDuplicateDetector(cfg)
@@ -199,6 +200,15 @@ func validateFlags() error {
 			return fmt.Errorf("invalid -detag: %w", err)
 		}
 	}
+	if *firstGame < 1 {
+		return fmt.Errorf("invalid -firstgame %d: the number of the first game is 1", *firstGame)
+	}
+	if *gameLimit < 0 {
+		return fmt.Errorf("invalid -gamelimit %d: use the number of games to read, or 0 for no limit", *gameLimit)
+	}
+	if *gameLimit > 0 && *firstGame > *gameLimit {
+		return fmt.Errorf("-firstgame %d is after -gamelimit %d, so there are no games", *firstGame, *gameLimit)
+	}
 	if *jsonOutput && *appendOutput {
 		return errors.New("-a cannot be used with -J, because a JSON file holds one document")
 	}
@@ -259,15 +269,17 @@ func closeOutputs(ctx *ProcessingContext, splitWriter *SplitWriter) {
 	if ctx.ecoSplitWriter != nil {
 		reportWriteError(ctx.ecoSplitWriter.Close())
 	}
-	if stream, ok := cfg.Duplicate.DuplicateFile.(*output.JSONStream); ok {
-		reportWriteError(stream.Close())
+	for _, w := range []io.Writer{cfg.Duplicate.DuplicateFile, cfg.NonMatchingFile} {
+		if stream, ok := w.(*output.JSONStream); ok {
+			reportWriteError(stream.Close())
+		}
 	}
 	for _, file := range openedFiles {
 		reportWriteError(file.Close())
 	}
 }
 
-// openedFiles holds the log, output and duplicate files that main opened.
+// openedFiles holds the log, output and other files that main opened.
 var openedFiles []*os.File
 
 // setupLogFile configures the log file based on command-line flags.
@@ -339,38 +351,54 @@ func recordInputFiles(files []string) {
 	}
 }
 
+// writtenFiles describes the files that openForWriting opened.
+var writtenFiles []os.FileInfo
+
 // openForWriting creates or replaces a file, or opens it to append to it. It returns an
-// error for an input file, because the write would destroy the input. It permits an append
-// to an option input, so that -a can add new games to the check file.
+// error for an input file, because the write would destroy the input, and for a file that
+// the program already writes to. It permits an append to an option input, so that -a can
+// add new games to the check file.
 func openForWriting(filename string, appendTo bool) (*os.File, error) {
 	if info, err := os.Stat(filename); err == nil && info.Mode().IsRegular() {
-		isSame := func(input os.FileInfo) bool { return os.SameFile(input, info) }
+		isSame := func(other os.FileInfo) bool { return os.SameFile(other, info) }
 		if slices.ContainsFunc(gameInputs, isSame) || (!appendTo && slices.ContainsFunc(optionInputs, isSame)) {
 			return nil, &os.PathError{Op: "write", Path: filename, Err: errors.New("the program also reads this file")}
 		}
+		if slices.ContainsFunc(writtenFiles, isSame) {
+			return nil, &os.PathError{Op: "write", Path: filename, Err: errors.New("the program already writes to this file")}
+		}
 	}
+	flags := os.O_CREATE | os.O_WRONLY | os.O_TRUNC
 	if appendTo {
-		return os.OpenFile(filename, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0644) //nolint:gosec // G302, G304: 0644 is appropriate for user-created output files, and the user names the file
+		flags = os.O_CREATE | os.O_WRONLY | os.O_APPEND
 	}
-	return os.Create(filename) //nolint:gosec // G304: the user names the file
+	file, err := os.OpenFile(filename, flags, 0644) //nolint:gosec // G302, G304: 0644 is appropriate for user-created output files, and the user names the file
+	if err != nil {
+		return nil, err
+	}
+	if info, err := file.Stat(); err == nil {
+		writtenFiles = append(writtenFiles, info)
+	}
+	return file, nil
 }
 
-// setupDuplicateFile configures the duplicate output file.
-func setupDuplicateFile(cfg *config.Config) {
-	if *duplicateFile == "" {
-		return
+// openGameFile opens an additional output file for games, such as the duplicate file. It
+// returns nil without a name. With -r it also returns nil, because that mode writes no games.
+func openGameFile(filename, description string, cfg *config.Config) io.Writer {
+	if filename == "" || *reportOnly {
+		return nil
 	}
 
-	file, err := openForWriting(*duplicateFile, false)
+	file, err := openForWriting(filename, false)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "Error creating duplicate file %s: %v\n", *duplicateFile, err)
+		fmt.Fprintf(os.Stderr, "Error creating %s %s: %v\n", description, filename, err)
 		os.Exit(1)
 	}
-	cfg.Duplicate.DuplicateFile = file
-	if cfg.Output.JSONFormat {
-		cfg.Duplicate.DuplicateFile = output.NewJSONStream(file, cfg)
-	}
 	openedFiles = append(openedFiles, file)
+	if cfg.Output.JSONFormat {
+		return output.NewJSONStream(file, cfg)
+	}
+	return file
 }
 
 // setupDuplicateDetector creates and configures the duplicate detector.
@@ -564,7 +592,7 @@ func processAllInputs(ctx *ProcessingContext, files []string) (totalGames, outpu
 		totalGames, outputGames, duplicates = processStream(os.Stdin, "stdin", ctx)
 	} else {
 		for _, filename := range files {
-			if stopRequested() {
+			if stopRequested() || gamesLeft() <= 0 {
 				break
 			}
 
@@ -592,7 +620,7 @@ func reportStatistics(detector hashing.DuplicateChecker, outputGames, duplicates
 	if detector != nil {
 		fmt.Fprintf(os.Stderr, "%d game(s) output, %d duplicate(s) out of %d.\n", outputGames, duplicates, totalGames)
 	} else {
-		fmt.Fprintf(os.Stderr, "%d game(s) matched out of %d.\n", outputGames, totalGames)
+		fmt.Fprintf(os.Stderr, "%d game(s) matched out of %d.\n", GetMatchedCount(), totalGames)
 	}
 }
 

@@ -62,6 +62,8 @@ var (
 	plyRange  = flag.String("plyrange", "", "Ply range to match (e.g., '20-40')")
 	moveRange = flag.String("moverange", "", "Move range to match (e.g., '10-20')")
 	stopAfter = flag.Int("stopafter", 0, "Stop after matching N games")
+	firstGame = flag.Int("firstgame", 1, "Start with game N of the input. The games before it don't match")
+	gameLimit = flag.Int("gamelimit", 0, "Read only the first N games of the input (0 = no limit)")
 
 	// Move truncation and range
 	dropPly    = flag.Int("dropply", 0, "Remove first N plies from output")
@@ -70,8 +72,12 @@ var (
 	dropBefore = flag.String("dropbefore", "", "Drop moves before comment matching this string")
 
 	// Game selection controls
-	selectOnly   = flag.String("selectonly", "", "Output only games at these positions (comma-separated, 1-indexed)")
-	skipMatching = flag.String("skipmatching", "", "Skip games at these positions (comma-separated, 1-indexed)")
+	selectOnly   = flag.String("selectonly", "", "Output only the matched games with these numbers, such as 1:10,15")
+	skipMatching = flag.String("skipmatching", "", "Don't output the matched games with these numbers, such as 1:10,15")
+
+	// Games that don't match
+	nonMatchingFile = flag.String("nonmatching", "", "Write the games that don't match to this file")
+	suppressMatched = flag.Bool("suppressmatched", false, "Don't output the games that match (see -nonmatching)")
 
 	// Ending filters
 	checkmateFilter = flag.Bool("checkmate", false, "Only output games ending in checkmate")

@@ -762,6 +762,26 @@ Stop after a specific number of games:
 pgn-extract --stopafter 100 -p "Carlsen" games.pgn
 ```
 
+Choose games by their number. `--selectonly` and `--skipmatching` count the games that match, and `--firstgame` and `--gamelimit` count all games of the input:
+
+```bash
+# The first ten games of Carlsen, and the 15th
+pgn-extract --selectonly 1:10,15 -p "Carlsen" games.pgn
+
+# The games of Carlsen in the games 1001 to 2000 of the file
+pgn-extract --firstgame 1001 --gamelimit 2000 -p "Carlsen" games.pgn
+```
+
+### Split into Two Files
+
+Write the games that match to one file and all other games to a second file:
+
+```bash
+pgn-extract -p "Carlsen" -o carlsen.pgn --nonmatching others.pgn games.pgn
+```
+
+The second file does not get invalid games, for example the games with an illegal move if you use `--validate`. It also does not get the duplicates that `-D` leaves out; use `-d` to write them to a file.
+
 ---
 
 ## Validation and Fixing
@@ -938,8 +958,12 @@ If a game loses its first moves, its `FEN` tag has the new start position.
 | `-S` | Use Soundex for player name matching |
 | `-n` | Negate match (output non-matching games) |
 | `--stopafter <n>` | Stop after outputting n games |
-| `--selectonly <list>` | Use only the games with these numbers in the input, for example `1,5,7` |
-| `--skipmatching <list>` | Leave out the games with these numbers in the input |
+| `--selectonly <list>` | Output only the matched games with these numbers, for example `1:10,15` for the first ten and the 15th |
+| `--skipmatching <list>` | Don't output the matched games with these numbers |
+| `--firstgame <n>` | Start with game n of the input. The games before it do not match |
+| `--gamelimit <n>` | Read only the first n games of the input (default: 0, no limit) |
+| `--nonmatching <file>` | Write the games that do not match to this file |
+| `--suppressmatched` | Don't output the games that match |
 
 ### Game Length Filters
 

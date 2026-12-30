@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"iter"
+	"math"
 	"os"
 	"regexp"
 	"runtime"
@@ -368,7 +369,7 @@ func (ew *ECOSplitWriter) OpenHandleCount() int {
 func processInput(r io.Reader, name string, cfg *config.Config) []*chess.Game {
 	cfg.CurrentInputFile = name
 
-	games, _ := parseBatch(parser.NewParser(r, cfg), name, cfg, 0, 0)
+	games, _ := parseBatch(parser.NewParser(r, cfg), name, cfg, 0, math.MaxInt)
 	return games
 }
 
@@ -376,7 +377,8 @@ func processInput(r io.Reader, name string, cfg *config.Config) []*chess.Game {
 const parseBatchSize = 512
 
 // processStream parses and outputs the games from r in batches. It stops
-// reading when -stopafter is satisfied, so total counts only the games read.
+// reading at the -gamelimit, or when it has all games that -stopafter or -selectonly
+// asks for, so total counts only the games read.
 // Split output uses a single batch, because a split file can replace the input file.
 func processStream(r io.Reader, name string, ctx *ProcessingContext) (total, outputGames, duplicates int) {
 	cfg := ctx.cfg
@@ -386,13 +388,13 @@ func processStream(r io.Reader, name string, ctx *ProcessingContext) (total, out
 	_, split := cfg.OutputFile.(*SplitWriter)
 	input, canBatch := snapshotInput(r)
 	if split || ctx.ecoSplitWriter != nil || !canBatch {
-		limit = 0
+		limit = math.MaxInt
 	}
 
 	p := parser.NewParser(input, cfg)
-	for more := true; more; {
+	for more := true; more && gamesLeft() > 0; {
 		var games []*chess.Game
-		games, more = parseBatch(p, name, cfg, total, limit)
+		games, more = parseBatch(p, name, cfg, total, min(limit, gamesLeft()))
 		total += len(games)
 
 		out, dup := outputGamesWithProcessing(games, ctx)
@@ -406,9 +408,12 @@ func processStream(r io.Reader, name string, ctx *ProcessingContext) (total, out
 	return total, outputGames, duplicates
 }
 
-// stopRequested reports whether the run found the number of games in -stopafter.
+// stopRequested reports whether the run found all games that -stopafter or -selectonly
+// asks for.
 func stopRequested() bool {
-	return *stopAfter > 0 && matchedCount.Load() >= int64(*stopAfter)
+	matched := GetMatchedCount()
+	return (*stopAfter > 0 && matched >= int64(*stopAfter)) ||
+		(lastSelectedNumber > 0 && matched >= int64(lastSelectedNumber))
 }
 
 // snapshotInput prevents the parser from reading the output of this run. It
@@ -431,12 +436,12 @@ func snapshotInput(r io.Reader) (io.Reader, bool) {
 	return io.LimitReader(file, info.Size()-offset), true
 }
 
-// parseBatch parses up to limit games, or all games when limit is 0.
+// parseBatch parses up to limit games.
 // parsed is the number of games already read from this input.
 // It returns false when the input has no more games.
 func parseBatch(p *parser.Parser, name string, cfg *config.Config, parsed, limit int) ([]*chess.Game, bool) {
 	var games []*chess.Game
-	for limit == 0 || len(games) < limit {
+	for len(games) < limit {
 		game, err := p.ParseGame()
 		if err != nil {
 			runFailed.Store(true)
@@ -483,18 +488,24 @@ func outputGamesSequential(games []*chess.Game, ctx *ProcessingContext) (int, in
 			break
 		}
 
-		// Track game position (1-indexed) and check if it should be processed
-		position := int(IncrementGamePosition())
-		if !checkGamePosition(position) {
+		item, ok := newWorkItem(game, i, ctx.cfg)
+		if !ok {
 			continue
 		}
 
-		out, dup := consumeResult(processGameWorker(worker.WorkItem{Game: game, Index: i}, ctx), ctx)
+		out, dup := consumeResult(processGameWorker(item, ctx), ctx)
 		outputCount += out
 		duplicateCount += dup
 	}
 
 	return outputCount, duplicateCount
+}
+
+// newWorkItem counts a game of the input and prepares it for a worker. It returns false
+// if -firstgame excludes the game and no file wants the games that do not match.
+func newWorkItem(game *chess.Game, index int, cfg *config.Config) (worker.WorkItem, bool) {
+	excluded := IncrementGamePosition() < int64(*firstGame)
+	return worker.WorkItem{Game: game, Index: index, Excluded: excluded}, !excluded || cfg.NonMatchingFile != nil
 }
 
 // consumeResult handles one filtered game: it reports problems, detects duplicates
@@ -514,9 +525,9 @@ func consumeResult(result worker.ProcessResult, ctx *ProcessingContext) (int, in
 		fmt.Fprintf(ctx.cfg.LogFile, "%s: game at line %d: %v\n", ctx.cfg.CurrentInputFile, game.StartLine, result.Error)
 	}
 
-	// The first game with a setup is the one in input order, so this check cannot
-	// be in a worker.
-	sameSetup := ctx.setupDetector != nil && ctx.setupDetector.CheckAndAdd(game)
+	// The first game with a setup is the first matched one in input order, so this check
+	// cannot be in a worker.
+	sameSetup := result.Matched && ctx.setupDetector != nil && ctx.setupDetector.CheckAndAdd(game)
 
 	if !result.Matched || sameSetup {
 		outputNonMatchingGame(game, ctx.cfg)
@@ -537,7 +548,9 @@ func outputNonMatchingGame(game *chess.Game, cfg *config.Config) {
 		return
 	}
 	withOutputFile(cfg, cfg.NonMatchingFile, func() {
-		reportWriteError(writeGame(game, cfg))
+		for g := range gamesToOutput(game, cfg) {
+			reportWriteError(writeGame(g, cfg))
+		}
 	})
 }
 
@@ -570,13 +583,18 @@ func handleGameOutput(game *chess.Game, board *chess.Board, ctx *ProcessingConte
 
 	// -U outputs only the duplicates. All other modes output only the unique games.
 	selected := ctx.detector == nil || isDuplicate != shouldOutputUnique(cfg)
+	if selected {
+		selected = isNumberSelected(int(IncrementMatchedCount()))
+	}
 
-	for g := range gamesToOutput(game, cfg) {
-		if isDuplicate {
-			outputDuplicateGame(g, cfg)
-		}
-		if selected {
-			outputGameWithECOSplit(g, cfg, ctx.ecoSplitWriter)
+	if !*suppressMatched && (selected || isDuplicate) {
+		for g := range gamesToOutput(game, cfg) {
+			if isDuplicate {
+				outputDuplicateGame(g, cfg)
+			}
+			if selected {
+				outputGameWithECOSplit(g, cfg, ctx.ecoSplitWriter)
+			}
 		}
 	}
 
@@ -584,8 +602,7 @@ func handleGameOutput(game *chess.Game, board *chess.Board, ctx *ProcessingConte
 	if isDuplicate {
 		duplicates = 1
 	}
-	if selected {
-		matchedCount.Add(1)
+	if selected && !*suppressMatched {
 		outputs = 1
 	}
 	return outputs, duplicates
@@ -655,13 +672,12 @@ func outputGamesParallel(games []*chess.Game, ctx *ProcessingContext, numWorkers
 				break
 			}
 
-			// Track game position (1-indexed) and check if it should be processed
-			position := int(IncrementGamePosition())
-			if !checkGamePosition(position) {
+			item, ok := newWorkItem(game, submitted, ctx.cfg)
+			if !ok {
 				continue
 			}
 
-			pool.Submit(worker.WorkItem{Game: game, Index: submitted})
+			pool.Submit(item)
 			submitted++
 		}
 		pool.Close()
@@ -698,14 +714,15 @@ func outputGamesParallel(games []*chess.Game, ctx *ProcessingContext, numWorkers
 // a worker goroutine, so it must not change shared state.
 func processGameWorker(item worker.WorkItem, ctx *ProcessingContext) worker.ProcessResult {
 	filterResult := applyFilters(item.Game, ctx)
+	matched := filterResult.Matched && !filterResult.SkipOutput && !item.Excluded
 
 	result := worker.ProcessResult{
 		Game:         item.Game,
 		Index:        item.Index,
-		Matched:      filterResult.Matched && !filterResult.SkipOutput,
+		Matched:      matched,
 		Skipped:      filterResult.SkipOutput,
 		Board:        filterResult.Board,
-		ShouldOutput: filterResult.Matched && !filterResult.SkipOutput && !*reportOnly,
+		ShouldOutput: matched && !*reportOnly,
 	}
 	if filterResult.ErrorMessage != "" {
 		result.Error = errors.New(filterResult.ErrorMessage)
