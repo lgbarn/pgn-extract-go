@@ -389,6 +389,15 @@ func NewInitialBoard() *chess.Board {
 	return &b
 }
 
+// CheckSideToMove returns an error if the side that is not to move is in check. No legal move
+// leads to such a position.
+func CheckSideToMove(board *chess.Board) error {
+	if IsInCheck(board, board.ToMove.Opposite()) {
+		return fmt.Errorf("the side that is not to move is in check")
+	}
+	return nil
+}
+
 // NewBoardForGame creates a board for a game, using FEN tag if present.
 // Falls back to initial position if FEN is missing or invalid.
 func NewBoardForGame(game *chess.Game) *chess.Board {

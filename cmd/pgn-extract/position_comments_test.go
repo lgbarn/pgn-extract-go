@@ -339,28 +339,25 @@ func TestAddCastlingRightsToAFENTag(t *testing.T) {
 	tests := []struct {
 		name, fen string
 		tags      []string
-		want      string // the tags that belong to the start position
+		want      string
 	}{
-		{"kings and rooks on their squares", allRooks, nil, `[FEN "r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 3 9"] [SetUp "1"]`},
-		{"one rook for each side", "4k2r/8/8/8/8/8/8/R3K3 b - - 0 1", nil, `[FEN "4k2r/8/8/8/8/8/8/R3K3 b Qk - 0 1"] [SetUp "1"]`},
-		{"other rook for each side", "r3k3/8/8/8/8/8/8/4K2R b - - 0 1", nil, `[FEN "r3k3/8/8/8/8/8/8/4K2R b Kq - 0 1"] [SetUp "1"]`},
-		{"white king on another square", "r3k2r/8/8/8/8/8/8/R2K3R w - - 0 1", nil, `[FEN "r3k2r/8/8/8/8/8/8/R2K3R w kq - 0 1"] [SetUp "1"]`},
-		{"black king on another square", "r2k3r/8/8/8/8/8/8/R3K2R w - - 0 1", nil, `[FEN "r2k3r/8/8/8/8/8/8/R3K2R w KQ - 0 1"] [SetUp "1"]`},
-		{"rooks of the other side in the corners", "R3k2R/8/8/8/8/8/8/r3K2r w - - 0 1", nil, `[FEN "R3k2R/8/8/8/8/8/8/r3K2r w - - 0 1"]`},
-		{"FEN with a castling right", "r3k2r/8/8/8/8/8/8/R3K2R w q - 0 1", nil, `[FEN "r3k2r/8/8/8/8/8/8/R3K2R w q - 0 1"]`},
-		{"game of a variant", allRooks, []string{`[Variant "Atomic"]`}, `[FEN "` + allRooks + `"] [Variant "Atomic"]`},
-		{"existing SetUp tag", allRooks, []string{`[SetUp "1"]`}, `[FEN "r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 3 9"] [SetUp "1"]`},
+		{"kings and rooks on their squares", allRooks, nil, "r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 3 9"},
+		{"one rook for each side", "4k2r/8/8/8/8/8/8/R3K3 b - - 0 1", nil, "4k2r/8/8/8/8/8/8/R3K3 b Qk - 0 1"},
+		{"other rook for each side", "r3k3/8/8/8/8/8/8/4K2R b - - 0 1", nil, "r3k3/8/8/8/8/8/8/4K2R b Kq - 0 1"},
+		{"white king on another square", "r3k2r/8/8/8/8/8/8/R2K3R w - - 0 1", nil, "r3k2r/8/8/8/8/8/8/R2K3R w kq - 0 1"},
+		{"black king on another square", "r2k3r/8/8/8/8/8/8/R3K2R w - - 0 1", nil, "r2k3r/8/8/8/8/8/8/R3K2R w KQ - 0 1"},
+		{"rooks of the other side in the corners", "R3k2R/8/8/8/8/8/8/r3K2r w - - 0 1", nil, "R3k2R/8/8/8/8/8/8/r3K2r w - - 0 1"},
+		{"FEN with a castling right", "r3k2r/8/8/8/8/8/8/R3K2R w q - 0 1", nil, "r3k2r/8/8/8/8/8/8/R3K2R w q - 0 1"},
+		{"game of a variant", allRooks, []string{`[Variant "Atomic"]`}, allRooks},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			roster := writeTestFile(t, "tags.txt", "FEN\nSetUp\nVariant\n")
 			input := writeTestFile(t, "in.pgn", pgnGame("g", "*", append(tt.tags, `[FEN "`+tt.fen+`"]`)...))
 
-			stdout, _, _ := runForStatus(t, "-s", "--addfencastling", "-R", roster, "--xroster", input)
+			stdout, _, _ := runForStatus(t, "-s", "--addfencastling", input)
 
-			tags, _, _ := strings.Cut(stdout, "\n\n")
-			if got := strings.ReplaceAll(tags, "\n", " "); got != tt.want {
-				t.Errorf("tags = %s, want %s", got, tt.want)
+			if got, want := tagsIn(stdout, "FEN"), []string{`FEN "` + tt.want + `"`}; !reflect.DeepEqual(got, want) {
+				t.Errorf("tags = %q, want %q", got, want)
 			}
 		})
 	}

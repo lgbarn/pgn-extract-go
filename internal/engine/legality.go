@@ -13,10 +13,22 @@ func FindSource(board *chess.Board, move *chess.Move) (chess.Col, chess.Rank) {
 	case chess.PawnMove, chess.PawnMoveWithPromotion, chess.EnPassantPawnMove:
 		return findPawnSource(board, move, board.ToMove)
 	case chess.PieceMove:
-		return findPieceSource(board, move, board.ToMove)
+		col, rank, _ := findPieceSource(board, move, board.ToMove)
+		return col, rank
 	default:
 		return 0, 0
 	}
+}
+
+// IsAmbiguousMove reports whether more than one piece can make the move legally, so that its
+// text does not show which piece moves.
+func IsAmbiguousMove(board *chess.Board, move *chess.Move) bool {
+	if move.Class != chess.PieceMove || (move.FromCol != 0 && move.FromRank != 0) ||
+		isOwnPiece(board, move.ToCol, move.ToRank, board.ToMove) {
+		return false
+	}
+	_, _, ambiguous := findPieceSource(board, move, board.ToMove)
+	return ambiguous
 }
 
 // ResolveMove adds the details of a move that only the position shows. The parser reads
@@ -148,7 +160,8 @@ func isEnPassantCapture(board *chess.Board, fromCol chess.Col, toCol chess.Col, 
 }
 
 // IsLegalMove reports whether the side to move can make the move under the
-// rules of chess. A null move is accepted, because PGN annotations use it.
+// rules of chess. A null move is accepted, because PGN annotations use it. An
+// ambiguous move is not legal.
 func IsLegalMove(board *chess.Board, move *chess.Move) bool {
 	if move == nil {
 		return false
@@ -178,7 +191,13 @@ func isLegalPieceMove(board *chess.Board, move *chess.Move) bool {
 		return false
 	}
 
-	fromCol, fromRank := FindSource(board, move)
+	fromCol, fromRank := move.FromCol, move.FromRank
+	if fromCol == 0 || fromRank == 0 {
+		var ambiguous bool
+		if fromCol, fromRank, ambiguous = findPieceSource(board, move, colour); ambiguous {
+			return false
+		}
+	}
 	if fromCol == 0 || board.Get(fromCol, fromRank) != chess.MakeColouredPiece(colour, move.PieceToMove) {
 		return false
 	}

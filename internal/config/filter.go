@@ -23,8 +23,7 @@ type FilterConfig struct {
 	TagMatchAnywhere    bool
 
 	// Game selection
-	MaxMatches      uint
-	KeepBrokenGames bool
+	MaxMatches uint
 
 	// Ply manipulation
 	DropPlyNumber int

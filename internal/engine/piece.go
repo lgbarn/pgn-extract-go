@@ -10,7 +10,7 @@ func applyPieceMove(board *chess.Board, move *chess.Move) bool {
 	pieceType := move.PieceToMove
 
 	if fromCol == 0 || fromRank == 0 {
-		fromCol, fromRank = findPieceSource(board, move, colour)
+		fromCol, fromRank, _ = findPieceSource(board, move, colour)
 		if fromCol == 0 {
 			return false
 		}
@@ -60,11 +60,12 @@ func applyPieceMove(board *chess.Board, move *chess.Move) bool {
 	return true
 }
 
-// findPieceSource finds the source square of a piece move.
+// findPieceSource finds the source square of a piece move, and reports whether the move is
+// ambiguous because more than one piece can make it.
 // PGN omits the source square when only one of two pieces can move legally, so
 // a piece that would leave its own king in check is not a candidate. If no
 // candidate is legal, the first one is used, to keep damaged games readable.
-func findPieceSource(board *chess.Board, move *chess.Move, colour chess.Colour) (chess.Col, chess.Rank) {
+func findPieceSource(board *chess.Board, move *chess.Move, colour chess.Colour) (chess.Col, chess.Rank, bool) {
 	toCol, toRank := move.ToCol, move.ToRank
 	pieceType := move.PieceToMove
 	fromCol, fromRank := move.FromCol, move.FromRank
@@ -94,15 +95,16 @@ func findPieceSource(board *chess.Board, move *chess.Move, colour chess.Colour) 
 				continue
 			}
 			// More than one candidate: the safety of the king decides.
-			if !firstIsLegal {
-				if tryMove(board, firstCol, firstRank, toCol, toRank, colour) {
-					firstIsLegal = true
-				} else if tryMove(board, col, rank, toCol, toRank, colour) {
-					firstCol, firstRank, firstIsLegal = col, rank, true
-				}
+			firstIsLegal = firstIsLegal || tryMove(board, firstCol, firstRank, toCol, toRank, colour)
+			if !tryMove(board, col, rank, toCol, toRank, colour) {
+				continue
 			}
+			if firstIsLegal {
+				return firstCol, firstRank, true
+			}
+			firstCol, firstRank, firstIsLegal = col, rank, true
 		}
 	}
 
-	return firstCol, firstRank
+	return firstCol, firstRank, false
 }

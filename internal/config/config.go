@@ -93,7 +93,7 @@ type Config struct {
 	ECOLevel       EcoDivision
 
 	// Parsing options
-	AllowNullMoves      bool
+	AllowNullMoves      bool // Accept null moves in the main line without a message
 	AllowNestedComments bool
 	LichessCommentFix   bool // Move the comments at the start of a variation behind its first move
 
@@ -108,9 +108,8 @@ type Config struct {
 	SplitDepthLimit uint
 
 	// Consistency checks
-	RejectInconsistentResults bool
-	SuppressRedundantEPInfo   bool // Leave out an en passant square of a FEN where no pawn can capture
-	DeleteSameSetup           bool
+	SuppressRedundantEPInfo bool // Leave out an en passant square of a FEN where no pawn can capture
+	DeleteSameSetup         bool
 
 	// Current file type
 	CurrentFileType SourceFileType
