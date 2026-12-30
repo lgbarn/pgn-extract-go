@@ -89,6 +89,8 @@ func main() {
 		}
 		cfg.Output.TagRoster = roster
 	}
+	cfg.Annotation.EloRatings = loadPlayerList("addelotags", *eloFile)
+	cfg.Annotation.FIDEIDs = loadPlayerList("addfideidtags", *fideIDFile)
 
 	setupLogFile(cfg)
 
@@ -218,6 +220,9 @@ func validateFlags() error {
 	if strings.ContainsAny(*matchMark, "{}") {
 		return fmt.Errorf("invalid -markmatches %q: a comment cannot have braces", *matchMark)
 	}
+	if strings.ContainsAny(*lineNumberMarker, "{}") {
+		return fmt.Errorf("invalid -linenumbers %q: a comment cannot have braces", *lineNumberMarker)
+	}
 	if replacedComment != "" && *addFENComments {
 		return fmt.Errorf("-F=%s cannot be used with -fencomments, which already adds a FEN after each move", replacedComment)
 	}
@@ -277,6 +282,46 @@ func loadTagRoster(filename string) ([]string, error) {
 		return nil, errors.New("it has no tag names")
 	}
 	return roster, nil
+}
+
+// loadPlayerList loads the file of an option that adds a tag for each player. It returns nil
+// without a file name.
+func loadPlayerList(option, filename string) map[string]string {
+	if filename == "" {
+		return nil
+	}
+	values, err := readPlayerList(filename)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Error loading -%s %s: %v\n", option, filename, err)
+		os.Exit(1)
+	}
+	return values
+}
+
+// readPlayerList reads a file with a player name, a tab and a value on each line. The last line
+// of a player counts.
+func readPlayerList(filename string) (map[string]string, error) {
+	file, err := os.Open(filename) // #nosec G304 -- the user names the file
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+
+	values := make(map[string]string)
+	scanner := bufio.NewScanner(file)
+	for number := 1; scanner.Scan(); number++ {
+		line := scanner.Text()
+		if strings.TrimSpace(line) == "" {
+			continue
+		}
+		name, value, _ := strings.Cut(line, "\t")
+		name, value = strings.TrimSpace(name), strings.TrimSpace(value)
+		if name == "" || value == "" || strings.Contains(value, "\t") {
+			return nil, fmt.Errorf("line %d: want a name, a tab and a value", number)
+		}
+		values[name] = value
+	}
+	return values, scanner.Err()
 }
 
 // closeOutputs completes the JSON documents and closes the output files. A close
@@ -367,7 +412,7 @@ func recordInputFiles(files []string) {
 			gameInputs = append(gameInputs, info)
 		}
 	}
-	optionFiles := []string{*argsFile, *fileListFile, *checkFile, *ecoFile, *rosterFile, *tagFile, *variationFile, *positionFile, *cqlFile}
+	optionFiles := []string{*argsFile, *fileListFile, *checkFile, *ecoFile, *rosterFile, *tagFile, *variationFile, *positionFile, *cqlFile, *eloFile, *fideIDFile}
 	for _, material := range slices.Concat(*materialMatch, *materialMatchExact) {
 		if isMaterialFile(material) {
 			optionFiles = append(optionFiles, material)

@@ -479,19 +479,60 @@ func checkRatingWinner(game *chess.Game) bool {
 	return true
 }
 
-// addAnnotations adds requested annotations to a game for output.
+// addAnnotations adds the tags and comments that the options ask for to a game for output.
 func addAnnotations(game *chess.Game, result *FilterResult, cfg *config.Config) {
 	if cfg.Annotation.AddPlyCount {
 		game.Tags["PlyCount"] = strconv.Itoa(result.PlyCount)
 	}
-
-	if cfg.Annotation.AddHashTag && result.Board != nil {
-		hash := hashing.GenerateZobristHash(result.Board)
-		game.Tags["HashCode"] = fmt.Sprintf("%016x", hash)
+	if cfg.Annotation.AddTotalPlyCount {
+		game.Tags["TotalPlyCount"] = totalPlyCount(game, cfg)
 	}
+	if cfg.Annotation.AddHashTag && result.Board != nil {
+		game.Tags["HashCode"] = hashCode(result.Board)
+	}
+	setPlayerTags(game, cfg.Annotation.EloRatings, "WhiteElo", "BlackElo")
+	setPlayerTags(game, cfg.Annotation.FIDEIDs, "WhiteFideId", "BlackFideId")
 
 	if cfg.Annotation.ReplacedComment != "" {
 		output.ReplaceComments(game, cfg)
+	}
+}
+
+// updateAnnotations corrects the tags that describe the moves of a game, because the moves
+// changed after the filters. The tags can come from the options or from the input.
+func updateAnnotations(game *chess.Game, cfg *config.Config) {
+	if _, ok := game.Tags["PlyCount"]; ok {
+		game.Tags["PlyCount"] = strconv.Itoa(processing.CountPlies(game))
+	}
+	if _, ok := game.Tags["TotalPlyCount"]; ok {
+		game.Tags["TotalPlyCount"] = totalPlyCount(game, cfg)
+	}
+	if _, ok := game.Tags["HashCode"]; ok {
+		game.Tags["HashCode"] = hashCode(replayGame(game))
+	}
+}
+
+// totalPlyCount returns the value of the TotalPlyCount tag: the number of half-moves in the
+// output, also of those in variations.
+func totalPlyCount(game *chess.Game, cfg *config.Config) string {
+	if !cfg.Output.KeepVariations {
+		return strconv.Itoa(processing.CountPlies(game))
+	}
+	return strconv.Itoa(processing.CountAllPlies(game.Moves))
+}
+
+// hashCode returns the value of the HashCode tag for the final position of a game.
+func hashCode(board *chess.Board) string {
+	return fmt.Sprintf("%016x", hashing.GenerateZobristHash(board))
+}
+
+// setPlayerTags sets the tags of the players that have a value in a list.
+func setPlayerTags(game *chess.Game, values map[string]string, whiteTag, blackTag string) {
+	if value, ok := values[game.Tags["White"]]; ok {
+		game.Tags[whiteTag] = value
+	}
+	if value, ok := values[game.Tags["Black"]]; ok {
+		game.Tags[blackTag] = value
 	}
 }
 
@@ -529,16 +570,6 @@ func addMatchInfo(game *chess.Game, positions []matching.Match, cfg *config.Conf
 			position.Move.AppendComment(text)
 		}
 	}
-}
-
-// updateAnnotations corrects the PlyCount and HashCode tags of a game whose moves
-// changed after the filters.
-func updateAnnotations(game *chess.Game, cfg *config.Config) {
-	result := FilterResult{PlyCount: processing.CountPlies(game)}
-	if cfg.Annotation.AddHashTag {
-		result.Board = replayGame(game)
-	}
-	addAnnotations(game, &result, cfg)
 }
 
 // parseElo parses an Elo rating string to int

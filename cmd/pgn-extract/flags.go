@@ -144,16 +144,22 @@ var (
 	varExactOrder = flag.Bool("P", false, "Match -v move sequences only in the given move order")
 
 	// Annotations
-	addPlyCount     = flag.Bool("plycount", false, "Add PlyCount tag")
-	addFENComments  = flag.Bool("fencomments", false, "Add FEN comment after each move")
-	addHashComments = flag.Bool("hashcomments", false, "Add position hash after each move")
-	addEvaluation   = flag.Bool("evaluation", false, "Add a simple evaluation after each move: the values of the pieces, and 0.1 for each legal move, for White minus Black")
-	addHashcodeTag  = flag.Bool("addhashcode", false, "Add HashCode tag")
-	addFinalFEN     bool   // -F
-	replacedComment string // -F=TEXT
-	fenFormat       = flag.String("fencommentformat", "", "Format of the comments with a FEN, such as [%s]: %s is the FEN and %% a percent sign")
-	addFENCastling  = flag.Bool("addfencastling", false, "Add castling rights to a FEN tag that has none, if a king and a rook are on their usual start squares")
-	legalEnPassant  = flag.Bool("nofauxep", false, "Don't output the en passant square in a FEN if no pawn can capture there")
+	addPlyCount       = flag.Bool("plycount", false, "Add PlyCount tag")
+	addTotalPlyCount  = flag.Bool("totalplycount", false, "Add a TotalPlyCount tag with the number of plies, also those in variations")
+	addFENComments    = flag.Bool("fencomments", false, "Add FEN comment after each move")
+	addHashComments   = flag.Bool("hashcomments", false, "Add position hash after each move")
+	addEvaluation     = flag.Bool("evaluation", false, "Add a simple evaluation after each move: the values of the pieces, and 0.1 for each legal move, for White minus Black")
+	addHashcodeTag    = flag.Bool("addhashcode", false, "Add HashCode tag")
+	addFinalFEN       bool   // -F
+	replacedComment   string // -F=TEXT
+	fenFormat         = flag.String("fencommentformat", "", "Format of the comments with a FEN, such as [%s]: %s is the FEN and %% a percent sign")
+	addFENCastling    = flag.Bool("addfencastling", false, "Add castling rights to a FEN tag that has none, if a king and a rook are on their usual start squares")
+	legalEnPassant    = flag.Bool("nofauxep", false, "Don't output the en passant square in a FEN if no pawn can capture there")
+	lineNumberMarker  = flag.String("linenumbers", "", "Add a comment with this `marker` and the first and last line of the game in its input file, such as {marker:1:20}")
+	commentLines      = flag.Bool("commentlines", false, "Output each comment on its own line")
+	lichessCommentFix = flag.Bool("lichesscommentfix", false, "Move the comments at the start of a variation behind its first move, because lichess.org studies lose them")
+	eloFile           = flag.String("addelotags", "", "Add WhiteElo and BlackElo tags from a `file` with a player name, a tab and a rating on each line")
+	fideIDFile        = flag.String("addfideidtags", "", "Add WhiteFideId and BlackFideId tags from a `file` with a player name, a tab and a FIDE number on each line")
 
 	// Tag management
 	fixResultTags = flag.Bool("fixresulttags", false, "Fix inconsistent result tags")
@@ -252,6 +258,9 @@ func applyFlags(cfg *config.Config) {
 // applyPhase4Flags applies Phase 4 feature flags.
 func applyPhase4Flags(cfg *config.Config) {
 	cfg.AllowNestedComments = *nestedComments
+	cfg.LichessCommentFix = *lichessCommentFix
+	cfg.LineNumberMarker = *lineNumberMarker
+	cfg.Output.SeparateCommentLines = *commentLines
 	cfg.SplitVariants = *splitVariants
 	cfg.Chess960Mode = *chess960Mode
 	cfg.SuppressRedundantEPInfo = *legalEnPassant
@@ -363,6 +372,7 @@ func applyMoveBoundsFlags(cfg *config.Config) {
 // applyAnnotationFlags configures annotation and tag fixing settings.
 func applyAnnotationFlags(cfg *config.Config) {
 	cfg.Annotation.AddPlyCount = *addPlyCount
+	cfg.Annotation.AddTotalPlyCount = *addTotalPlyCount
 	cfg.Annotation.AddFENComments = *addFENComments
 	cfg.Annotation.AddHashComments = *addHashComments
 	cfg.Annotation.AddFinalFEN = addFinalFEN

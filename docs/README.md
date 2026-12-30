@@ -534,6 +534,15 @@ pgn-extract -R roster.txt games.pgn
 
 The other tags follow in alphabetical order. Add `--xroster` to leave them out. Keep the `FEN` tag if some games do not start from the normal position, because a program cannot read their moves without it. With `-J`, the tags have no order, so `-R` only has an effect together with `--xroster`.
 
+Add ratings from your own list of players. Each line of the file has a name, a tab and a value:
+
+```bash
+printf 'Fischer, Robert J.\t2785\nSpassky, Boris V.\t2660\n' > ratings.tsv
+pgn-extract --addelotags ratings.tsv games.pgn
+```
+
+This sets the `WhiteElo` and `BlackElo` tags of the players in the list, also in games that already have a rating. `--addfideidtags` does the same for FIDE numbers, with the `WhiteFideId` and `BlackFideId` tags. A name must be the same as in the `White` or `Black` tag. The filters still use the old tags.
+
 ### Content Options
 
 Remove comments from output:
@@ -575,6 +584,24 @@ pgn-extract --nomovenumbers --nochecks games.pgn
 ```
 
 A black move has a number if a comment or a variation stands before it: `1. e4 {comment} 1... e5`.
+
+Write each comment on its own line:
+
+```bash
+pgn-extract --commentlines games.pgn
+```
+
+Show where each game is in its input file. This adds a comment such as `{line:1:20}`, with the first and the last line of the game:
+
+```bash
+pgn-extract --linenumbers line games.pgn
+```
+
+A study on lichess.org loses a comment that stands before the first move of a variation. Move it behind this move before you import the games:
+
+```bash
+pgn-extract --lichesscommentfix games.pgn
+```
 
 ### Position Comments
 
@@ -1170,7 +1197,13 @@ pgn-extract --fixable --validate -o verified.pgn dirty.pgn
 | `--noclocks` | Strip clock annotations (`[%clk ...]`) from comments |
 | `--nomovenumbers` | Don't output move numbers |
 | `--nochecks` | Don't output check and mate signs (`+` and `#`) |
+| `--commentlines` | Write each comment on its own line |
+| `--linenumbers <marker>` | Add a comment with the first and the last line of the game in its input file, such as `{marker:1:20}` |
+| `--lichesscommentfix` | Move the comments at the start of a variation behind its first move, because studies on lichess.org lose them |
 | `--plycount` | Add PlyCount tag to games |
+| `--totalplycount` | Add a TotalPlyCount tag with the number of half-moves, also of those in variations |
+| `--addelotags <file>` | Add WhiteElo and BlackElo tags. Each line of the file has a player name, a tab and a rating |
+| `--addfideidtags <file>` | Add WhiteFideId and BlackFideId tags. Each line of the file has a player name, a tab and a FIDE number |
 | `--addhashcode` | Add HashCode tag to games |
 | `-F` | Add the FEN of the final position as a comment (`finalFEN` field with `-J`). `-F=TEXT` replaces the comments that have this text by the FEN of their position |
 | `--fencomments` | Add the FEN after each move as a comment (`fen` field with `-J`) |
@@ -1193,7 +1226,7 @@ pgn-extract --fixable --validate -o verified.pgn dirty.pgn
 | `--plylimit <n>` | Output only the first n half-moves (after `--dropply`, `--startply` or `--dropbefore`) |
 | `--quiescent <n>` | With `--plylimit`, continue until n half-moves in sequence have no capture, check or promotion |
 
-If a game loses its first moves, its `FEN` tag has the new start position.
+If a game loses its first moves, its `FEN` tag has the new start position. The program also corrects the `PlyCount`, `TotalPlyCount` and `HashCode` tags of a game that loses moves.
 
 ### Validation Options
 
