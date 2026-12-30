@@ -1572,6 +1572,8 @@ Each option and each input file has its own line, which starts with a colon. The
 
 | Subject | C version | This program |
 |---------|-----------|--------------|
+| Tags after the first seven | In an order of its own | In alphabetical order |
+| Longest line without `-w` | 75 characters | 80 characters |
 | Comments | `{ text }` | `{text}` |
 | `-W lalg`, `halg`, `elalg` | Castling is `e1g1`, a promotion is `e7e8Q`, and there are check signs | Castling is `O-O`, a promotion is `e7e8=Q`, and there are no check signs. `halg` has an `x` for a capture |
 | `-W uci` | Moves without numbers, comments and variations | `-C -N -V --nomovenumbers` leaves them out |
