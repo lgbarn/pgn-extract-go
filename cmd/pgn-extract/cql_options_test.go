@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-// threeGames returns games with 4, 5 and 1 moves of one side. The last game ends with mate.
+// threeGames returns games with 4, 1 and 4 half-moves. The last game ends with mate.
 func threeGames() string {
 	return pgnGame("four", "1. e4 e5 2. Nf3 Nc6 *", `[White "Tal"]`) +
 		pgnGame("one", "1. d4 *", `[White "Anand"]`) +
