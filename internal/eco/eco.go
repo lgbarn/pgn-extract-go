@@ -25,7 +25,7 @@ type ECOEntry struct {
 	Opening        string // e.g., "Sicilian"
 	Variation      string // e.g., "Sveshnikov"
 	SubVariation   string
-	RequiredHash   uint64 // Hash of the pieces, because an opening can be reached with the other side to move
+	RequiredHash   uint64 // Hash of the pieces and the side to move, because en passant can differ between move orders
 	CumulativeHash uint64 // Cumulative hash of all moves
 	HalfMoves      int    // Number of half-moves to reach this position
 	Next           *ECOEntry
@@ -90,7 +90,7 @@ func (ec *ECOClassifier) addECOEntry(game *chess.Game) {
 			break
 		}
 		halfMoves++
-		cumulativeHash ^= hashing.HashPieces(board)
+		cumulativeHash ^= hashing.HashPiecesAndTurn(board)
 	}
 
 	if halfMoves == 0 {
@@ -102,7 +102,7 @@ func (ec *ECOClassifier) addECOEntry(game *chess.Game) {
 		Opening:        game.Tags["Opening"],
 		Variation:      game.Tags["Variation"],
 		SubVariation:   game.Tags["SubVariation"],
-		RequiredHash:   hashing.HashPieces(board),
+		RequiredHash:   hashing.HashPiecesAndTurn(board),
 		CumulativeHash: cumulativeHash,
 		HalfMoves:      halfMoves,
 	}
@@ -167,7 +167,7 @@ func (ec *ECOClassifier) ClassifyGame(game *chess.Game) *ECOEntry {
 			break
 		}
 
-		posHash := hashing.HashPieces(board)
+		posHash := hashing.HashPiecesAndTurn(board)
 		cumulativeHash ^= posHash
 
 		if match := ec.findMatch(posHash, cumulativeHash, halfMoves); match != nil {
