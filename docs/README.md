@@ -489,7 +489,7 @@ The program replays each game and finds the longest matching opening line from t
 
 The longest match wins, so the game would be classified as B50.
 
-The program compares the pieces on the board. Thus it also finds an opening if a game reaches it with another order of moves.
+The program compares the pieces on the board and the side to move. Thus it also finds an opening if a game reaches it with another order of moves.
 
 ---
 
