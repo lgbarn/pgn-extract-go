@@ -99,7 +99,7 @@ func (q *Query) compile(body *node, p *parser) {
 	if q.options.sorted != nil {
 		q.sorts = append(q.sorts, q.options.sorted)
 	}
-	q.complete = p.output || len(q.sorts) > 0 || q.options.matches != interval{1, math.MaxInt} || q.options.matchString != ""
+	q.complete = p.output || p.keeps || len(q.sorts) > 0 || q.options.matches != interval{1, math.MaxInt} || q.options.matchString != ""
 	q.storesPositions = q.nestBans > 0 || slices.ContainsFunc(q.variables, func(v *variable) bool {
 		return v.kind == positionValue || v.dictionary != nil && (v.dictionary.key == positionValue || v.dictionary.value == positionValue)
 	})

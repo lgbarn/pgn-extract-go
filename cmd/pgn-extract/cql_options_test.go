@@ -49,6 +49,18 @@ func TestCQLSortsTheGamesOfAllFiles(t *testing.T) {
 	}
 }
 
+func TestCQLSortKeepsTheFileNamesForWarnings(t *testing.T) {
+	const start = `[SetUp "1"]
+[FEN "4k3/8/8/8/8/8/8/4K2R w K - 0 1"]`
+	first := writeTestFile(t, "first.pgn", pgnGame("one", "1. Kd2 *", start))
+	second := writeTestFile(t, "second.pgn", pgnGame("two", "1. Kd2 Kd7 *", start))
+	_, stderr := runPgnExtract(t, "-s", "-W", "cm", "-cql", "sort ply", first, second)
+	const warning = ": game at line 1: the Chessmaster format has no place for the start position of this game\n"
+	if want := second + warning + first + warning; stderr != want {
+		t.Errorf("the program reports %q, want %q", stderr, want)
+	}
+}
+
 func TestCQLChangesTheOutput(t *testing.T) {
 	const query = `mate comment("mate by " a->K) settag("Length" ply)`
 	stdout, _ := runPgnExtract(t, "-s", "-cql", query, writeTestFile(t, "in.pgn", threeGames()))

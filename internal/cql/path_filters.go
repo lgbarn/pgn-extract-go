@@ -197,6 +197,7 @@ func (p *parser) startsFilter() bool {
 // chain parses the text from "(" to ")", which the function reads: some constituents,
 // or only a filter with operators after it, such as (A&~to)->k.
 func (p *parser) chain(parse func() []*node) *node {
+	defer p.nest()()
 	start, moves := p.tok, p.moves
 	p.advance()
 	if p.tok.isName("and") || p.tok.isName("or") || p.tok.kind == symbolToken && comparisons[p.tok.text] != nil {
@@ -306,11 +307,11 @@ func parseLine(p *parser, _ token) *node {
 			continue
 		}
 		if low == nil {
-			low, high = p.optionalRange()
+			if low, high = p.optionalRange(); low != nil {
+				continue
+			}
 		}
-		if low == nil {
-			p.unexpected(`"-->" or "<--"`)
-		}
+		p.unexpected(`"-->" or "<--"`)
 	}
 	options.backward = p.tok.is("<--")
 	arrow := p.tok.text

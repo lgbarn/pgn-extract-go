@@ -74,6 +74,17 @@ func TestVariations(t *testing.T) {
 	})
 }
 
+// The king cannot go to e3, so the main line ends after 1... e5. The moves of the variation
+// then get the next numbers.
+func TestNumbersAfterAnIllegalMove(t *testing.T) {
+	checkGame(t, "1. e4 e5 2. Ke3 (2. Nf3 Nc6) *", []matchCase{
+		{"cql(variations) position 2: {pe5 mainline}", true},
+		{"cql(variations) position 3: {Nf3 variation}", true},
+		{"cql(variations) position 4: {nc6 variation}", true},
+		{"cql(variations) position 5", false},
+	})
+}
+
 func TestPositionRelations(t *testing.T) {
 	const pair = "cql(variations) initial x={find {depth == 2 terminal}} y={find {mainline Nf3}} "
 	checkGame(t, variationGame, []matchCase{

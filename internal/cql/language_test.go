@@ -91,6 +91,19 @@ func TestNestingLimit(t *testing.T) {
 	checkErrors(t, map[string]string{nested(1001): "the nesting of the filters exceeds 1000 levels"})
 }
 
+func TestNestingLimitOfGroups(t *testing.T) {
+	for _, tt := range []struct{ start, inner string }{{"path ", "--"}, {"line --> ", "check --> mate"}} {
+		t.Run(tt.start, func(t *testing.T) {
+			// The word before the groups adds one level, each group one more, and the filter in it too.
+			nested := func(depth int) string {
+				return tt.start + strings.Repeat("(", depth-2) + tt.inner + strings.Repeat(")", depth-2)
+			}
+			mustParse(t, nested(1000))
+			checkErrors(t, map[string]string{nested(1001): "the nesting of the filters exceeds 1000 levels"})
+		})
+	}
+}
+
 // The table of the characters is at https://gadycosteff.com/cql/unicode.html.
 func TestSigns(t *testing.T) {
 	checkPosition(t, engine.InitialFEN, []matchCase{
@@ -152,48 +165,57 @@ func TestSigns(t *testing.T) {
 
 func TestErrorMessages(t *testing.T) {
 	checkErrors(t, map[string]string{
-		"":                                    "the query is empty",
-		" \n\t":                               "the query is empty",
-		"// mate":                             "the query is empty",
-		"(":                                   "expected a filter, got the end of the query",
-		"(and":                                "expected a filter, got the end of the query",
-		"(and mate":                           "expected a filter, got the end of the query",
-		"(and )":                              `"and" requires at least one operand at position 2`,
-		"(> )":                                `expected a filter, got ")" at position 4`,
-		")":                                   `expected a filter, got ")" at position 1`,
-		"mate)":                               `expected a filter, got ")" at position 5`,
-		"{mate":                               "expected a filter, got the end of the query",
-		"(K R)":                               `expected ")", got "R" at position 4`,
-		"mate and":                            "expected a filter, got the end of the query",
-		"and mate":                            `expected a filter, got "and" at position 1`,
-		"wtm\n  foo":                          `unknown filter "foo" at line 2, position 3`,
-		`"abc`:                                "a closing quotation mark is missing for the text at position 1",
-		"wtm /* mate":                         `"*/" is missing for the comment at position 5`,
-		"P == 99999999999999999999":           "the number 99999999999999999999 is too large at position 6",
-		"P;":                                  `expected a filter, got ";" at position 2`,
-		"P == \u00e9":                         "expected a filter, got \"\u00e9\" at position 6",
-		"K + 1":                               `"+" needs a number or a text before it, but "K" is a set of squares at position 3`,
-		"mate -> K":                           `"->" needs a set of squares before it, but "mate" is a condition at position 6`,
-		"3 in K":                              `"in" needs a set of squares or a text before it, but "3" is a number at position 3`,
-		"K == mate":                           `expected a number or a set of squares, but "mate" is a condition at position 6`,
-		"1 + K":                               `expected a number, but "K" is a set of squares at position 5`,
-		"function f(p) {p}":                   `"p" stands for pieces or squares, so it cannot be the name of a parameter at position 12`,
-		"function f(x) {x} f(1 2)":            `the function "f" takes 1 arguments, got 2`,
-		"function f(x) {f(x)} f(1)":           `the function "f" calls itself`,
-		`x=1 x="a"`:                           `the variable "x" already holds a number at position 5`,
-		"up 5 2 K":                            "the range 5 2 ends before it starts at position 4",
-		"legal K":                             `"legal" needs a move such as R--a8 at position 7`,
-		`"a" ~~ "("`:                          `the regular expression "(" is not valid`,
-		`settag("White" "x")`:                 `"settag" cannot change the tag "White"`,
-		"x=1 persistent x=2":                  `"persistent" must come before the first use of the variable "x"`,
-		"dictionary D not D[1] D[1]=2 D[2]=K": `the dictionary "D" needs a number here, not a set of squares`,
-		"dictionary D D[1]=2 D[2]=K":          `the dictionary "D" needs a number here, not a set of squares`,
-		"cql(foo) wtm":                        `unknown parameter "foo" in the header at position 5`,
-		"cql(matchcount 5 2) wtm":             "the range 5 2 ends before it starts at position 16",
-		`readfile "games.txt"`:                `pgn-extract does not support the filter "readfile" at position 1`,
-		"path -- {1001}":                      "a path cannot repeat a part more than 1000 times",
-		`fen "8/8/8/8"`:                       `"8/8/8/8" does not describe the squares of a board as FEN does`,
-		"between(K)":                          `"between" takes 2 or more sets of squares, got 1`,
-		"lca(K k)":                            `"lca" takes two positions, such as lca(parent currentposition)`,
+		"":                          "the query is empty",
+		" \n\t":                     "the query is empty",
+		"// mate":                   "the query is empty",
+		"(":                         "expected a filter, got the end of the query",
+		"(and":                      "expected a filter, got the end of the query",
+		"(and mate":                 "expected a filter, got the end of the query",
+		"(and )":                    `"and" requires at least one operand at position 2`,
+		"(> )":                      `expected a filter, got ")" at position 4`,
+		")":                         `expected a filter, got ")" at position 1`,
+		"mate)":                     `expected a filter, got ")" at position 5`,
+		"{mate":                     "expected a filter, got the end of the query",
+		"(K R)":                     `expected ")", got "R" at position 4`,
+		"mate and":                  "expected a filter, got the end of the query",
+		"and mate":                  `expected a filter, got "and" at position 1`,
+		"wtm\n  foo":                `unknown filter "foo" at line 2, position 3`,
+		`"abc`:                      "a closing quotation mark is missing for the text at position 1",
+		"wtm /* mate":               `"*/" is missing for the comment at position 5`,
+		"P == 99999999999999999999": "the number 99999999999999999999 is too large at position 6",
+		"P;":                        `expected a filter, got ";" at position 2`,
+		"P == \u00e9":               "expected a filter, got \"\u00e9\" at position 6",
+		"K + 1":                     `"+" needs a number or a text before it, but "K" is a set of squares at position 3`,
+		"mate -> K":                 `"->" needs a set of squares before it, but "mate" is a condition at position 6`,
+		"3 in K":                    `"in" needs a set of squares or a text before it, but "3" is a number at position 3`,
+		"K == mate":                 `expected a number or a set of squares, but "mate" is a condition at position 6`,
+		"1 + K":                     `expected a number, but "K" is a set of squares at position 5`,
+		"function f(p) {p}":         `"p" stands for pieces or squares, so it cannot be the name of a parameter at position 12`,
+		"function f(x) {x} f(1 2)":  `the function "f" takes 1 arguments, got 2`,
+		"function f(x) {f(x)} f(1)": `the function "f" calls itself`,
+		"function kingOn(x) {K&x} position kingOn(e8)": `expected a number, but "kingOn(e8)" is a set of squares at position 35`,
+		"function f() {mate} f() + 1":                  `"+" needs a number or a text before it, but "f()" is a condition at position 25`,
+		"position (R  )":                               `expected a number, but "(R  )" is a set of squares at position 10`,
+		`x=1 x="a"`:                                    `the variable "x" already holds a number at position 5`,
+		"up 5 2 K":                                     "the range 5 2 ends before it starts at position 4",
+		"legal K":                                      `"legal" needs a move such as R--a8 at position 7`,
+		`"a" ~~ "("`:                                   `the regular expression "(" is not valid`,
+		`settag("White" "x")`:                          `"settag" cannot change the tag "White"`,
+		`settag("My Tag" "x")`:                         `the name of a tag can have only letters, digits, and _, not "My Tag" at position 8`,
+		`settag("Mark$" "x")`:                          `the name of a tag can have only letters, digits, and _, not "Mark$" at position 8`,
+		`settag("" "x")`:                               "expected a tag in quotes",
+		"x=1 persistent x=2":                           `"persistent" must come before the first use of the variable "x"`,
+		"dictionary D not D[1] D[1]=2 D[2]=K":          `the dictionary "D" needs a number here, not a set of squares`,
+		"dictionary D D[1]=2 D[2]=K":                   `the dictionary "D" needs a number here, not a set of squares`,
+		"cql(foo) wtm":                                 `unknown parameter "foo" in the header at position 5`,
+		"cql(matchcount 5 2) wtm":                      "the range 5 2 ends before it starts at position 16",
+		`readfile "games.txt"`:                         `pgn-extract does not support the filter "readfile" at position 1`,
+		"path -- {1001}":                               "a path cannot repeat a part more than 1000 times",
+		"line 3 check --> mate":                        `expected "-->" or "<--", got "check" at position 8`,
+		"line 3 4 5 --> mate":                          `expected "-->" or "<--", got "5" at position 10`,
+		"line check":                                   `expected "-->" or "<--", got "check" at position 6`,
+		`fen "8/8/8/8"`:                                `"8/8/8/8" does not describe the squares of a board as FEN does`,
+		"between(K)":                                   `"between" takes 2 or more sets of squares, got 1`,
+		"lca(K k)":                                     `"lca" takes two positions, such as lca(parent currentposition)`,
 	})
 }

@@ -71,7 +71,7 @@ type scope struct {
 type parser struct {
 	lex   lexer
 	tok   token
-	last  int // the offset after the token before tok
+	last  int // the offset where the text before tok ends
 	query *Query
 
 	names     scope
@@ -163,6 +163,12 @@ func (p *parser) advance() {
 func (p *parser) reset(offset int) {
 	p.lex.offset = offset
 	p.advance()
+	p.last = offset
+}
+
+// textFrom returns the text from a token up to the current one, such as a complete filter.
+func (p *parser) textFrom(start token) string {
+	return strings.TrimSpace(p.lex.text[start.pos:p.last])
 }
 
 // fail reports a problem at a token.
@@ -308,7 +314,7 @@ func (p *parser) require(start token, n *node, kinds ...valueKind) {
 			return
 		}
 	}
-	p.fail(start, "expected %s, but %q is %s", kindNames(kinds), p.lex.text[start.pos:p.last], n.kind)
+	p.fail(start, "expected %s, but %q is %s", kindNames(kinds), p.textFrom(start), n.kind)
 }
 
 // kindNames returns a text such as "a number, a set of squares or a text".
@@ -326,14 +332,18 @@ func kindNames(kinds []valueKind) string {
 	return text
 }
 
-// filter parses a filter and the operators after it that have at least the given level.
-func (p *parser) filter(level int) *node {
+// nest adds one level of nesting. The caller must call the result at the end of the level.
+func (p *parser) nest() (leave func()) {
 	p.depth++
-	defer func() { p.depth-- }()
 	if p.depth > maxNestingDepth {
 		p.fail(p.tok, "the nesting of the filters exceeds %d levels", maxNestingDepth)
 	}
+	return func() { p.depth-- }
+}
 
+// filter parses a filter and the operators after it that have at least the given level.
+func (p *parser) filter(level int) *node {
+	defer p.nest()()
 	start := p.tok
 	return p.operators(start, p.primary(), level)
 }
@@ -350,7 +360,7 @@ func (p *parser) operators(start token, n *node, level int) *node {
 		}
 		if operator.kinds != nil && !slices.Contains(operator.kinds, n.kind) {
 			if p.refused.symbol.pos != p.tok.pos || p.refused.needed == nil {
-				p.refused = refusal{p.tok, p.lex.text[start.pos:p.last], n.kind, operator.kinds}
+				p.refused = refusal{p.tok, p.textFrom(start), n.kind, operator.kinds}
 			}
 			return n
 		}

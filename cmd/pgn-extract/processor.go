@@ -68,7 +68,13 @@ type ProcessingContext struct {
 	variationMatcher *matching.VariationMatcher
 	materialMatcher  *matching.MaterialMatcher
 	ecoSplitWriter   *ECOSplitWriter
-	unsorted         []worker.ProcessResult // the games that a query with "sort" found
+	unsorted         []foundGame // the games that a query with "sort" found
+}
+
+// foundGame is a game that the program writes after it has read all input files.
+type foundGame struct {
+	worker.ProcessResult
+	inputFile string
 }
 
 // SplitWriter handles writing to multiple output files.
@@ -551,7 +557,7 @@ func consumeResult(result worker.ProcessResult, ctx *ProcessingContext) (int, in
 	}
 
 	if ctx.query != nil && ctx.query.Sorts() {
-		ctx.unsorted = append(ctx.unsorted, result)
+		ctx.unsorted = append(ctx.unsorted, foundGame{result, ctx.cfg.CurrentInputFile})
 		return 0, 0
 	}
 	return handleGameOutput(game, result.Board, ctx)
@@ -560,12 +566,13 @@ func consumeResult(result worker.ProcessResult, ctx *ProcessingContext) (int, in
 // outputSortedGames writes the games of a query with "sort", the best ones first.
 // Returns (output count, duplicate count).
 func outputSortedGames(ctx *ProcessingContext) (outputCount, duplicateCount int) {
-	slices.SortStableFunc(ctx.unsorted, func(a, b worker.ProcessResult) int { return ctx.query.Compare(a.Query, b.Query) })
-	for _, result := range ctx.unsorted {
+	slices.SortStableFunc(ctx.unsorted, func(a, b foundGame) int { return ctx.query.Compare(a.Query, b.Query) })
+	for _, found := range ctx.unsorted {
 		if stopRequested() {
 			break
 		}
-		out, dup := handleGameOutput(result.Game, result.Board, ctx)
+		ctx.cfg.CurrentInputFile = found.inputFile
+		out, dup := handleGameOutput(found.Game, found.Board, ctx)
 		outputCount += out
 		duplicateCount += dup
 	}

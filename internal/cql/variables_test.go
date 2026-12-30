@@ -150,6 +150,9 @@ func TestValuesBetweenGames(t *testing.T) {
 		{"dictionary", `initial dictionary D D[gamenumber]="x" #D == 2`, []bool{false, true, false}},
 		{"local dictionary", `initial local dictionary D D[gamenumber]="x" #D == 1`, []bool{true, true, true}},
 		{"normal variable", "if initial i=0 i+=1 terminal i == 9", []bool{true, true, true}},
+		// The first game matches at its first position, but its other eight positions count too.
+		{"number after a match", "persistent i+=1 {gamenumber == 1 or i == 18}", []bool{true, true, false}},
+		{"dictionary after a match", `dictionary D D[10*gamenumber+ply]="x" {gamenumber == 1 or #D == 18}`, []bool{true, true, false}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

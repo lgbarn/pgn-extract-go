@@ -57,7 +57,7 @@ func (t *gameTree) loadAll(variations bool) {
 
 	// The main line gets the first numbers, and each position a higher one than its parent.
 	id := 0
-	for p := &t.positions[0]; p != nil; p = p.child {
+	for p := &t.positions[0]; p != nil && p.depth == 0; p = p.child {
 		p.id = id
 		id++
 	}
