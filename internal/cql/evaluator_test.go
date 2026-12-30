@@ -286,6 +286,7 @@ func TestEvalComplexQuery(t *testing.T) {
 	}{
 		{"mate", true},
 		{"(and mate wtm)", true},
+		{"(or mate stalemate)", true},
 		{"(and mate (piece q h4))", true},  // Checkmate AND queen on h4
 		{"(and mate (piece q e4))", false}, // Checkmate but queen not on e4
 	}
@@ -600,6 +601,9 @@ func TestEvalCount(t *testing.T) {
 		{"(> (count P) 5)", true},      // More than 5 white pawns
 		{"(< (count P) 3)", false},     // Less than 3 white pawns (false)
 		{"(>= (count [RBN]) 6)", true}, // At least 6 white minor/major pieces
+		{"(>= (count [RBN]) 7)", false},
+		{"(<= (count N) 2)", true},
+		{"(<= (count N) 1)", false},
 	}
 
 	for _, tt := range tests {

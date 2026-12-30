@@ -9,6 +9,7 @@ import (
 type gameTree struct {
 	game      *chess.Game
 	positions []position  // in the order of the game text; their addresses do not change
+	size      int         // the numbers from here on do not belong to a position of the game
 	next      *chess.Move // the main line move that is not in positions yet
 }
 
@@ -19,8 +20,8 @@ var startPosition = newPosition(engine.NewInitialBoard())
 func (t *gameTree) load(game *chess.Game, variations bool) {
 	t.game = game
 	t.next = game.Moves
-	if size := 1 + countMoves(game.Moves, variations); size > cap(t.positions) {
-		t.positions = make([]position, 0, size+size/2)
+	if t.size = 1 + countMoves(game.Moves, variations); t.size > cap(t.positions) {
+		t.positions = make([]position, 0, t.size+t.size/2)
 	}
 	t.positions = t.positions[:1]
 	t.positions[0] = startPosition

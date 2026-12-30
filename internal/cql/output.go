@@ -73,7 +73,7 @@ func init() {
 	})
 	define("removecomment", func(p *parser, _ token) *node {
 		return p.withOutput(p.newNode("removecomment", noValue, always(conditionFilter(func(e *env) bool {
-			e.effects = append(e.effects, effect{kind: removeComments, move: e.pos.source})
+			e.effects = append(e.effects, effect{kind: removeComments, move: e.pos.gameMove()})
 			return true
 		}))))
 	})
@@ -101,7 +101,7 @@ func (p *parser) comment(args []*node) *node {
 	return p.withOutput(p.newNode("comment", noValue, func(c *compiler, n *node) filter {
 		text := c.texts(n.args)
 		return conditionFilter(func(e *env) bool {
-			e.effects = append(e.effects, effect{kind: addComment, move: e.pos.source, text: text(e)})
+			e.effects = append(e.effects, effect{kind: addComment, move: e.pos.gameMove(), text: text(e)})
 			return true
 		})
 	}, args...))

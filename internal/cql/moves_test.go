@@ -1,6 +1,10 @@
 package cql
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/lgbarn/pgn-extract-go/internal/engine"
+)
 
 const (
 	italianGame = "1. e4 e5 2. Nf3 Nc6 3. Bc4 Bc5 4. O-O Nf6 *"
@@ -261,5 +265,73 @@ func TestDiscoveredCheckExample(t *testing.T) {
 		{"{A & ~move to . previous} attacks k ply == 1", true},
 		{"{A & ~move to . previous} attacks k ply == 3", false},
 		{"check ply == 3", true},
+	})
+}
+
+// Official CQL allows only the kind of the move after "legal", such as (o-o).
+func TestFiltersAfterPossibleMoves(t *testing.T) {
+	checkPosition(t, "6rk/6pp/7N/8/8/8/6B1/6K1 w - - 0 1", []matchCase{
+		{"legal N--(mate)", true}, // Nf7
+		{"legal N--f7(mate smotheredmate)", true},
+		{"legal N--g4(mate)", false},
+		{"legal B--(mate)", false},
+		{"countmoves legal --(mate) == 1", true},
+		{"countmoves legal N--(not mate) == 3", true}, // Nf5, Ng4 and Nxg8
+		{"legal N--(ng8)", false},
+		{"legal N[x]r({[Rr]} == [])", true},
+	})
+	checkPosition(t, "7k/P7/8/8/8/8/8/K7 w - - 0 1", []matchCase{
+		{"legal P--=R(check)", true},
+		{"legal P--=N(check)", false},
+		{"countmoves legal P--(check) == 1", true}, // the queen and the rook are one move
+		{"countmoves legal P--(Na8) == 1", true},
+	})
+	checkPosition(t, "4k3/8/8/8/8/8/8/4K2R w K - 0 1", []matchCase{
+		{"legal K--g1(R == f1)", true},
+		{"legal R--f1(o-o to == f1)", true},
+		{"legal --(o-o check)", false},
+	})
+	// The knight is pinned.
+	checkPosition(t, "4k3/4r3/8/8/8/8/4N3/4K3 w - - 0 1", []matchCase{
+		{"legal N--(Nf4)", false},
+		{"pseudolegal N--(Nf4 r->K)", true},
+	})
+}
+
+func TestPossibleMovesAfterPossibleMoves(t *testing.T) {
+	// White mates in two moves: Kf7 Kh7, Rh1.
+	checkPosition(t, "7k/8/5K2/8/8/8/8/R7 w - - 0 1", []matchCase{
+		{"legal --(mate)", false},
+		{"legal K--f7(countmoves legal -- == 1 legal k--h7(legal R--h1(mate)))", true},
+		{"legal --(not stalemate not legal --(not legal --(mate)))", true},
+		{"legal R--(not stalemate not legal --(not legal --(mate)))", false},
+	})
+	checkPosition(t, engine.InitialFEN, []matchCase{
+		// The second search starts from the position before the move, and does not change it.
+		{"legal P--e4(parent: {legal P--d4(Pd4 Pe2)} Pe4 Pd2)", true},
+		{"legal P--e4(legal p--e5(Pe4 pe5) pe7)", true},
+	})
+}
+
+func TestPlaceOfPossibleMoves(t *testing.T) {
+	checkGame(t, italianGame, []matchCase{
+		{"initial legal --(ply == 1 btm parent: initial)", true},
+		{"initial countmoves legal --(terminal variation) == 20", true}, // the game does not go on from there
+		{"initial legal --(child)", false},
+		{"initial legal --(find ply == 2)", false},
+		{"ply == 4 legal --(find <-- all wtm == 3)", true},
+		{"initial legal P--e4(currentposition == position 1)", false}, // equal, but not in the game
+		{"initial legal P--e4({currentposition & position 1} == .)", true},
+		{"initial legal P--(x=currentposition Pa4) x: Pa4", true},
+		{"initial legal P--(x=currentposition Pa3) legal P--(y=currentposition Pa4) x != y x: Pa3 y: Pa4", true},
+		{"initial piece x=Ng1 legal N--(x == h3)", true},
+		{"initial piece x=Ng1 legal N--(x == h3) x == g1", true},
+		{"initial legal --({path --*} == 0)", true},
+		{"initial legal --(path --)", false},
+	})
+	// Nf3 brings back the first position for the second time, Nf6 for the third time.
+	checkGame(t, "1. Nf3 Nf6 2. Ng1 Ng8 3. Nf3 Nf6 4. Ng1 *", []matchCase{
+		{"terminal legal --(repetition == 3)", true},
+		{"terminal legal --(repetition == 4)", false},
 	})
 }

@@ -46,6 +46,8 @@ func TestCommentsInTheOutput(t *testing.T) {
 		{"inside find", `initial find {N&f3 comment "here"}`, "e4 e5 {solid} Nf3 {here} Nc6"},
 		{"inside a target", `initial --(comment "first")`, "e4 {first} e5 {solid} Nf3 Nc6"},
 		{"after a move", `initial move from P comment "first"`, "e4 {first} e5 {solid} Nf3 Nc6"},
+		{"after a possible move", `ply == 2 legal Q--g4(comment(to))`, "e4 e5 {solid} {g4} Nf3 Nc6"},
+		{"after a possible first move", `initial legal P--f4(comment(to))`, "{f4} e4 e5 {solid} Nf3 Nc6"},
 		{"path", "initial path -- /// \"one\"\n-- /// \"two\"\n", "e4 {one} e5 {solid} {two} Nf3 Nc6"},
 		{"path that does not match", "path -- /// \"one\"\n-- check /// \"two\"\n\n or ply == 1", "e4 e5 {solid} Nf3 Nc6"},
 		{"same text twice", `initial comment "a" comment "a"`, "{a} e4 e5 {solid} Nf3 Nc6"},
@@ -54,6 +56,7 @@ func TestCommentsInTheOutput(t *testing.T) {
 		{"matchstring", `cql(matchstring "here") ply == 2 or ply == 4`, "e4 e5 {solid} {here} Nf3 Nc6 {here}"},
 		{"silent", `cql(silent) ply == 1 comment "no"`, "e4 e5 {solid} Nf3 Nc6"},
 		{"title of a path", `initial path title "T" verbose -- --`, "e4 {T: move 1 of 2} e5 {solid} {T: move 2 of 2} Nf3 Nc6"},
+		{"path without a title", "initial path verbose -- --", "e4 {path: move 1 of 2} e5 {solid} {path: move 2 of 2} Nf3 Nc6"},
 		{"piece path", "initial path focus P piecepath --", "{Focus path: Pe2-e4} e4 e5 {solid} Nf3 Nc6"},
 	}
 	for _, tt := range tests {

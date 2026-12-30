@@ -128,6 +128,15 @@ type position struct {
 
 func (p *position) occupied() bitboard { return p.colors[white] | p.colors[black] }
 
+// gameMove returns the last move that led to p, or nil. For a position after a possible
+// move, which is not in the game, it returns the last move of the game before it.
+func (p *position) gameMove() *chess.Move {
+	for p.source == nil && p.parent != nil {
+		p = p.parent
+	}
+	return p.source
+}
+
 // find returns the squares that hold one of the pieces.
 func (p *position) find(pieces pieceSet) bitboard {
 	var found bitboard

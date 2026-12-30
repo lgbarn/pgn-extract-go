@@ -268,6 +268,29 @@ func (e *env) evaluateAfter(child *position, wanted *wantedMoves, evaluate func(
 	return matched
 }
 
+// evaluateAfterPossible evaluates a filter at the position after a move that is not a part
+// of the game. This position has a number that no other one has, and no moves after it.
+func (e *env) evaluateAfterPossible(m *move, wanted *wantedMoves, evaluate func(*env) bool) bool {
+	if e.possible == len(e.spare) {
+		e.spare = append(e.spare, new(position))
+	}
+	p := e.spare[e.possible]
+	*p = *e.pos
+	p.parent, p.child, p.sibling, p.source = e.pos, nil, nil, nil
+	p.depth++
+	p.id = e.tree.size + e.possible
+	if e.query.storesPositions {
+		e.tree.size++
+		e.spare[e.possible] = new(position) // a variable can still use p after this function
+	}
+	p.play(m)
+
+	e.possible++
+	matched := e.evaluateAfter(p, wanted, evaluate)
+	e.possible--
+	return matched
+}
+
 // dashArgument parses the move after a filter such as "legal".
 func (p *parser) dashArgument(tok token) *node {
 	start := p.tok
@@ -278,14 +301,10 @@ func (p *parser) dashArgument(tok token) *node {
 	return n
 }
 
-// possibleMove parses the argument of "legal" or "pseudolegal". Only the kind of the
-// move can follow it in parentheses.
+// possibleMove parses the argument of "legal" or "pseudolegal". In official CQL, only the
+// kind of the move can follow it in parentheses. Here, all filters can.
 func (p *parser) possibleMove(tok token, inCheck bool) *node {
-	start := p.tok
 	dash := p.dashArgument(tok)
-	if target := dash.args[dashTarget]; target != nil && moveNames[target.name] == nil {
-		p.fail(start, "after %q, the parentheses can contain only o-o, o-o-o, castle or enpassant", tok.text)
-	}
 	n := p.newNode("legal", noValue, func(c *compiler, n *node) filter {
 		moves := c.possibleMoves(n)
 		return conditionFilter(func(e *env) bool {
@@ -305,8 +324,13 @@ func (c *compiler) possibleMoves(n *node) func(*env) func(yield func(*move) bool
 	dash := n.args[0]
 	test, inCheck := c.moveTest(dash), n.option
 	isKind := func(*move) bool { return true }
-	if target := dash.args[dashTarget]; target != nil {
-		isKind = moveNames[target.name]
+	var target func(*env) bool
+	if arg := dash.args[dashTarget]; arg != nil {
+		if kind := moveNames[arg.name]; kind != nil {
+			isKind = kind
+		} else {
+			target = c.compile(arg).match
+		}
 	}
 	return func(e *env) func(yield func(*move) bool) {
 		return func(yield func(*move) bool) {
@@ -320,6 +344,9 @@ func (c *compiler) possibleMoves(n *node) func(*env) func(yield func(*move) bool
 					return true
 				}
 				if m.promotion != empty && last.promotion != empty && m.from == last.from && m.to == last.to {
+					return true
+				}
+				if target != nil && !e.evaluateAfterPossible(&m, &wanted, target) {
 					return true
 				}
 				last = m

@@ -814,7 +814,7 @@ func (r *pathRun) finish(p *position) bool {
 // annotate adds the comments that the words "verbose" and "piecepath" ask for.
 func (r *pathRun) annotate() {
 	comment := func(p *position, text string) {
-		r.e.effects = append(r.e.effects, effect{kind: addComment, move: p.source, text: strings.TrimSpace(r.title + text)})
+		r.e.effects = append(r.e.effects, effect{kind: addComment, move: p.gameMove(), text: strings.TrimSpace(r.title + text)})
 	}
 	if r.piecePath {
 		var routes []string
@@ -838,8 +838,12 @@ func (r *pathRun) annotate() {
 		comment(r.start, " Focus path: "+strings.Join(routes, " "))
 	}
 	if r.verbose {
+		name := ": move "
+		if r.title == "" {
+			name = "path: move "
+		}
 		for i, p := range r.best.route {
-			comment(p, ": move "+strconv.Itoa(i+1)+" of "+strconv.Itoa(len(r.best.route)))
+			comment(p, name+strconv.Itoa(i+1)+" of "+strconv.Itoa(len(r.best.route)))
 		}
 	}
 }

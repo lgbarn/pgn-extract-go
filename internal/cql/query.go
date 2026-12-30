@@ -23,6 +23,8 @@ type Query struct {
 	body     func(*env) bool
 	complete bool // look at all positions, because the query has other results than a match
 
+	storesPositions bool // in variables, dictionaries, or lists of the paths
+
 	pool   sync.Pool // of *env
 	shared *env      // keeps the variables that hold their values between games
 }
@@ -66,6 +68,8 @@ type env struct {
 	found    textMatch
 	moved    movedSquares // what "from" and "to" are in the target of a move
 	next     *position    // the next position of the line that a "line" filter looks at
+	spare    []*position  // for the positions after possible moves, one for each move inside another
+	possible int          // how many of them are in use
 	path     pathStatus
 	covered  []map[*position]*position // by "nestban" filter: the starts of the paths through a position
 	seen     [][]int                   // by split of a path: the last search that came there, by position
@@ -96,6 +100,9 @@ func (q *Query) compile(body *node, p *parser) {
 		q.sorts = append(q.sorts, q.options.sorted)
 	}
 	q.complete = p.output || len(q.sorts) > 0 || q.options.matches != interval{1, math.MaxInt} || q.options.matchString != ""
+	q.storesPositions = q.nestBans > 0 || slices.ContainsFunc(q.variables, func(v *variable) bool {
+		return v.kind == positionValue || v.dictionary != nil && (v.dictionary.key == positionValue || v.dictionary.value == positionValue)
+	})
 	if p.keeps {
 		q.shared = q.newEnv()
 	}
