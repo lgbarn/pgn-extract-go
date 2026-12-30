@@ -128,9 +128,12 @@ var (
 	variationFile = flag.String("v", "", "File with move sequences to match from the first move, in any move order (see -P and -vanywhere)")
 
 	// Material matching
-	materialMatch      = flag.String("z", "", "Material balance to match (e.g., 'QR:qrr')")
-	materialMatchExact = flag.String("y", "", "Exact material balance to match")
-	pieceCount         = flag.Int("piececount", 0, "Match games reaching exactly N pieces on board")
+	materialMatch        = listFlag("z", "Match positions with at least this `material`, such as QR:qrr (repeat the option for more material). A file has descriptions as in -materialz")
+	materialMatchExact   = listFlag("y", "Match positions with exactly this `material`, such as QR:qrr (repeat the option for more material). A file has descriptions as in -materialy")
+	materialForWhite     = listFlag("materialy", "Match positions with this `material`: first the white pieces and then the black pieces, such as \"QR2P+ QB1N1P=\" (repeat the option for more material)")
+	materialForEachColor = listFlag("materialz", "Match positions with this `material` as in -materialy, also with exchanged colors (repeat the option for more material)")
+	addMatchTag          = flag.Bool("addmatchtag", false, "Add a MaterialMatch tag with the side that has the first pieces of the material: White or Black")
+	pieceCount           = flag.Int("piececount", 0, "Match games reaching exactly N pieces on board")
 
 	// Variation matching options
 	varAnywhere   = flag.Bool("vanywhere", false, "Match -v move sequences at any point in the game")

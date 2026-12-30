@@ -9,18 +9,32 @@ import (
 	"strings"
 
 	"github.com/lgbarn/pgn-extract-go/internal/chess"
+	"github.com/lgbarn/pgn-extract-go/internal/engine"
 	"github.com/lgbarn/pgn-extract-go/internal/parser"
 	"github.com/lgbarn/pgn-extract-go/internal/processing"
 )
 
-// VariationMatcher matches games against move sequences.
+// VariationMatcher matches games against lines of moves.
 type VariationMatcher struct {
-	// Textual move sequences to match
-	moveSequences [][]string
-	// If true, match move sequences anywhere in the game (not just from the beginning)
+	lines []moveLine
+	// If true, match the lines anywhere in the game (not just from the beginning)
 	matchAnywhere bool
-	// If true, match the moves only in the order of the sequence
+	// If true, match the moves only in the order of the line
 	exactOrder bool
+}
+
+// moveLine has a place for each half-move of a line.
+type moveLine []linePlace
+
+// linePlace has the moves that a game can have at one half-move, or the moves that it must
+// not have. A place without moves permits every move.
+type linePlace struct {
+	moves      []string // in SAN, without a check symbol
+	isExcluded bool
+}
+
+func (p linePlace) permits(move string) bool {
+	return len(p.moves) == 0 || slices.Contains(p.moves, move) != p.isExcluded
 }
 
 // NewVariationMatcher creates a new variation matcher.
@@ -28,10 +42,9 @@ func NewVariationMatcher() *VariationMatcher {
 	return &VariationMatcher{}
 }
 
-// LoadFromFile loads move sequences from a file.
-// Each line is a move sequence like: "1. e4 e5 2. Nf3"
+// LoadFromFile loads lines of moves from a file, which has one on each line.
 func (vm *VariationMatcher) LoadFromFile(filename string) error {
-	file, err := os.Open(filename) //nolint:gosec // G304: CLI tool opens user-specified files
+	file, err := os.Open(filename) // #nosec G304 -- the user names the file
 	if err != nil {
 		return err
 	}
@@ -40,69 +53,99 @@ func (vm *VariationMatcher) LoadFromFile(filename string) error {
 	scanner := bufio.NewScanner(file)
 	for lineNum := 1; scanner.Scan(); lineNum++ {
 		line := strings.TrimSpace(scanner.Text())
-		if line == "" || strings.HasPrefix(line, "#") {
+		if IsComment(line) {
 			continue
 		}
-
-		// Parse move sequence
-		moves := parseMoveSequence(line)
-		if err := convertToSAN(moves); err != nil {
+		if err := vm.AddLine(line); err != nil {
 			return fmt.Errorf("line %d: %w", lineNum, err)
-		}
-		if len(moves) > 0 {
-			vm.moveSequences = append(vm.moveSequences, moves)
 		}
 	}
 
 	return scanner.Err()
 }
 
-// convertToSAN changes the moves to SAN, because the moves of the games are in SAN. The
-// conversion needs the position, so it works only for a line from the start position.
-func convertToSAN(moves []string) error {
-	game := chess.NewGame()
-	for _, text := range moves {
-		move := parser.DecodeMove(normalizeMove(text))
-		if move.Class == chess.UnknownMove {
-			return fmt.Errorf("%q is not a move", text)
+// AddLine adds a line of moves, such as "1. e4 c5 2. Nf3|c3 *". In place of a move, a line can
+// have * for any move, several moves with | between them, or ! before the moves that a game
+// must not have.
+func (vm *VariationMatcher) AddLine(text string) error {
+	var line moveLine
+	board := engine.NewInitialBoard() // nil if the position before the next place is not known
+	notSAN := "and the line is not legal from the start position"
+	for _, field := range parseMoveSequence(text) {
+		place, move, err := parsePlace(field, board)
+		if err != nil {
+			return err
 		}
-		game.AppendMove(move)
+		if slices.ContainsFunc(place.moves, isNotSAN) {
+			return fmt.Errorf("%q is not in SAN, %s", field, notSAN)
+		}
+		line = append(line, place)
+		if len(place.moves) != 1 || place.isExcluded {
+			notSAN = "which is necessary after *, ! or different moves"
+		}
+		if move == nil || !engine.ApplyMove(board, move) {
+			board = nil
+		}
 	}
-	processing.ConvertToSAN(game)
-	for i, move := 0, game.Moves; move != nil; i, move = i+1, move.Next {
-		if !processing.IsSAN(move.Text) {
-			return fmt.Errorf("%q is not in SAN, and the line is not legal from the start position", moves[i])
-		}
-		moves[i] = move.Text
+	if len(line) > 0 {
+		vm.lines = append(vm.lines, line)
 	}
 	return nil
 }
 
-// AddMoveSequence adds a move sequence to match.
-func (vm *VariationMatcher) AddMoveSequence(moves []string) {
-	vm.moveSequences = append(vm.moveSequences, moves)
+var withoutParentheses = strings.NewReplacer("(", "", ")", "")
+
+// parsePlace returns the place for a text such as Nf3, Nf3|c3, !Nf3 or *. It converts the moves
+// to SAN if they are legal, because the moves of the games are in SAN. It also returns the
+// move to the next position, or nil if that position is not known.
+func parsePlace(text string, board *chess.Board) (linePlace, *chess.Move, error) {
+	var place linePlace
+	if text == "*" {
+		return place, nil, nil
+	}
+	moves, isExcluded := strings.CutPrefix(withoutParentheses.Replace(text), "!")
+	place.isExcluded = isExcluded
+	var legalMove *chess.Move
+	for alternative := range strings.SplitSeq(moves, "|") {
+		move := parser.DecodeMove(normalizeMove(alternative))
+		if move.Class == chess.UnknownMove {
+			return place, nil, fmt.Errorf("%q is not a move", text)
+		}
+		san := move.Text
+		if board != nil && engine.IsLegalMove(board, move) {
+			san = engine.SAN(board, move)
+			legalMove = move
+		}
+		if san = normalizeMove(san); !slices.Contains(place.moves, san) {
+			place.moves = append(place.moves, san)
+		}
+	}
+	if isExcluded || len(place.moves) > 1 {
+		return place, nil, nil
+	}
+	return place, legalMove, nil
 }
 
-// MatchGame checks if a game contains any of the move sequences.
+func isNotSAN(move string) bool {
+	return !processing.IsSAN(move)
+}
+
+// MatchGame reports whether a game has one of the lines. Without lines, all games match.
 func (vm *VariationMatcher) MatchGame(game *chess.Game) bool {
-	for _, seq := range vm.moveSequences {
-		if vm.matchMoveSequence(game, seq) {
+	for _, line := range vm.lines {
+		if vm.matchLine(game, line) {
 			return true
 		}
 	}
 
-	return len(vm.moveSequences) == 0
+	return len(vm.lines) == 0
 }
 
-// matchMoveSequence checks if the game starts with the move sequence, or contains
-// it at any point when matchAnywhere is set.
-func (vm *VariationMatcher) matchMoveSequence(game *chess.Game, seq []string) bool {
-	if len(seq) == 0 {
-		return true
-	}
-
+// matchLine reports whether the game starts with the line, or has it at any point when
+// matchAnywhere is set.
+func (vm *VariationMatcher) matchLine(game *chess.Game, line moveLine) bool {
 	for move := game.Moves; move != nil; move = move.Next {
-		if vm.startsWithSequence(move, seq) {
+		if vm.startsWithLine(move, line) {
 			return true
 		}
 		if !vm.matchAnywhere {
@@ -113,26 +156,65 @@ func (vm *VariationMatcher) matchMoveSequence(game *chess.Game, seq []string) bo
 	return false
 }
 
-// startsWithSequence reports whether the moves from move onward start with the moves of seq.
-// Each side can make its moves in any order, unless exactOrder is set.
-func (vm *VariationMatcher) startsWithSequence(move *chess.Move, seq []string) bool {
-	left := slices.Clone(seq) // the elements from ply onward are not found yet
-	for ply := range left {
+// startsWithLine reports whether the moves from move onward start with the line. Each side can
+// make its moves in any order, unless exactOrder is set.
+func (vm *VariationMatcher) startsWithLine(move *chess.Move, line moveLine) bool {
+	var made []string
+	for ply := range line {
 		if move == nil {
 			return false
 		}
 		text := normalizeMove(move.Text)
-		found := ply
-		for !vm.exactOrder && found+2 < len(left) && normalizeMove(left[found]) != text {
-			found += 2 // the next move of the same side
-		}
-		if normalizeMove(left[found]) != text {
+		if vm.exactOrder && !line[ply].permits(text) || !vm.exactOrder && !line.permitsSomewhere(ply, text) {
 			return false
 		}
-		left[ply], left[found] = left[found], left[ply]
+		made = append(made, text)
 		move = move.Next
 	}
+	if vm.exactOrder {
+		return true
+	}
+
+	owners := make([]int, len(line)) // the half-move that each place is for, counted from 1
+	seen := make([]bool, len(line))
+	for ply := range made {
+		clear(seen)
+		if !line.findPlace(ply, made, owners, seen) {
+			return false
+		}
+	}
 	return true
+}
+
+// permitsSomewhere reports whether a side can make a move at one of its places in the line. A
+// move that the side must not make at one place is not permitted at its other places.
+func (line moveLine) permitsSomewhere(ply int, move string) bool {
+	found := false
+	for i := ply % 2; i < len(line); i += 2 {
+		switch {
+		case line[i].permits(move):
+			found = true
+		case line[i].isExcluded:
+			return false
+		}
+	}
+	return found
+}
+
+// findPlace gives a half-move its own place in the line. It moves other half-moves to other
+// places if that is necessary.
+func (line moveLine) findPlace(ply int, made []string, owners []int, seen []bool) bool {
+	for i := ply % 2; i < len(line); i += 2 {
+		if seen[i] || !line[i].permits(made[ply]) {
+			continue
+		}
+		seen[i] = true
+		if owners[i] == 0 || line.findPlace(owners[i]-1, made, owners, seen) {
+			owners[i] = ply + 1
+			return true
+		}
+	}
+	return false
 }
 
 // parseMoveSequence parses a line of moves into individual move texts.
@@ -160,15 +242,15 @@ func normalizeMove(text string) string {
 
 // HasCriteria returns true if any matching criteria are set.
 func (vm *VariationMatcher) HasCriteria() bool {
-	return len(vm.moveSequences) > 0
+	return len(vm.lines) > 0
 }
 
-// SetMatchAnywhere enables matching move sequences anywhere in the game.
+// SetMatchAnywhere enables matching lines anywhere in the game.
 func (vm *VariationMatcher) SetMatchAnywhere(anywhere bool) {
 	vm.matchAnywhere = anywhere
 }
 
-// SetExactOrder makes move sequences match only in their own move order.
+// SetExactOrder makes lines match only in their own move order.
 func (vm *VariationMatcher) SetExactOrder(exact bool) {
 	vm.exactOrder = exact
 }

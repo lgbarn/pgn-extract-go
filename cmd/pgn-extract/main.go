@@ -90,11 +90,7 @@ func main() {
 		cfg.Output.TagRoster = roster
 	}
 
-	// Set up logging and output files
 	setupLogFile(cfg)
-	setupOutputFile(cfg)
-	cfg.Duplicate.DuplicateFile = openGameFile(*duplicateFile, "duplicate file", cfg)
-	cfg.NonMatchingFile = openGameFile(*nonMatchingFile, "file for the games that don't match", cfg)
 
 	// Create duplicate detector and load check file if needed
 	detector := setupDuplicateDetector(cfg)
@@ -113,6 +109,12 @@ func main() {
 
 	// Parse CQL query
 	cqlNode := parseCQLQuery()
+
+	// Open the output files last, because this empties existing files. An error in a filter
+	// must not do that.
+	setupOutputFile(cfg)
+	cfg.Duplicate.DuplicateFile = openGameFile(*duplicateFile, "duplicate file", cfg)
+	cfg.NonMatchingFile = openGameFile(*nonMatchingFile, "file for the games that don't match", cfg)
 
 	// Set up output splitting
 	var splitWriter *SplitWriter
@@ -226,12 +228,6 @@ func validateFlags() error {
 	}
 	if *jsonOutput && *appendOutput {
 		return errors.New("-a cannot be used with -J, because a JSON file holds one document")
-	}
-	if err := matching.ValidateMaterialPattern(*materialMatch); err != nil {
-		return fmt.Errorf("invalid -z: %w", err)
-	}
-	if err := matching.ValidateMaterialPattern(*materialMatchExact); err != nil {
-		return fmt.Errorf("invalid -y: %w", err)
 	}
 	if *splitGames > 0 && !splitPatternRegex.MatchString(*splitPattern) {
 		return fmt.Errorf("invalid -splitpattern %q: use one %%d for the number, and optionally %%s before it for the base name", *splitPattern)
@@ -359,7 +355,13 @@ func recordInputFiles(files []string) {
 			gameInputs = append(gameInputs, info)
 		}
 	}
-	for _, filename := range []string{*argsFile, *fileListFile, *checkFile, *ecoFile, *rosterFile, *tagFile, *variationFile, *positionFile, *cqlFile} {
+	optionFiles := []string{*argsFile, *fileListFile, *checkFile, *ecoFile, *rosterFile, *tagFile, *variationFile, *positionFile, *cqlFile}
+	for _, material := range slices.Concat(*materialMatch, *materialMatchExact) {
+		if isMaterialFile(material) {
+			optionFiles = append(optionFiles, material)
+		}
+	}
+	for _, filename := range optionFiles {
 		if info, err := os.Stat(filename); err == nil {
 			optionInputs = append(optionInputs, info)
 		}
@@ -529,24 +531,26 @@ func setupGameFilter() *matching.GameFilter {
 	return filter
 }
 
+// addValues calls add for each value of an option that is not empty. An error names the option.
+func addValues(option string, values []string, add func(string) error) error {
+	for _, value := range values {
+		if value == "" {
+			continue
+		}
+		if err := add(value); err != nil {
+			return fmt.Errorf("%s %w", option, err)
+		}
+	}
+	return nil
+}
+
 // addPositionFilters adds the positions of the options to the positions of the tag file. A
 // game must have one of all these positions.
 func addPositionFilters(filter *matching.GameFilter) error {
-	add := func(option string, values []string, addValue func(string) error) error {
-		for _, value := range values {
-			if value == "" {
-				continue
-			}
-			if err := addValue(value); err != nil {
-				return fmt.Errorf("%s %w", option, err)
-			}
-		}
-		return nil
-	}
 	err := errors.Join(
-		add("-Tf", *fenFilter, filter.AddFENFilter),
-		add("-fenpatterni", *invertedFENFilter, func(fen string) error { return filter.AddPatternFilter(fen, true) }),
-		add("-H", *positionHashFilter, filter.PositionMatcher.AddHashCode),
+		addValues("-Tf", *fenFilter, filter.AddFENFilter),
+		addValues("-fenpatterni", *invertedFENFilter, func(fen string) error { return filter.AddPatternFilter(fen, true) }),
+		addValues("-H", *positionHashFilter, filter.PositionMatcher.AddHashCode),
 	)
 	if err != nil {
 		return err
@@ -591,15 +595,45 @@ func loadVariationMatcher() *matching.VariationMatcher {
 	return matcher
 }
 
-// loadMaterialMatcher creates a material matcher if specified.
+// loadMaterialMatcher returns the material of the options, or nil without them. A position
+// must have the material of one of them.
 func loadMaterialMatcher() *matching.MaterialMatcher {
-	if *materialMatchExact != "" {
-		return matching.NewMaterialMatcher(*materialMatchExact, true)
+	matcher := matching.NewMaterialMatcher()
+	addPatternOrFile := func(exact bool) func(string) error {
+		return func(value string) error {
+			if !isMaterialFile(value) {
+				return matcher.AddPattern(value, exact)
+			}
+			if err := matcher.LoadFile(value, !exact); err != nil {
+				return fmt.Errorf("file %s: %w", value, err)
+			}
+			return nil
+		}
 	}
-	if *materialMatch != "" {
-		return matching.NewMaterialMatcher(*materialMatch, false)
+	err := errors.Join(
+		addValues("-z", *materialMatch, addPatternOrFile(false)),
+		addValues("-y", *materialMatchExact, addPatternOrFile(true)),
+		addValues("-materialy", *materialForWhite, func(text string) error { return matcher.AddDescription(text, false) }),
+		addValues("-materialz", *materialForEachColor, func(text string) error { return matcher.AddDescription(text, true) }),
+	)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
+		os.Exit(1)
 	}
-	return nil
+	if !matcher.HasCriteria() {
+		return nil
+	}
+	return matcher
+}
+
+// isMaterialFile reports whether the value of -y or -z names a file with material
+// descriptions, as in the C version, and is not a pattern such as QR:qrr.
+func isMaterialFile(value string) bool {
+	if matching.ValidateMaterialPattern(value) == nil {
+		return false
+	}
+	_, err := os.Stat(value)
+	return err == nil
 }
 
 // parseCQLQuery parses the CQL query from file or command line.

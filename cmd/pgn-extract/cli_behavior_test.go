@@ -360,7 +360,14 @@ func TestCriteriaFileErrorsNameTheLine(t *testing.T) {
 		{"position file line without moves", "-x", `1. *`, `line 2: "1. *" has no moves`},
 		{"other text in a position file", "-x", `hello`, `line 2: "hello" is not a legal first move`},
 		{"FEN with 7 ranks in a position file", "-x", `rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP w`, `line 2: pattern "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP" has 7 ranks instead of 8`},
-		{"wildcard in a variation file", "-v", `e4 c5 *`, `line 2: "*" is not a move`},
+		{"wildcard as an alternative", "-v", `e4 *|c5`, `line 2: "*|c5" is not a move`},
+		{"alternative without a move", "-v", `e4 c5|`, `line 2: "c5|" is not a move`},
+		{"exclamation mark without a move", "-v", `e4 !`, `line 2: "!" is not a move`},
+		{"exclamation mark with a wildcard", "-v", `e4 !*`, `line 2: "!*" is not a move`},
+		{"result in a variation file", "-v", `e4 1-0`, `line 2: "1-0" is not a move`},
+		{"UCI move after a wildcard", "-v", `* e7e5`, `line 2: "e7e5" is not in SAN, which is necessary after *, ! or different moves`},
+		{"UCI move after different moves", "-v", `e4|d4 e7e5`, `line 2: "e7e5" is not in SAN, which is necessary after *, ! or different moves`},
+		{"UCI move after an excluded move", "-v", `!e4 e7e5`, `line 2: "e7e5" is not in SAN, which is necessary after *, ! or different moves`},
 		{"UCI move that is illegal", "-v", `e4 e5 f1c5`, `line 2: "f1c5" is not in SAN, and the line is not legal from the start position`},
 	}
 	for _, tt := range tests {

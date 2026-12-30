@@ -222,7 +222,7 @@ func TestPositionMatcher(t *testing.T) {
 func TestGameMatcherInterface(t *testing.T) {
 	// Verify all matchers implement the interface
 	var _ GameMatcher = NewGameFilter()
-	var _ GameMatcher = NewMaterialMatcher("Q:q", false)
+	var _ GameMatcher = NewMaterialMatcher()
 	var _ GameMatcher = NewVariationMatcher()
 }
 

@@ -21,7 +21,7 @@ pgn-extract-go is a complete rewrite of David J. Barnes' pgn-extract tool from C
 - Filter by ECO code prefix
 - Filter by game result
 - Filter by FEN position
-- Material balance matching (exact or minimum)
+- Material balance matching (exact, minimum, or with ranges)
 - Move sequence/variation matching
 - Game feature detection (checkmate, stalemate, fifty-move rule, repetition, underpromotion)
 - Rating-based filters (higher/lower rated winner)
@@ -218,7 +218,9 @@ These are the most important options. The [guide](docs/README.md#command-referen
 |------|-------------|
 | `-z pattern` | Minimum material that a position must have (e.g., 'QR:qrr') |
 | `-y pattern` | Exact material that a position must have (kings are optional in the pattern) |
-| `-v file` | File with move sequences to match from the first move, in any move order |
+| `--materialz text` | Material with ranges for the two sides, in any color, such as `"RP* RP*"` for rook endgames |
+| `--materialy text` | Same as `--materialz`, but the first pieces are the white ones |
+| `-v file` | File with move sequences to match from the first move, in any move order. `*` is any move, `Nf3\|c3` one of two moves, and `!Nf3` any other move |
 | `-P` | Match the `-v` move sequences only in the given move order |
 | `--vanywhere` | Match the `-v` move sequences at any point in the game |
 | `-x file` | File with positions to match: a FEN, or the moves to the position |
@@ -352,6 +354,9 @@ pgn-extract -z "QQ" games.pgn
 
 # Find queen vs rook+bishop endgames without pawns
 pgn-extract -y "Q:rb" games.pgn
+
+# Find rook endgames with any number of pawns
+pgn-extract --materialz "RP* RP*" games.pgn
 ```
 
 ## Output Formats

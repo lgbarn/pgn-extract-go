@@ -724,7 +724,42 @@ Material patterns use `WhitePieces:BlackPieces` format:
 - Use uppercase for White, lowercase for Black
 - Repeat letters for multiple pieces: `RR` = two rooks
 - Kings are optional: `-y "R:r"` and `-y "KR:kr"` are the same
-- The program rejects other characters
+- The program rejects other characters, unless the text is the name of a file with [material descriptions](#material-descriptions)
+
+### Material Descriptions
+
+`--materialz` accepts ranges, comparisons and both colors, in the notation of the C version. A description has two groups of pieces. White or Black has the first group, and the other side has the second group:
+
+```bash
+# Rook endgames: each side has one rook and any number of pawns
+pgn-extract --materialz "RP* RP*" games.pgn
+
+# A queen against two rooks, and each side has pawns
+pgn-extract --materialz "QP+ R2P+" games.pgn
+
+# One side has a rook and pawns for two bishops or knights
+pgn-extract --materialz "Q*R+L*P+ Q=R1<=L2>=P1<" games.pgn
+```
+
+Each piece is a letter: `K`, `Q`, `R`, `B`, `N`, `P`, or `L` for a bishop or a knight. A digit and a sign can follow it:
+
+| Text | Number of pieces |
+|------|------------------|
+| `P` | Exactly one |
+| `P2` | Exactly two |
+| `P2+`, `P2-` | At least two, at most two |
+| `P*`, `P+`, `P?` | Any number, at least one, at most one |
+| `P=`, `P#` | The same number as the other side, another number |
+| `P2>`, `P2<` | At least two more than the other side, at least two less |
+| `P2>=`, `P2<=` | Exactly two more than the other side, exactly two less |
+
+- A side has none of the pieces that its group does not name. Without a second group, the other side has only a king.
+- The last two rows also work without the digit. It is then 1.
+- The material must last for two half-moves, so a position in the middle of an exchange does not match. A number before the pieces changes this: `"0 RP* RP*"` accepts every position, and `"10 RP* RP*"` needs ten half-moves.
+- `--materialy` reads the same notation, but the first group is always for White.
+- `-z file` and `-y file` read descriptions from a file, with one on each line. `-z` handles them like `--materialz`, and `-y` like `--materialy`. A line that starts with `%` or `#` is a comment.
+- `-z`, `-y`, `--materialz` and `--materialy` can occur more than once. A game must have one of all these materials.
+- `--markmatches` adds a comment at the position, and `--addmatchtag` adds the tag `MaterialMatch` with the side that has the first group: `White` or `Black`.
 
 ---
 
@@ -747,6 +782,23 @@ pgn-extract -v italian.txt games.pgn
 A sequence must start at the first move of the game. Add `--vanywhere` to match it at any point in the game.
 
 The move order does not matter: each side must make its moves of the sequence, but it can make them in any order. For example, `1. d4 Nf6 2. c4` also finds games that start with `1. c4 Nf6 2. d4`. Add `-P` to match only the given order. The program compares the text of the moves, so `Nd2` and `Nbd2` are different moves.
+
+A sequence can also have these texts in place of a move:
+
+| Text | Meaning |
+|------|---------|
+| `*` | Any move |
+| `Nf3\|c3` | One of these moves |
+| `!Nf3` | Any other move |
+| `!Nf3\|c3` | None of these moves |
+
+```bash
+# Sicilian games without 2. Nf3 and 2. Nc3
+echo "1. e4 c5 2. !Nf3|Nc3" > other.txt
+pgn-extract -v other.txt games.pgn
+```
+
+Without `-P`, the side must not make a move after `!` at any of its moves in the length of the sequence. The moves can be in SAN, UCI or long algebraic notation. After one of these texts, only SAN is possible. A line that starts with `%` or `#` is a comment.
 
 ### Position Matching
 
@@ -1153,8 +1205,11 @@ If a game loses its first moves, its `FEN` tag has the new start position.
 
 | Flag | Description |
 |------|-------------|
-| `-z <pattern>` | Minimum material that a position must have (e.g., "QQ:q") |
-| `-y <pattern>` | Exact material match (e.g., "KQR:kqr") |
+| `-z <pattern>` | Minimum material that a position must have (e.g., "QQ:q"), or a file with descriptions as in `--materialz` |
+| `-y <pattern>` | Exact material match (e.g., "KQR:kqr"), or a file with descriptions as in `--materialy` |
+| `--materialz <text>` | Games with this material for the two sides, such as `"RP* RP*"`. See [material descriptions](#material-descriptions) |
+| `--materialy <text>` | Same as `--materialz`, but the first pieces are the white ones |
+| `--addmatchtag` | Add a `MaterialMatch` tag with the side that has the first pieces: `White` or `Black` |
 | `--piececount <n>` | Games with a position that has exactly n pieces, with pawns and kings |
 
 ### Variation Matching

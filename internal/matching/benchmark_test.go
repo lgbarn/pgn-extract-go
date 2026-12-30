@@ -127,18 +127,24 @@ func BenchmarkMaterialMatcher_MatchGame(b *testing.B) {
 	game := getBenchGame()
 
 	b.Run("ExactMatch", func(b *testing.B) {
-		mm := NewMaterialMatcher("KQRRBBNN/kqrrbbnn", true)
+		mm := NewMaterialMatcher()
+		if err := mm.AddPattern("KQRRBBNN:kqrrbbnn", true); err != nil {
+			b.Fatal(err)
+		}
 		b.ResetTimer()
 		for i := 0; i < b.N; i++ {
-			mm.MatchGame(game)
+			mm.Match(game)
 		}
 	})
 
 	b.Run("MinimalMatch", func(b *testing.B) {
-		mm := NewMaterialMatcher("KR/kr", false)
+		mm := NewMaterialMatcher()
+		if err := mm.AddPattern("KRRR:krrr", false); err != nil { // the game has no such position
+			b.Fatal(err)
+		}
 		b.ResetTimer()
 		for i := 0; i < b.N; i++ {
-			mm.MatchGame(game)
+			mm.Match(game)
 		}
 	})
 }
@@ -161,7 +167,9 @@ func BenchmarkVariationMatcher_MatchGame(b *testing.B) {
 
 	b.Run("Simple", func(b *testing.B) {
 		vm := NewVariationMatcher()
-		vm.AddMoveSequence([]string{"e4", "e5", "Nf3", "Nc6"})
+		if err := vm.AddLine("e4 e5 Nf3 Nc6"); err != nil {
+			b.Fatal(err)
+		}
 		b.ResetTimer()
 		for i := 0; i < b.N; i++ {
 			vm.MatchGame(game)
@@ -170,7 +178,9 @@ func BenchmarkVariationMatcher_MatchGame(b *testing.B) {
 
 	b.Run("LongSequence", func(b *testing.B) {
 		vm := NewVariationMatcher()
-		vm.AddMoveSequence([]string{"e4", "e5", "Nf3", "Nc6", "Bb5", "a6", "Ba4", "Nf6", "O-O", "Be7"})
+		if err := vm.AddLine("e4 e5 Nf3 Nc6 Bb5 a6 Ba4 Nf6 O-O Be7"); err != nil {
+			b.Fatal(err)
+		}
 		b.ResetTimer()
 		for i := 0; i < b.N; i++ {
 			vm.MatchGame(game)
