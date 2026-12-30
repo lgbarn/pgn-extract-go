@@ -96,7 +96,7 @@ go build -o pgn-extract ./cmd/pgn-extract
 Read a PGN file and output all games:
 
 ```bash
-pgn-extract-go games.pgn
+pgn-extract games.pgn
 ```
 
 ### Filter by Player
@@ -104,7 +104,7 @@ pgn-extract-go games.pgn
 Find all games where Magnus Carlsen played:
 
 ```bash
-pgn-extract-go -p "Carlsen" games.pgn
+pgn-extract -p "Carlsen" games.pgn
 ```
 
 ### Find Checkmates
@@ -112,7 +112,7 @@ pgn-extract-go -p "Carlsen" games.pgn
 Output only games that end in checkmate:
 
 ```bash
-pgn-extract-go --checkmate games.pgn
+pgn-extract --checkmate games.pgn
 ```
 
 ### Remove Duplicates
@@ -120,7 +120,7 @@ pgn-extract-go --checkmate games.pgn
 Output unique games only:
 
 ```bash
-pgn-extract-go -D games.pgn
+pgn-extract -D games.pgn
 ```
 
 ### Save to File
@@ -128,7 +128,7 @@ pgn-extract-go -D games.pgn
 Write output to a file instead of the screen:
 
 ```bash
-pgn-extract-go -o output.pgn games.pgn
+pgn-extract -o output.pgn games.pgn
 ```
 
 ---
@@ -138,7 +138,7 @@ pgn-extract-go -o output.pgn games.pgn
 ### Command Structure
 
 ```
-pgn-extract-go [options] [input-files...]
+pgn-extract [options] [input-files...]
 ```
 
 - **options**: Flags that control behavior (start with `-` or `--`)
@@ -153,13 +153,13 @@ If no input files are given, the program reads from standard input.
 You can pipe PGN data into the program:
 
 ```bash
-cat games.pgn | pgn-extract-go -p "Fischer"
+cat games.pgn | pgn-extract -p "Fischer"
 ```
 
 Or use input redirection:
 
 ```bash
-pgn-extract-go -p "Fischer" < games.pgn
+pgn-extract -p "Fischer" < games.pgn
 ```
 
 ### Processing Multiple Files
@@ -167,7 +167,7 @@ pgn-extract-go -p "Fischer" < games.pgn
 Process several files at once:
 
 ```bash
-pgn-extract-go file1.pgn file2.pgn file3.pgn
+pgn-extract file1.pgn file2.pgn file3.pgn
 ```
 
 All games from all files are processed together, which is useful for duplicate detection across files.
@@ -183,7 +183,7 @@ By default, the program reports how many games were processed:
 Use `-s` to suppress this message:
 
 ```bash
-pgn-extract-go -s games.pgn
+pgn-extract -s games.pgn
 ```
 
 ---
@@ -197,7 +197,7 @@ Filters let you select games based on various criteria. Multiple filters can be 
 Find games where a player appears as either White or Black:
 
 ```bash
-pgn-extract-go -p "Kasparov" games.pgn
+pgn-extract -p "Kasparov" games.pgn
 ```
 
 The search matches partial names and ignores case.
@@ -207,13 +207,13 @@ The search matches partial names and ignores case.
 Find games where a specific player had the white pieces:
 
 ```bash
-pgn-extract-go -Tw "Kasparov" games.pgn
+pgn-extract -Tw "Kasparov" games.pgn
 ```
 
 Find games where a specific player had the black pieces:
 
 ```bash
-pgn-extract-go -Tb "Kasparov" games.pgn
+pgn-extract -Tb "Kasparov" games.pgn
 ```
 
 ### By Result
@@ -222,13 +222,13 @@ Find games with a specific result:
 
 ```bash
 # White wins
-pgn-extract-go -Tr "1-0" games.pgn
+pgn-extract -Tr "1-0" games.pgn
 
 # Black wins
-pgn-extract-go -Tr "0-1" games.pgn
+pgn-extract -Tr "0-1" games.pgn
 
 # Draws
-pgn-extract-go -Tr "1/2-1/2" games.pgn
+pgn-extract -Tr "1/2-1/2" games.pgn
 ```
 
 ### By ECO Code
@@ -237,10 +237,10 @@ Filter by opening classification:
 
 ```bash
 # Sicilian Defense (B20-B99)
-pgn-extract-go -Te "B" games.pgn
+pgn-extract -Te "B" games.pgn
 
 # Sicilian Najdorf specifically
-pgn-extract-go -Te "B90" games.pgn
+pgn-extract -Te "B90" games.pgn
 ```
 
 The filter matches ECO codes that start with the given prefix.
@@ -250,7 +250,7 @@ The filter matches ECO codes that start with the given prefix.
 Find games that pass through a specific position:
 
 ```bash
-pgn-extract-go -Tf "rnbqkb1r/pppppppp/5n2/8/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 1 2" games.pgn
+pgn-extract -Tf "rnbqkb1r/pppppppp/5n2/8/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 1 2" games.pgn
 ```
 
 This finds games where this exact position occurred at any point.
@@ -260,13 +260,13 @@ This finds games where this exact position occurred at any point.
 Find games ending in checkmate:
 
 ```bash
-pgn-extract-go --checkmate games.pgn
+pgn-extract --checkmate games.pgn
 ```
 
 Find games ending in stalemate:
 
 ```bash
-pgn-extract-go --stalemate games.pgn
+pgn-extract --stalemate games.pgn
 ```
 
 ### Using a Tag File
@@ -283,7 +283,7 @@ Result "1-0"
 Then use it:
 
 ```bash
-pgn-extract-go -t tags.txt games.pgn
+pgn-extract -t tags.txt games.pgn
 ```
 
 A criterion without an operator, or with `=`, compares the full tag value and ignores case. Use `--tagsubstr` to match a part of the value, for example `White "Carlsen"`. The operator `~` compares with a regular expression, for example `White ~ "^Carlsen"`.
@@ -307,7 +307,7 @@ An unknown rating or date, such as `?`, is not less or greater than a number or 
 Filters are combined with AND logic. This finds games where Kasparov played White and won:
 
 ```bash
-pgn-extract-go -Tw "Kasparov" -Tr "1-0" games.pgn
+pgn-extract -Tw "Kasparov" -Tr "1-0" games.pgn
 ```
 
 ---
@@ -319,7 +319,7 @@ pgn-extract-go -Tw "Kasparov" -Tr "1-0" games.pgn
 Write results to a file:
 
 ```bash
-pgn-extract-go -o output.pgn games.pgn
+pgn-extract -o output.pgn games.pgn
 ```
 
 Without `-o`, output goes to standard output (the terminal).
@@ -327,7 +327,7 @@ Without `-o`, output goes to standard output (the terminal).
 The program does not write to a file that it also reads. It stops with exit status 1 and does not change the file. There is one exception: with `-a`, the output file can be the check file (`-c`), so that you can add only the new games to a collection:
 
 ```bash
-pgn-extract-go -D -c collection.pgn -a -o collection.pgn new.pgn
+pgn-extract -D -c collection.pgn -a -o collection.pgn new.pgn
 ```
 
 ### Move Notation Formats
@@ -350,10 +350,10 @@ Examples:
 
 ```bash
 # Output in UCI format (useful for chess engines)
-pgn-extract-go -W uci games.pgn
+pgn-extract -W uci games.pgn
 
 # Output in long algebraic notation
-pgn-extract-go -W lalg games.pgn
+pgn-extract -W lalg games.pgn
 ```
 
 ### JSON Output
@@ -361,7 +361,7 @@ pgn-extract-go -W lalg games.pgn
 Output games in JSON format instead of PGN:
 
 ```bash
-pgn-extract-go -J games.pgn
+pgn-extract -J games.pgn
 ```
 
 This produces structured data that's easy to process with other programs. One run writes one document, and all input files go into it. With `-#` or `-E`, each split file is one document. For this reason, `-J` does not accept `-a`.
@@ -371,26 +371,26 @@ This produces structured data that's easy to process with other programs. One ru
 Output only the Seven Tag Roster (Event, Site, Date, Round, White, Black, Result):
 
 ```bash
-pgn-extract-go -7 games.pgn
+pgn-extract -7 games.pgn
 ```
 
 Output no tags at all (moves only):
 
 ```bash
-pgn-extract-go --notags games.pgn
+pgn-extract --notags games.pgn
 ```
 
 Leave out single tags. Repeat the option for each tag:
 
 ```bash
-pgn-extract-go --detag CurrentPosition --detag Timezone games.pgn
+pgn-extract --detag CurrentPosition --detag Timezone games.pgn
 ```
 
 Output the tags in your own order. The file has one tag name on each line:
 
 ```bash
 printf 'White\nBlack\nResult\n' > roster.txt
-pgn-extract-go -R roster.txt games.pgn
+pgn-extract -R roster.txt games.pgn
 ```
 
 The other tags follow in alphabetical order. Add `--xroster` to leave them out. Keep the `FEN` tag if some games do not start from the normal position, because a program cannot read their moves without it. With `-J`, the tags have no order, so `-R` only has an effect together with `--xroster`.
@@ -400,31 +400,31 @@ The other tags follow in alphabetical order. Add `--xroster` to leave them out. 
 Remove comments from output:
 
 ```bash
-pgn-extract-go -C games.pgn
+pgn-extract -C games.pgn
 ```
 
 Remove NAGs (Numeric Annotation Glyphs like $1, $2):
 
 ```bash
-pgn-extract-go -N games.pgn
+pgn-extract -N games.pgn
 ```
 
 Remove variations (alternative move sequences):
 
 ```bash
-pgn-extract-go -V games.pgn
+pgn-extract -V games.pgn
 ```
 
 Remove game results from the move text:
 
 ```bash
-pgn-extract-go --noresults games.pgn
+pgn-extract --noresults games.pgn
 ```
 
 Strip clock annotations from comments:
 
 ```bash
-pgn-extract-go --noclocks games.pgn
+pgn-extract --noclocks games.pgn
 ```
 
 This removes `[%clk H:MM:SS]` annotations from comments while preserving other content like regular text comments and `[%eval]` annotations.
@@ -432,7 +432,7 @@ This removes `[%clk H:MM:SS]` annotations from comments while preserving other c
 Write the moves without move numbers, or without the signs `+` and `#` for check and mate:
 
 ```bash
-pgn-extract-go --nomovenumbers --nochecks games.pgn
+pgn-extract --nomovenumbers --nochecks games.pgn
 ```
 
 ### Line Length
@@ -440,7 +440,7 @@ pgn-extract-go --nomovenumbers --nochecks games.pgn
 Control the maximum line length in output (default is 80):
 
 ```bash
-pgn-extract-go -w 120 games.pgn
+pgn-extract -w 120 games.pgn
 ```
 
 A comment that is longer than one line is divided at the spaces between its words.
@@ -460,7 +460,7 @@ The program computes a hash of each game's start position and moves. Games with 
 Output only unique games (first occurrence of each):
 
 ```bash
-pgn-extract-go -D games.pgn
+pgn-extract -D games.pgn
 ```
 
 ### Save Duplicates Separately
@@ -468,7 +468,7 @@ pgn-extract-go -D games.pgn
 Write duplicate games to a separate file:
 
 ```bash
-pgn-extract-go -D -d duplicates.pgn games.pgn
+pgn-extract -D -d duplicates.pgn games.pgn
 ```
 
 This outputs unique games to stdout (or `-o` file) and duplicates to the specified file.
@@ -479,7 +479,7 @@ To deduplicate a large collection:
 
 ```bash
 # Combine all files and remove duplicates
-pgn-extract-go -D -o unique.pgn -d dups.pgn *.pgn
+pgn-extract -D -o unique.pgn -d dups.pgn *.pgn
 
 # Check results
 echo "Unique games saved to unique.pgn"
@@ -506,7 +506,7 @@ You need an ECO classification file in PGN format. Each game in this file repres
 Apply ECO classification:
 
 ```bash
-pgn-extract-go -e eco.pgn games.pgn
+pgn-extract -e eco.pgn games.pgn
 ```
 
 This adds ECO and Opening tags to games that match known openings. It replaces the `ECO`, `Opening`, `Variation` and `SubVariation` tags that these games already have.
@@ -534,13 +534,13 @@ CQL (Chess Query Language) lets you search for games containing specific positio
 
 ```bash
 # Find games with checkmate
-pgn-extract-go --cql "mate" games.pgn
+pgn-extract --cql "mate" games.pgn
 
 # Find games where white king is on g1
-pgn-extract-go --cql "piece K g1" games.pgn
+pgn-extract --cql "piece K g1" games.pgn
 
 # Find check positions
-pgn-extract-go --cql "check" games.pgn
+pgn-extract --cql "check" games.pgn
 ```
 
 ### Using a CQL File
@@ -549,7 +549,7 @@ For complex queries, save them to a file:
 
 ```bash
 echo "(and mate (piece [RQ] [a-h]8))" > back-rank.cql
-pgn-extract-go --cql-file back-rank.cql games.pgn
+pgn-extract --cql-file back-rank.cql games.pgn
 ```
 
 ### Learn More
@@ -575,10 +575,10 @@ Use `-z` for minimum material matching (at least these pieces exist):
 
 ```bash
 # Find games where White gets a second queen
-pgn-extract-go -z "QQ" games.pgn
+pgn-extract -z "QQ" games.pgn
 
 # Find games where each side has two queens at the same time
-pgn-extract-go -z "QQ:qq" games.pgn
+pgn-extract -z "QQ:qq" games.pgn
 ```
 
 The match includes the start position. A pattern that the start position satisfies, such as `Q:q`, matches every standard game. Use `-y` to find endgames.
@@ -589,10 +589,10 @@ Use `-y` for exact material matching (exactly these pieces, no more):
 
 ```bash
 # Find exact KQR vs KQR positions
-pgn-extract-go -y "KQR:kqr" games.pgn
+pgn-extract -y "KQR:kqr" games.pgn
 
 # Find king and pawn endgames
-pgn-extract-go -y "KP:kp" games.pgn
+pgn-extract -y "KP:kp" games.pgn
 ```
 
 ### Pattern Format
@@ -620,7 +620,7 @@ Use `-v` with a file containing move sequences:
 echo "1. e4 e5 2. Nf3 Nc6 3. Bb5" > italian.txt
 
 # Find games with this opening
-pgn-extract-go -v italian.txt games.pgn
+pgn-extract -v italian.txt games.pgn
 ```
 
 A sequence must start at the first move of the game. Add `--vanywhere` to match it at any point in the game.
@@ -636,7 +636,7 @@ Use `-x` with a file containing FEN positions:
 echo "rnbqkb1r/pppp1ppp/5n2/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R" > setup.txt
 
 # Find games reaching this position
-pgn-extract-go -x setup.txt games.pgn
+pgn-extract -x setup.txt games.pgn
 ```
 
 ### File Format
@@ -660,53 +660,53 @@ These filters find games based on specific chess characteristics.
 
 ```bash
 # Games ending in checkmate
-pgn-extract-go --checkmate games.pgn
+pgn-extract --checkmate games.pgn
 
 # Games ending in stalemate
-pgn-extract-go --stalemate games.pgn
+pgn-extract --stalemate games.pgn
 ```
 
 ### Draw Condition Filters
 
 ```bash
 # Games where 50-move rule could be claimed
-pgn-extract-go --fifty games.pgn
+pgn-extract --fifty games.pgn
 
 # Games with threefold repetition
-pgn-extract-go --repetition games.pgn
+pgn-extract --repetition games.pgn
 ```
 
 ### Special Move Filters
 
 ```bash
 # Games with underpromotion (to R, B, or N instead of Q)
-pgn-extract-go --underpromotion games.pgn
+pgn-extract --underpromotion games.pgn
 
 # Games with comments/annotations
-pgn-extract-go --commented games.pgn
+pgn-extract --commented games.pgn
 ```
 
 ### Rating-Based Filters
 
 ```bash
 # Higher-rated player won
-pgn-extract-go --higherratedwinner games.pgn
+pgn-extract --higherratedwinner games.pgn
 
 # Lower-rated player won (upsets)
-pgn-extract-go --lowerratedwinner games.pgn
+pgn-extract --lowerratedwinner games.pgn
 ```
 
 ### Game Length Filters
 
 ```bash
 # Games with at least 40 ply (20 full moves)
-pgn-extract-go --minply 40 games.pgn
+pgn-extract --minply 40 games.pgn
 
 # Short games (at most 20 ply)
-pgn-extract-go --maxply 20 games.pgn
+pgn-extract --maxply 20 games.pgn
 
 # Alternative: filter by move count
-pgn-extract-go --minmoves 20 --maxmoves 40 games.pgn
+pgn-extract --minmoves 20 --maxmoves 40 games.pgn
 ```
 
 ### Negated Matching
@@ -715,10 +715,10 @@ Use `-n` to invert any filter:
 
 ```bash
 # Games NOT ending in checkmate
-pgn-extract-go -n --checkmate games.pgn
+pgn-extract -n --checkmate games.pgn
 
 # Non-draws
-pgn-extract-go -n -Tr "1/2-1/2" games.pgn
+pgn-extract -n -Tr "1/2-1/2" games.pgn
 ```
 
 ---
@@ -733,7 +733,7 @@ Create files with a fixed number of games:
 
 ```bash
 # Split into files of 1000 games each
-pgn-extract-go -# 1000 -o output.pgn games.pgn
+pgn-extract -# 1000 -o output.pgn games.pgn
 # Creates: output_1.pgn, output_2.pgn, ...
 ```
 
@@ -747,7 +747,7 @@ Organize games by opening classification:
 
 ```bash
 # Split by ECO code. The level is 1 (A-E), 2 (A0-E9) or 3 (A00-E99)
-pgn-extract-go -E 3 -e eco.pgn -o output.pgn games.pgn
+pgn-extract -E 3 -e eco.pgn -o output.pgn games.pgn
 # Creates: output_B20.pgn, output_C65.pgn, ...
 ```
 
@@ -759,7 +759,7 @@ Stop after a specific number of games:
 
 ```bash
 # Output first 100 matching games
-pgn-extract-go --stopafter 100 -p "Carlsen" games.pgn
+pgn-extract --stopafter 100 -p "Carlsen" games.pgn
 ```
 
 ---
@@ -774,7 +774,7 @@ Use `--strict` to only output games that parse without errors and have the requi
 
 ```bash
 # Only output games without parse errors and with all 7 required tags
-pgn-extract-go --strict games.pgn
+pgn-extract --strict games.pgn
 ```
 
 The Seven Tag Roster (required tags) are:
@@ -789,7 +789,7 @@ Use `--validate` to verify all moves are legal:
 
 ```bash
 # Skip games with illegal moves
-pgn-extract-go --validate games.pgn
+pgn-extract --validate games.pgn
 ```
 
 This replays each game move-by-move and rejects games where any move is illegal according to chess rules. Useful for:
@@ -817,7 +817,7 @@ Use `--fixable` to automatically repair common issues:
 
 ```bash
 # Fix problems and output repaired games
-pgn-extract-go --fixable games.pgn
+pgn-extract --fixable games.pgn
 ```
 
 This fixes:
@@ -834,28 +834,28 @@ Use `--fixable` with `--strict` to fix what can be fixed, then validate:
 
 ```bash
 # Fix issues, then only output valid games
-pgn-extract-go --fixable --strict games.pgn
+pgn-extract --fixable --strict games.pgn
 ```
 
 Use `--fixable` with `--validate` for maximum cleanup:
 
 ```bash
 # Fix tags and skip games with illegal moves
-pgn-extract-go --fixable --validate games.pgn
+pgn-extract --fixable --validate games.pgn
 ```
 
 ### Example Workflow: Database Cleanup
 
 ```bash
 # Step 1: See which games have problems
-pgn-extract-go -r dirty.pgn
+pgn-extract -r dirty.pgn
 # Output: "dirty.pgn: game at line 11: illegal move at ply 3: Ke3"
 
 # Step 2: Fix what can be fixed
-pgn-extract-go --fixable --strict -o clean.pgn dirty.pgn
+pgn-extract --fixable --strict -o clean.pgn dirty.pgn
 
 # Step 3: Validate moves too
-pgn-extract-go --fixable --validate -o verified.pgn dirty.pgn
+pgn-extract --fixable --validate -o verified.pgn dirty.pgn
 ```
 
 ---
@@ -877,7 +877,9 @@ pgn-extract-go --fixable --validate -o verified.pgn dirty.pgn
 | `-W <format>` | Output format: san, lalg, halg, elalg, uci, epd, fen |
 | `-J` | Output in JSON format |
 | `-# <n>` | Split output into files of n games each |
+| `--splitpattern <pattern>` | File names for `-#`: `%s` is the base name and `%d` the file number (default: `%s_%d.pgn`) |
 | `-E <level>` | Split output by ECO code: 1 (A-E), 2 (A0-E9) or 3 (A00-E99) |
+| `--eco-max-handles <n>` | Number of files that `-E` keeps open at the same time (default: 128) |
 | `-l <file>` | Write log to file |
 | `-L <file>` | Append log to file |
 | `-r` | Report parse errors and illegal moves, with no game output |
@@ -899,6 +901,19 @@ pgn-extract-go --fixable --validate -o verified.pgn dirty.pgn
 | `--hashcomments` | Add position hash as comment after each move (`hash` field with `-J`) |
 | `--fixresulttags` | Correct a Result tag that disagrees with checkmate or stalemate on the board, or with the result after the moves |
 | `--fixtagstrings` | Fix malformed tag strings |
+| `--splitvariants` | Output each variation as a separate game |
+| `--chess960` | Write castling in `-W uci` as in Chess960: the king moves to its own rook. Chess960 games have this form without the option |
+
+### Shortening Games
+
+| Flag | Description |
+|------|-------------|
+| `--dropply <n>` | Leave out the first n half-moves |
+| `--startply <n>` | Start at half-move n |
+| `--dropbefore <text>` | Leave out the moves before the first move whose comment contains this text |
+| `--plylimit <n>` | Output only the first n half-moves (after `--dropply`, `--startply` or `--dropbefore`) |
+
+If a game loses its first moves, its `FEN` tag has the new start position.
 
 ### Validation Options
 
@@ -923,6 +938,8 @@ pgn-extract-go --fixable --validate -o verified.pgn dirty.pgn
 | `-S` | Use Soundex for player name matching |
 | `-n` | Negate match (output non-matching games) |
 | `--stopafter <n>` | Stop after outputting n games |
+| `--selectonly <list>` | Use only the games with these numbers in the input, for example `1,5,7` |
+| `--skipmatching <list>` | Leave out the games with these numbers in the input |
 
 ### Game Length Filters
 
@@ -932,6 +949,10 @@ pgn-extract-go --fixable --validate -o verified.pgn dirty.pgn
 | `--maxply <n>` | Maximum ply count |
 | `--minmoves <n>` | Minimum move count |
 | `--maxmoves <n>` | Maximum move count |
+| `--exactply <n>` | Exact ply count |
+| `--exactmoves <n>` | Exact move count |
+| `--plyrange <min-max>` | Ply count in a range, for example `20-40`. With 0 as maximum, there is no upper limit |
+| `--moverange <min-max>` | Move count in a range |
 
 ### Game Feature Filters
 
@@ -939,12 +960,19 @@ pgn-extract-go --fixable --validate -o verified.pgn dirty.pgn
 |------|-------------|
 | `--checkmate` | Only games ending in checkmate |
 | `--stalemate` | Only games ending in stalemate |
+| `--insufficient` | Games that end without sufficient material for checkmate |
 | `--fifty` | Games with 50-move rule draw potential |
+| `--75` | Games with 75 moves without a capture or pawn move (an automatic draw) |
 | `--repetition` | Games with threefold repetition |
+| `--repetition5` | Games with fivefold repetition (an automatic draw) |
 | `--underpromotion` | Games with underpromotion |
 | `--commented` | Only games with comments |
 | `--higherratedwinner` | Higher-rated player won |
 | `--lowerratedwinner` | Lower-rated player won (upset) |
+| `--odds` | Games in which the two sides start with different material |
+| `--onlysetuptags` | Only games with a `SetUp` tag |
+| `--nosetuptags` | Only games without a `SetUp` tag |
+| `--deletesamesetup` | Leave out games with the start position of an earlier game |
 
 ### Material Matching
 
@@ -952,6 +980,7 @@ pgn-extract-go --fixable --validate -o verified.pgn dirty.pgn
 |------|-------------|
 | `-z <pattern>` | Minimum material that a position must have (e.g., "QQ:q") |
 | `-y <pattern>` | Exact material match (e.g., "KQR:kqr") |
+| `--piececount <n>` | Games with a position that has exactly n pieces, with pawns and kings |
 
 ### Variation Matching
 
@@ -977,6 +1006,8 @@ pgn-extract-go --fixable --validate -o verified.pgn dirty.pgn
 | `-d <file>` | Write duplicates to file |
 | `-U` | Output only duplicate games |
 | `-c <file>` | Check against games in file (don't output those) |
+| `--fuzzydepth <n>` | Two games are duplicates if they have the same position after n half-moves (with `-D`, `-d`, `-U` or `-c`) |
+| `--duplicate-capacity <n>` | Remember at most n different games, to limit the memory (default: 0, no limit). The program does not find duplicates of the other games |
 
 ### ECO Classification
 
@@ -994,6 +1025,9 @@ pgn-extract-go --fixable --validate -o verified.pgn dirty.pgn
 
 | Flag | Description |
 |------|-------------|
+| `-f <file>` | Read the PGN files in this list, one file name per line |
+| `-A <file>` | Read options from this file. A line can have more than one option, and `#` starts a comment line |
+| `--nestedcomments` | Read comments that contain other comments, such as `{a {b} c}` |
 | `-s` | Silent mode (no statistics) |
 | `-h` | Show help |
 | `--version` | Show version |
@@ -1007,7 +1041,7 @@ pgn-extract-go --fixable --validate -o verified.pgn dirty.pgn
 Get all of Bobby Fischer's games as White where he won:
 
 ```bash
-pgn-extract-go -Tw "Fischer" -Tr "1-0" -o fischer-wins.pgn megabase.pgn
+pgn-extract -Tw "Fischer" -Tr "1-0" -o fischer-wins.pgn megabase.pgn
 ```
 
 ### Clean Up a PGN File
@@ -1015,7 +1049,7 @@ pgn-extract-go -Tw "Fischer" -Tr "1-0" -o fischer-wins.pgn megabase.pgn
 Remove comments, variations, and duplicates:
 
 ```bash
-pgn-extract-go -C -V -D games.pgn > clean.pgn
+pgn-extract -C -V -D games.pgn > clean.pgn
 ```
 
 ### Remove Clock Annotations
@@ -1024,10 +1058,10 @@ Clean up online games by removing clock annotations while keeping other comments
 
 ```bash
 # Remove only clock annotations
-pgn-extract-go --noclocks games.pgn
+pgn-extract --noclocks games.pgn
 
 # Clean lichess/chess.com games
-pgn-extract-go --noclocks -o clean.pgn lichess-games.pgn
+pgn-extract --noclocks -o clean.pgn lichess-games.pgn
 ```
 
 ### Process Large Databases
@@ -1036,13 +1070,13 @@ Use parallel processing to speed up large database operations:
 
 ```bash
 # Auto-detect CPU cores (default behavior)
-pgn-extract-go -D -o unique.pgn megabase.pgn
+pgn-extract -D -o unique.pgn megabase.pgn
 
 # Explicitly use 8 workers
-pgn-extract-go --workers 8 -D -o unique.pgn megabase.pgn
+pgn-extract --workers 8 -D -o unique.pgn megabase.pgn
 
 # Use one thread to leave the other CPU cores free
-pgn-extract-go --workers 1 games.pgn
+pgn-extract --workers 1 games.pgn
 ```
 
 ### Convert to UCI Format
@@ -1050,7 +1084,7 @@ pgn-extract-go --workers 1 games.pgn
 For use with chess engines:
 
 ```bash
-pgn-extract-go -W uci --notags games.pgn
+pgn-extract -W uci --notags games.pgn
 ```
 
 ### Find Tactical Patterns
@@ -1058,7 +1092,7 @@ pgn-extract-go -W uci --notags games.pgn
 Games with knight forks (knight attacking king and another piece):
 
 ```bash
-pgn-extract-go --cql "(and (attack N k) (attack N [qr]))" games.pgn
+pgn-extract --cql "(and (attack N k) (attack N [qr]))" games.pgn
 ```
 
 ### Process Tournament Results
@@ -1066,9 +1100,9 @@ pgn-extract-go --cql "(and (attack N k) (attack N [qr]))" games.pgn
 Extract decisive games from a tournament:
 
 ```bash
-pgn-extract-go -Tr "1-0" -o white-wins.pgn tournament.pgn
-pgn-extract-go -Tr "0-1" -o black-wins.pgn tournament.pgn
-pgn-extract-go -Tr "1/2-1/2" -o draws.pgn tournament.pgn
+pgn-extract -Tr "1-0" -o white-wins.pgn tournament.pgn
+pgn-extract -Tr "0-1" -o black-wins.pgn tournament.pgn
+pgn-extract -Tr "1/2-1/2" -o draws.pgn tournament.pgn
 ```
 
 ### Create a Checkmate Collection
@@ -1076,7 +1110,7 @@ pgn-extract-go -Tr "1/2-1/2" -o draws.pgn tournament.pgn
 Find all checkmates with back rank patterns:
 
 ```bash
-pgn-extract-go --cql "(and mate (piece k [a-h]8) (attack [RQ] k))" \
+pgn-extract --cql "(and mate (piece k [a-h]8) (attack [RQ] k))" \
   -o back-rank-mates.pgn games.pgn
 ```
 
@@ -1085,7 +1119,7 @@ pgn-extract-go --cql "(and mate (piece k [a-h]8) (attack [RQ] k))" \
 Merge files and remove duplicates:
 
 ```bash
-pgn-extract-go -D -o combined.pgn db1.pgn db2.pgn db3.pgn
+pgn-extract -D -o combined.pgn db1.pgn db2.pgn db3.pgn
 ```
 
 ### Export for Analysis
@@ -1093,7 +1127,7 @@ pgn-extract-go -D -o combined.pgn db1.pgn db2.pgn db3.pgn
 Create JSON output for processing with other tools:
 
 ```bash
-pgn-extract-go -J -p "Carlsen" games.pgn > carlsen.json
+pgn-extract -J -p "Carlsen" games.pgn > carlsen.json
 ```
 
 ### Find Opening Transpositions
@@ -1101,7 +1135,7 @@ pgn-extract-go -J -p "Carlsen" games.pgn > carlsen.json
 Search for games reaching the King's Indian setup:
 
 ```bash
-pgn-extract-go --cql "(and (piece p d6) (piece p g6) (piece b g7) (piece n f6))" \
+pgn-extract --cql "(and (piece p d6) (piece p g6) (piece b g7) (piece n f6))" \
   games.pgn
 ```
 
@@ -1110,7 +1144,7 @@ pgn-extract-go --cql "(and (piece p d6) (piece p g6) (piece b g7) (piece n f6))"
 Games where the lower-rated player won:
 
 ```bash
-pgn-extract-go --lowerratedwinner -o upsets.pgn tournament.pgn
+pgn-extract --lowerratedwinner -o upsets.pgn tournament.pgn
 ```
 
 ### Endgame Study
@@ -1118,13 +1152,13 @@ pgn-extract-go --lowerratedwinner -o upsets.pgn tournament.pgn
 Find exact queen endgames without pawns (only K+Q vs K+Q):
 
 ```bash
-pgn-extract-go -y "KQ:kq" -o queen-endgames.pgn games.pgn
+pgn-extract -y "KQ:kq" -o queen-endgames.pgn games.pgn
 ```
 
 Find exact rook endgames (only K+R vs K+R):
 
 ```bash
-pgn-extract-go -y "KR:kr" -o pure-rook-endings.pgn games.pgn
+pgn-extract -y "KR:kr" -o pure-rook-endings.pgn games.pgn
 ```
 
 ### Find Similar Names
@@ -1133,7 +1167,7 @@ Use Soundex to find players with similar-sounding names. It compares each part o
 
 ```bash
 # Find both "Fischer" and "Fisher"
-pgn-extract-go -S -p "Fischer" games.pgn
+pgn-extract -S -p "Fischer" games.pgn
 ```
 
 ### Split Large Database
@@ -1142,7 +1176,7 @@ Divide a database into manageable chunks:
 
 ```bash
 # Split into files of 500 games each
-pgn-extract-go -# 500 -o output.pgn megabase.pgn
+pgn-extract -# 500 -o output.pgn megabase.pgn
 ```
 
 ### Sample Games
@@ -1151,7 +1185,7 @@ Get a quick sample of games:
 
 ```bash
 # First 10 games matching criteria
-pgn-extract-go --stopafter 10 --checkmate games.pgn
+pgn-extract --stopafter 10 --checkmate games.pgn
 ```
 
 ### Add Analysis Annotations
@@ -1159,7 +1193,7 @@ pgn-extract-go --stopafter 10 --checkmate games.pgn
 Add FEN positions as comments for engine analysis:
 
 ```bash
-pgn-extract-go --fencomments games.pgn > annotated.pgn
+pgn-extract --fencomments games.pgn > annotated.pgn
 ```
 
 ### Report Errors
@@ -1167,7 +1201,7 @@ pgn-extract-go --fencomments games.pgn > annotated.pgn
 Find parse errors and illegal moves without outputting games:
 
 ```bash
-pgn-extract-go -r games.pgn
+pgn-extract -r games.pgn
 ```
 
 ### Exclude Known Games
@@ -1175,7 +1209,7 @@ pgn-extract-go -r games.pgn
 Filter out games already in your database:
 
 ```bash
-pgn-extract-go -c existing.pgn -o truly-new.pgn new-games.pgn
+pgn-extract -c existing.pgn -o truly-new.pgn new-games.pgn
 ```
 
 ---
@@ -1193,17 +1227,17 @@ pgn-extract-go -c existing.pgn -o truly-new.pgn new-games.pgn
 
 ### Combining with Unix Tools
 
-pgn-extract-go works well with standard Unix tools:
+pgn-extract works well with standard Unix tools:
 
 ```bash
 # Count games matching criteria
-pgn-extract-go -s -p "Kasparov" games.pgn | grep -c "^\[Event"
+pgn-extract -s -p "Kasparov" games.pgn | grep -c "^\[Event"
 
 # Extract just the results
-pgn-extract-go -7 games.pgn | grep "Result"
+pgn-extract -7 games.pgn | grep "Result"
 
 # Process files in parallel
-ls *.pgn | xargs -P 4 -I {} pgn-extract-go --checkmate {}
+ls *.pgn | xargs -P 4 -I {} pgn-extract --checkmate {}
 ```
 
 ### Exit Status
@@ -1216,7 +1250,7 @@ The program returns 0 on success. It returns 1 if an option is invalid, if a lin
 
 ```bash
 # Get decisive games from strong players
-pgn-extract-go -D \
+pgn-extract -D \
   --cql "(and (> (elo \"white\") 2600) (> (elo \"black\") 2600))" \
   -Tr "1-0" -o training.pgn megabase.pgn
 ```
@@ -1225,14 +1259,14 @@ pgn-extract-go -D \
 
 ```bash
 # Extract Sicilian Najdorf games
-pgn-extract-go -Te "B90" -e eco.pgn -o najdorf.pgn games.pgn
+pgn-extract -Te "B90" -e eco.pgn -o najdorf.pgn games.pgn
 ```
 
 **Quality control:**
 
 ```bash
 # Find potentially problematic games (ended in mate but result is draw)
-pgn-extract-go --checkmate -Tr "1/2-1/2" suspicious.pgn
+pgn-extract --checkmate -Tr "1/2-1/2" suspicious.pgn
 ```
 
 ---

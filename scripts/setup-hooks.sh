@@ -119,10 +119,6 @@ if ! command -v staticcheck &> /dev/null; then
     TOOLS_TO_INSTALL+=("staticcheck")
 fi
 
-if ! command -v goimports &> /dev/null; then
-    TOOLS_TO_INSTALL+=("goimports")
-fi
-
 if [ ${#TOOLS_TO_INSTALL[@]} -gt 0 ]; then
     echo ""
     echo "The following Go tools are recommended but not installed:"
@@ -137,18 +133,13 @@ if [ ${#TOOLS_TO_INSTALL[@]} -gt 0 ]; then
             case $tool in
                 "golangci-lint")
                     info "Installing golangci-lint..."
-                    curl -sSfL https://raw.githubusercontent.com/golangci/golangci-lint/master/install.sh | sh -s -- -b "$(go env GOPATH)/bin" v1.62.2
+                    curl -sSfL https://raw.githubusercontent.com/golangci/golangci-lint/v2.16.0/install.sh | sh -s -- -b "$(go env GOPATH)/bin" v2.16.0
                     success "golangci-lint installed"
                     ;;
                 "staticcheck")
                     info "Installing staticcheck..."
-                    go install honnef.co/go/tools/cmd/staticcheck@latest
+                    go install honnef.co/go/tools/cmd/staticcheck@v0.8.2
                     success "staticcheck installed"
-                    ;;
-                "goimports")
-                    info "Installing goimports..."
-                    go install golang.org/x/tools/cmd/goimports@latest
-                    success "goimports installed"
                     ;;
             esac
         done

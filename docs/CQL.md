@@ -51,19 +51,19 @@ This means a query like `mate` will find all games that contain a checkmate posi
 Find all games that end in checkmate:
 
 ```bash
-pgn-extract-go --cql "mate" games.pgn
+pgn-extract --cql "mate" games.pgn
 ```
 
 Find games where the white king is on g1 (typically after castling kingside):
 
 ```bash
-pgn-extract-go --cql "piece K g1" games.pgn
+pgn-extract --cql "piece K g1" games.pgn
 ```
 
 Find games with a check:
 
 ```bash
-pgn-extract-go --cql "check" games.pgn
+pgn-extract --cql "check" games.pgn
 ```
 
 ### Understanding the Syntax
@@ -76,7 +76,7 @@ CQL uses a simple pattern: `filter arguments`
 Multiple conditions are combined with parentheses and logical operators:
 
 ```bash
-pgn-extract-go --cql "(and mate wtm)" games.pgn
+pgn-extract --cql "(and mate wtm)" games.pgn
 ```
 
 This finds checkmate positions where it's white to move (meaning black delivered the mate).
@@ -130,13 +130,13 @@ Use square brackets to match any piece from a set:
 
 ```bash
 # Games with a white queen on d4
-pgn-extract-go --cql "piece Q d4" games.pgn
+pgn-extract --cql "piece Q d4" games.pgn
 
 # Games with any black piece on e5
-pgn-extract-go --cql "piece a e5" games.pgn
+pgn-extract --cql "piece a e5" games.pgn
 
 # Games with a rook or queen on the a-file, rank 1
-pgn-extract-go --cql "piece [RQ] a1" games.pgn
+pgn-extract --cql "piece [RQ] a1" games.pgn
 ```
 
 ---
@@ -182,13 +182,13 @@ Use brackets with ranges to match multiple squares:
 
 ```bash
 # White pawns on the 5th rank (advanced pawns)
-pgn-extract-go --cql "piece P [a-h]5" games.pgn
+pgn-extract --cql "piece P [a-h]5" games.pgn
 
 # Any piece on the e-file
-pgn-extract-go --cql "piece ? e[1-8]" games.pgn
+pgn-extract --cql "piece ? e[1-8]" games.pgn
 
 # Empty central squares (e4, d4, e5, d5)
-pgn-extract-go --cql "piece _ [d-e][4-5]" games.pgn
+pgn-extract --cql "piece _ [d-e][4-5]" games.pgn
 ```
 
 ---
@@ -219,13 +219,13 @@ Examples:
 
 ```bash
 # White king on e1 (hasn't castled or moved)
-pgn-extract-go --cql "piece K e1" games.pgn
+pgn-extract --cql "piece K e1" games.pgn
 
 # Black pawn on d5 (common in many openings)
-pgn-extract-go --cql "piece p d5" games.pgn
+pgn-extract --cql "piece p d5" games.pgn
 
 # Any rook on an open file (checking if square is occupied)
-pgn-extract-go --cql "piece [Rr] [a-h]1" games.pgn
+pgn-extract --cql "piece [Rr] [a-h]1" games.pgn
 ```
 
 ### Attack Detection
@@ -240,13 +240,13 @@ Examples:
 
 ```bash
 # Rook attacks the black king
-pgn-extract-go --cql "attack R k" games.pgn
+pgn-extract --cql "attack R k" games.pgn
 
 # Knight attacks the queen
-pgn-extract-go --cql "attack N q" games.pgn
+pgn-extract --cql "attack N q" games.pgn
 
 # Any piece attacks e5
-pgn-extract-go --cql "attack A e5" games.pgn
+pgn-extract --cql "attack A e5" games.pgn
 ```
 
 ---
@@ -263,10 +263,10 @@ Combine multiple conditions using logical operators. These must be wrapped in pa
 
 ```bash
 # Checkmate with white to move (black delivered mate)
-pgn-extract-go --cql "(and mate wtm)" games.pgn
+pgn-extract --cql "(and mate wtm)" games.pgn
 
 # White king castled kingside AND black king castled queenside
-pgn-extract-go --cql "(and (piece K g1) (piece k c8))" games.pgn
+pgn-extract --cql "(and (piece K g1) (piece k c8))" games.pgn
 ```
 
 ### OR - Any Condition Can Match
@@ -277,10 +277,10 @@ pgn-extract-go --cql "(and (piece K g1) (piece k c8))" games.pgn
 
 ```bash
 # Checkmate or stalemate
-pgn-extract-go --cql "(or mate stalemate)" games.pgn
+pgn-extract --cql "(or mate stalemate)" games.pgn
 
 # King on g1 or c1 (castled either side)
-pgn-extract-go --cql "(or (piece K g1) (piece K c1))" games.pgn
+pgn-extract --cql "(or (piece K g1) (piece K c1))" games.pgn
 ```
 
 ### NOT - Condition Must Not Match
@@ -291,10 +291,10 @@ pgn-extract-go --cql "(or (piece K g1) (piece K c1))" games.pgn
 
 ```bash
 # Positions that are NOT in check
-pgn-extract-go --cql "(not check)" games.pgn
+pgn-extract --cql "(not check)" games.pgn
 
 # Games without castled kings
-pgn-extract-go --cql "(not (or (piece K g1) (piece K c1)))" games.pgn
+pgn-extract --cql "(not (or (piece K g1) (piece K c1)))" games.pgn
 ```
 
 ### Combining Operators
@@ -303,10 +303,10 @@ You can nest logical operators for complex queries:
 
 ```bash
 # Check delivered by knight or bishop
-pgn-extract-go --cql "(and check (or (attack N k) (attack B k)))" games.pgn
+pgn-extract --cql "(and check (or (attack N k) (attack B k)))" games.pgn
 
 # Mate but not with a queen
-pgn-extract-go --cql "(and mate (not (attack Q k)))" games.pgn
+pgn-extract --cql "(and mate (not (attack Q k)))" games.pgn
 ```
 
 ---
@@ -348,13 +348,13 @@ Comparisons use prefix notation (operator first):
 
 ```bash
 # Games where white has lost pawns
-pgn-extract-go --cql "(< (count P) 8)" games.pgn
+pgn-extract --cql "(< (count P) 8)" games.pgn
 
 # Games with a piece imbalance (not equal material)
-pgn-extract-go --cql "(!= (count [QRBN]) (count [qrbn]))" games.pgn
+pgn-extract --cql "(!= (count [QRBN]) (count [qrbn]))" games.pgn
 
 # Endgames with few pieces (6 or fewer total)
-pgn-extract-go --cql "(<= (count ?) 6)" games.pgn
+pgn-extract --cql "(<= (count ?) 6)" games.pgn
 ```
 
 ### The material Filter
@@ -370,10 +370,10 @@ Material values: Pawn=1, Knight=3, Bishop=3, Rook=5, Queen=9
 
 ```bash
 # White has more material
-pgn-extract-go --cql "(> (material \"white\") (material \"black\"))" games.pgn
+pgn-extract --cql "(> (material \"white\") (material \"black\"))" games.pgn
 
 # Material is equal
-pgn-extract-go --cql "(== (material \"white\") (material \"black\"))" games.pgn
+pgn-extract --cql "(== (material \"white\") (material \"black\"))" games.pgn
 ```
 
 ---
@@ -388,7 +388,7 @@ Reflects the pattern across the center of the board (a-file ↔ h-file):
 
 ```bash
 # King on g1 OR b1 (castled on either side, for both colors)
-pgn-extract-go --cql "(flip (piece K g1))" games.pgn
+pgn-extract --cql "(flip (piece K g1))" games.pgn
 ```
 
 The `flip` transformation takes the pattern `piece K g1` and also checks `piece K b1`.
@@ -399,7 +399,7 @@ Reflects the pattern top to bottom (rank 1 ↔ rank 8):
 
 ```bash
 # Rook on first rank OR eighth rank
-pgn-extract-go --cql "(flipvertical (piece R [a-h]1))" games.pgn
+pgn-extract --cql "(flipvertical (piece R [a-h]1))" games.pgn
 ```
 
 ### flipcolor - Swap Colors
@@ -408,7 +408,7 @@ Swaps white and black pieces, swaps `wtm` and `btm`, and mirrors the ranks:
 
 ```bash
 # Pattern for either color
-pgn-extract-go --cql "(flipcolor (piece K e1))" games.pgn
+pgn-extract --cql "(flipcolor (piece K e1))" games.pgn
 ```
 
 This matches white king on e1 OR black king on e8.
@@ -419,7 +419,7 @@ Tries the pattern at every possible position on the board:
 
 ```bash
 # Find a piece formation anywhere on the board
-pgn-extract-go --cql "(shift (and (piece N c3) (piece B c4)))" games.pgn
+pgn-extract --cql "(shift (and (piece N c3) (piece B c4)))" games.pgn
 ```
 
 ### shifthorizontal / shiftvertical
@@ -428,7 +428,7 @@ Shift pattern only left/right or only up/down:
 
 ```bash
 # Rook on any square of the first rank
-pgn-extract-go --cql "(shifthorizontal (piece R a1))" games.pgn
+pgn-extract --cql "(shifthorizontal (piece R a1))" games.pgn
 ```
 
 A transformation can contain another transformation. The parser rejects a query when nested
@@ -444,13 +444,13 @@ Filter games by their header information (tags), not just positions.
 
 ```bash
 # White wins
-pgn-extract-go --cql "result \"1-0\"" games.pgn
+pgn-extract --cql "result \"1-0\"" games.pgn
 
 # Black wins
-pgn-extract-go --cql "result \"0-1\"" games.pgn
+pgn-extract --cql "result \"0-1\"" games.pgn
 
 # Draws
-pgn-extract-go --cql "result \"1/2-1/2\"" games.pgn
+pgn-extract --cql "result \"1/2-1/2\"" games.pgn
 ```
 
 ### player - Player Name
@@ -459,10 +459,10 @@ Searches both White and Black player names:
 
 ```bash
 # Games with Fischer
-pgn-extract-go --cql "player \"Fischer\"" games.pgn
+pgn-extract --cql "player \"Fischer\"" games.pgn
 
 # Games with Kasparov
-pgn-extract-go --cql "player \"Kasparov\"" games.pgn
+pgn-extract --cql "player \"Kasparov\"" games.pgn
 ```
 
 The search is case-sensitive and matches partial names.
@@ -473,13 +473,13 @@ Use with comparison operators:
 
 ```bash
 # Games from 1972
-pgn-extract-go --cql "(== (year) 1972)" games.pgn
+pgn-extract --cql "(== (year) 1972)" games.pgn
 
 # Games after 2000
-pgn-extract-go --cql "(> (year) 2000)" games.pgn
+pgn-extract --cql "(> (year) 2000)" games.pgn
 
 # Games from the 1990s
-pgn-extract-go --cql "(and (>= (year) 1990) (< (year) 2000))" games.pgn
+pgn-extract --cql "(and (>= (year) 1990) (< (year) 2000))" games.pgn
 ```
 
 If the year of a game is unknown, each comparison with it is false.
@@ -490,10 +490,10 @@ Check player ratings:
 
 ```bash
 # White player rated above 2700
-pgn-extract-go --cql "(> (elo \"white\") 2700)" games.pgn
+pgn-extract --cql "(> (elo \"white\") 2700)" games.pgn
 
 # Both players above 2600
-pgn-extract-go --cql "(and (> (elo \"white\") 2600) (> (elo \"black\") 2600))" games.pgn
+pgn-extract --cql "(and (> (elo \"white\") 2600) (> (elo \"black\") 2600))" games.pgn
 ```
 
 If a rating is unknown, each comparison with it is false.
@@ -514,10 +514,10 @@ The `pin` filter detects when a piece is pinned:
 
 ```bash
 # Knight pinned by bishop to king
-pgn-extract-go --cql "(pin N b K)" games.pgn
+pgn-extract --cql "(pin N b K)" games.pgn
 
 # Any piece pinned by rook to queen
-pgn-extract-go --cql "(pin A r Q)" games.pgn
+pgn-extract --cql "(pin A r Q)" games.pgn
 ```
 
 ### ray - Pieces Along a Line
@@ -532,10 +532,10 @@ Directions: `horizontal`, `vertical`, `diagonal`, `orthogonal`. Each of the othe
 
 ```bash
 # Rook and king on same rank
-pgn-extract-go --cql "ray \"horizontal\" R K" games.pgn
+pgn-extract --cql "ray \"horizontal\" R K" games.pgn
 
 # Bishop and king on same diagonal
-pgn-extract-go --cql "ray \"diagonal\" B k" games.pgn
+pgn-extract --cql "ray \"diagonal\" B k" games.pgn
 ```
 
 ### between - Squares Between Two Points
@@ -548,7 +548,7 @@ Check that two squares are on one line with at least one square between them. Th
 
 ```bash
 # White rook on a1 and king on e1 with the squares between them empty
-pgn-extract-go --cql "(and (piece R a1) (piece K e1) (piece _ b1) (piece _ c1) (piece _ d1))" games.pgn
+pgn-extract --cql "(and (piece R a1) (piece K e1) (piece _ b1) (piece _ c1) (piece _ d1))" games.pgn
 ```
 
 ---
@@ -562,7 +562,7 @@ For complex queries, you can save your CQL in a file and reference it:
 echo '(and mate (piece [RQ] [a-h]8))' > back-rank-mate.cql
 
 # Use the file
-pgn-extract-go --cql-file back-rank-mate.cql games.pgn
+pgn-extract --cql-file back-rank-mate.cql games.pgn
 ```
 
 ### File Format
@@ -595,13 +595,13 @@ Note: Comments (lines starting with `#`) are not currently supported in CQL file
 **Back Rank Mate**: King trapped on back rank, mated by rook or queen:
 
 ```bash
-pgn-extract-go --cql "(and mate (piece [RQ] [a-h]8) (piece k [a-h]8))" games.pgn
+pgn-extract --cql "(and mate (piece [RQ] [a-h]8) (piece k [a-h]8))" games.pgn
 ```
 
 **Smothered Mate**: King surrounded by own pieces, mated by knight:
 
 ```bash
-pgn-extract-go --cql "(and mate (attack N k))" games.pgn
+pgn-extract --cql "(and mate (attack N k))" games.pgn
 ```
 
 ### Finding Opening Patterns
@@ -609,13 +609,13 @@ pgn-extract-go --cql "(and mate (attack N k))" games.pgn
 **Sicilian Dragon**: Black fianchettoed bishop and pawn on d6:
 
 ```bash
-pgn-extract-go --cql "(and (piece p d6) (piece b g7))" games.pgn
+pgn-extract --cql "(and (piece p d6) (piece b g7))" games.pgn
 ```
 
 **King's Indian Defense**: Similar fianchetto with pawn on d6:
 
 ```bash
-pgn-extract-go --cql "(and (piece p d6) (piece p g6) (piece b g7))" games.pgn
+pgn-extract --cql "(and (piece p d6) (piece p g6) (piece b g7))" games.pgn
 ```
 
 ### Finding Endgame Positions
@@ -623,14 +623,14 @@ pgn-extract-go --cql "(and (piece p d6) (piece p g6) (piece b g7))" games.pgn
 **Rook Endgames**: Only rooks and pawns remain:
 
 ```bash
-pgn-extract-go --cql "(and (== (count [QBN]) 0) (== (count [qbn]) 0) (> (count [Rr]) 0))" games.pgn
+pgn-extract --cql "(and (== (count [QBN]) 0) (== (count [qbn]) 0) (> (count [Rr]) 0))" games.pgn
 ```
 
 **Opposite-Colored Bishops**: Each side has one bishop on different colors:
 
 ```bash
 # Simplified: each side has exactly one bishop
-pgn-extract-go --cql "(and (== (count B) 1) (== (count b) 1))" games.pgn
+pgn-extract --cql "(and (== (count B) 1) (== (count b) 1))" games.pgn
 ```
 
 ### Finding Tactical Themes
@@ -638,7 +638,7 @@ pgn-extract-go --cql "(and (== (count B) 1) (== (count b) 1))" games.pgn
 **Queen Sacrifice**: Games where white loses the queen but wins:
 
 ```bash
-pgn-extract-go --cql "(and (== (count Q) 0) (> (count q) 0) (result \"1-0\"))" games.pgn
+pgn-extract --cql "(and (== (count Q) 0) (> (count q) 0) (result \"1-0\"))" games.pgn
 ```
 
 ### Finding Games by Criteria
@@ -646,13 +646,13 @@ pgn-extract-go --cql "(and (== (count Q) 0) (> (count q) 0) (result \"1-0\"))" g
 **High-Level Games from the 1970s**:
 
 ```bash
-pgn-extract-go --cql "(and (>= (year) 1970) (< (year) 1980) (> (elo \"white\") 2600))" games.pgn
+pgn-extract --cql "(and (>= (year) 1970) (< (year) 1980) (> (elo \"white\") 2600))" games.pgn
 ```
 
 **Fischer's Wins as White**:
 
 ```bash
-pgn-extract-go --cql "(and (player \"Fischer\") (result \"1-0\"))" games.pgn
+pgn-extract --cql "(and (player \"Fischer\") (result \"1-0\"))" games.pgn
 ```
 
 ---
