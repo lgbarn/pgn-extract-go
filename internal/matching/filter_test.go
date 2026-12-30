@@ -1,8 +1,6 @@
 package matching
 
 import (
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -315,9 +313,7 @@ func TestGameFilter_SetSubstringMatch(t *testing.T) {
 	}
 }
 
-func TestGameFilter_LoadTagFile(t *testing.T) {
-	dir := t.TempDir()
-
+func TestGameFilter_LoadTags(t *testing.T) {
 	tests := []struct {
 		name         string
 		content      string
@@ -370,14 +366,9 @@ Result = "1-0"`,
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			filename := filepath.Join(dir, tt.name+".txt")
-			if err := os.WriteFile(filename, []byte(tt.content), 0644); err != nil {
-				t.Fatalf("Failed to write temp file: %v", err)
-			}
-
 			gf := NewGameFilter()
-			if err := gf.LoadTagFile(filename); err != nil {
-				t.Fatalf("LoadTagFile failed: %v", err)
+			if err := gf.LoadTags(strings.NewReader(tt.content)); err != nil {
+				t.Fatalf("LoadTags failed: %v", err)
 			}
 
 			if gf.TagMatcher.CriteriaCount() != tt.wantTags {
@@ -390,27 +381,14 @@ Result = "1-0"`,
 	}
 }
 
-func TestGameFilter_LoadTagFile_NonExistent(t *testing.T) {
-	gf := NewGameFilter()
-	err := gf.LoadTagFile("/nonexistent/path/to/file.txt")
-	if err == nil {
-		t.Error("LoadTagFile should return error for nonexistent file")
-	}
-}
-
-func TestGameFilter_LoadTagFile_Integration(t *testing.T) {
-	dir := t.TempDir()
-	filename := filepath.Join(dir, "criteria.txt")
+func TestGameFilter_LoadTags_Integration(t *testing.T) {
 	content := `White = "Fischer, Robert"
 Result = "1-0"
 `
-	if err := os.WriteFile(filename, []byte(content), 0644); err != nil {
-		t.Fatalf("Failed to write temp file: %v", err)
-	}
 
 	gf := NewGameFilter()
-	if err := gf.LoadTagFile(filename); err != nil {
-		t.Fatalf("LoadTagFile failed: %v", err)
+	if err := gf.LoadTags(strings.NewReader(content)); err != nil {
+		t.Fatalf("LoadTags failed: %v", err)
 	}
 
 	// Game that matches both criteria
@@ -438,7 +416,7 @@ Result = "1-0"
 	}
 }
 
-func TestGameFilter_LoadTagFile_ReportsInvalidLine(t *testing.T) {
+func TestGameFilter_LoadTags_ReportsInvalidLine(t *testing.T) {
 	tests := []struct {
 		name    string
 		content string
@@ -450,15 +428,10 @@ func TestGameFilter_LoadTagFile_ReportsInvalidLine(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			filename := filepath.Join(t.TempDir(), "criteria.txt")
-			if err := os.WriteFile(filename, []byte(tt.content), 0644); err != nil {
-				t.Fatalf("WriteFile: %v", err)
-			}
-
-			err := NewGameFilter().LoadTagFile(filename)
+			err := NewGameFilter().LoadTags(strings.NewReader(tt.content))
 
 			if err == nil || !strings.HasPrefix(err.Error(), tt.want) {
-				t.Errorf("LoadTagFile error = %v; want prefix %q", err, tt.want)
+				t.Errorf("LoadTags error = %v; want prefix %q", err, tt.want)
 			}
 		})
 	}

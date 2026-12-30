@@ -180,23 +180,11 @@ func ValidateGame(game *chess.Game) *ValidationResult {
 	}
 
 	// Replay game to validate moves
-	var board *chess.Board
-	var err error
-
-	if fen, ok := game.Tags["FEN"]; ok {
-		board, err = engine.NewBoardFromFEN(fen)
-		if err != nil {
-			result.Valid = false
-			result.ErrorMsg = fmt.Sprintf("invalid FEN: %q", fen)
-			return result
-		}
-		if err := engine.CheckSideToMove(board); err != nil {
-			result.Valid = false
-			result.ErrorMsg = fmt.Sprintf("invalid FEN: %q: %v", fen, err)
-			return result
-		}
-	} else {
-		board = engine.MustBoardFromFEN(engine.InitialFEN)
+	board, err := startBoard(game)
+	if err != nil {
+		result.Valid = false
+		result.ErrorMsg = err.Error()
+		return result
 	}
 
 	plyCount := 0
@@ -219,6 +207,23 @@ func ValidateGame(game *chess.Game) *ValidationResult {
 	game.MovesOK = true
 
 	return result
+}
+
+// startBoard returns a board with the start position of a game, or an error if the FEN tag is not
+// valid.
+func startBoard(game *chess.Game) (*chess.Board, error) {
+	fen, hasFEN := game.Tags["FEN"]
+	if !hasFEN {
+		return engine.NewInitialBoard(), nil
+	}
+	board, err := engine.NewBoardFromFEN(fen)
+	if err != nil {
+		return nil, fmt.Errorf("invalid FEN: %q", fen)
+	}
+	if err := engine.CheckSideToMove(board); err != nil {
+		return nil, fmt.Errorf("invalid FEN: %q: %w", fen, err)
+	}
+	return board, nil
 }
 
 // CountPlies counts the number of plies (half-moves) in a game.

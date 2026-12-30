@@ -18,7 +18,7 @@ var (
 	appendOutput = flag.Bool("a", false, "Append to output file instead of overwrite")
 	sevenTagOnly = flag.Bool("7", false, "Output only the seven tag roster")
 	noTags       = flag.Bool("notags", false, "Don't output any tags")
-	rosterFile   = flag.String("R", "", "File with the names of the tags to output first, one per line")
+	rosterFiles  = fileFlag("R", "Output first the tags in this `file`, which has one name per line")
 	onlyRoster   = flag.Bool("xroster", false, "Output only the tags in the -R file")
 	removedTags  = listFlag("detag", "Don't output this `tag` (repeat the option for more tags)")
 	lineLength   = flag.Int("w", 80, "Maximum line length")
@@ -40,14 +40,14 @@ var (
 	suppressDuplicates = flag.Bool("D", false, "Suppress duplicate games")
 	duplicateFile      = flag.String("d", "", "Output duplicates to this file")
 	outputDupsOnly     = flag.Bool("U", false, "Output only duplicates (suppress unique games)")
-	checkFile          = flag.String("c", "", "Check `file` for duplicate detection: a PGN file, or a list of PGN files with one name on each line")
+	checkFileNames     = fileFlag("c", "Check `file` for duplicate detection: a PGN file, or a list of PGN files with one name on each line")
 	duplicateCapacity  = flag.Int("duplicate-capacity", 0, "Maximum duplicate hash table entries (0 = unlimited)")
 
 	// ECO classification
 	ecoFile = flag.String("e", "", "ECO classification file (PGN format)")
 
 	// Filtering options
-	tagFile         = flag.String("t", "", "Tag criteria file for filtering")
+	tagFiles        = fileFlag("t", "Tag criteria `file` for filtering")
 	playerFilter    = listFlag("p", "Filter by player `name` (either color; repeat the option for more names)")
 	whiteFilter     = listFlag("Tw", "Filter by White player `name` (repeat the option for more names)")
 	blackFilter     = listFlag("Tb", "Filter by Black player `name` (repeat the option for more names)")
@@ -55,6 +55,7 @@ var (
 	dateFilter      = listFlag("Td", "Filter by the start of the `date`, or by a date after b (before) or a (after), such as 1962.03 or b1962")
 	ecoFilter       = listFlag("Te", "Filter by the start of the ECO `code` (repeat the option for more codes)")
 	resultFilter    = listFlag("Tr", "Filter by `result`: 1-0, 0-1 or 1/2 (repeat the option for more results)")
+	timeFilter      = listFlag("Tt", "Filter by the start of the TimeControl tag `value` (repeat the option for more values)")
 	hashCodeFilter  = listFlag("Th", "Filter by the start of the HashCode tag `value` (repeat the option for more values)")
 	negateMatch     = flag.Bool("n", false, "Output games that DON'T match criteria")
 	useSoundex      = flag.Bool("S", false, "Also match names that sound the same (players, annotators, events and sites)")
@@ -64,10 +65,11 @@ var (
 	fenFilter          = listFlag("Tf", "Filter by `position`: a FEN, which can have wildcards (repeat the option for more positions)")
 	invertedFENFilter  = listFlag("fenpatterni", "Filter by `position`, also with exchanged colors (repeat the option for more positions)")
 	positionHashFilter = listFlag("H", "Filter by the Polyglot hash `code` of a position (repeat the option for more codes)")
-	positionFile       = flag.String("x", "", "File with positions to match: a FEN, or the moves to the position")
+	positionFiles      = fileFlag("x", "Match the positions in this `file`: a FEN, or the moves to the position")
 	whiteToMove        = flag.Bool("wtm", false, "Match positions only with White to move")
 	blackToMove        = flag.Bool("btm", false, "Match positions only with Black to move")
 	matchPlyLimit      = flag.Int("matchplylimit", 0, "Look for positions only in the first N plies (0 = no limit)")
+	matchStartPly      = flag.Int("matchstartply", 0, "Look for positions only from ply N on, such as 3 for the position after White's second move")
 	matchMark          = flag.String("markmatches", "", "Add this comment at the position that matches. FEN adds the FEN of the position")
 	addLabelTag        = flag.Bool("addlabeltag", false, "Add a MatchLabel tag with the label of the FENPattern line that matches")
 
@@ -76,8 +78,8 @@ var (
 	maxPly    = flag.Int("maxply", 0, "Maximum ply count (0 = no limit)")
 	minMoves  = flag.Int("minmoves", 0, "Minimum number of moves")
 	maxMoves  = flag.Int("maxmoves", 0, "Maximum number of moves (0 = no limit)")
-	exactPly  = flag.Int("exactply", 0, "Exact ply count to match")
-	exactMove = flag.Int("exactmoves", 0, "Exact move count to match")
+	exactPly  = numberFlag("exactply", "Exact ply count to match")
+	exactMove = numberFlag("exactmoves", "Exact move count to match")
 	plyRange  = flag.String("plyrange", "", "Ply range to match (e.g., '20-40')")
 	moveRange = flag.String("moverange", "", "Move range to match (e.g., '10-20')")
 	stopAfter = flag.Int("stopafter", 0, "Stop after matching N games")
@@ -96,7 +98,7 @@ var (
 	skipMatching = flag.String("skipmatching", "", "Don't output the matched games with these numbers, such as 1:10,15")
 
 	// Games that don't match
-	nonMatchingFile = flag.String("nonmatching", "", "Write the games that don't match to this file")
+	nonMatchingFile = flag.String("nonmatching", "", "Write the games that don't match to this file, or to the standard output for the name stdout")
 	suppressMatched = flag.Bool("suppressmatched", false, "Don't output the games that match (see -nonmatching)")
 
 	// Ending filters
@@ -131,7 +133,7 @@ var (
 	cqlFile  = flag.String("cql-file", "", "File containing CQL query")
 
 	// Variation matching
-	variationFile = flag.String("v", "", "File with move sequences to match from the first move, in any move order (see -P and -vanywhere)")
+	variationFiles = fileFlag("v", "Match the move sequences in this `file` from the first move, in any move order (see -P and -vanywhere)")
 
 	// Material matching
 	materialMatch        = listFlag("z", "Match positions with at least this `material`, such as QR:qrr (repeat the option for more material). A file has descriptions as in -materialz")
@@ -176,8 +178,8 @@ var (
 	allowNullMoves = flag.Bool("allownullmoves", false, "Accept null moves (--) in the main line")
 
 	// Logging
-	logFile    = flag.String("l", "", "Write diagnostics to log file")
-	appendLog  = flag.String("L", "", "Append diagnostics to log file")
+	logFile    = flag.String("l", "", "Write the messages about games and the game count to this file")
+	appendLog  = flag.String("L", "", "Append the messages about games and the game count to this file")
 	reportOnly = flag.Bool("r", false, "Report errors without extracting games")
 
 	// Other options
@@ -190,9 +192,9 @@ var (
 	workers = flag.Int("workers", 0, "Number of worker threads (0 = auto-detect based on CPU cores)")
 
 	// File input options
-	fileListFile = flag.String("f", "", "File containing list of PGN files to process (one per line)")
+	fileListFiles = fileFlag("f", "Process the PGN files in this `file`, which has one name per line")
 	// Note: -A flag is handled manually before flag.Parse() in loadArgsFromFileIfSpecified
-	argsFile = flag.String("A", "", "File containing command-line arguments (one per line, # for comments)")
+	argsFiles = fileFlag("A", "Read command-line arguments from this `file` (one or more per line, # for comments)")
 
 	// ECO-based output splitting
 	ecoSplit      = flag.Int("E", 0, "Split output by the first N characters of the ECO code: 1=A-E, 2=A0-E9, 3=A00-E99, 4 to 10 for longer codes such as B12j1")
@@ -208,7 +210,7 @@ var (
 	nestedComments = flag.Bool("nestedcomments", false, "Allow nested comments in PGN parsing")
 
 	// Fuzzy duplicate detection
-	fuzzyDepth = flag.Int("fuzzydepth", -1, "Match duplicates by the position at this ply depth, or by the last position for 0. Without this option all moves must be the same")
+	fuzzyDepth = numberFlag("fuzzydepth", "Match duplicates by the position at this ply depth, or by the last position for 0. Without this option all moves must be the same")
 
 	// Variation splitting
 	splitVariants = new(bool)
@@ -218,11 +220,16 @@ var (
 	_ = flag.Bool("Z", false, "No effect. The table for duplicates always stays in memory")
 )
 
-// longNames has the options with a second, long name in the C version.
+// noNumber is the value of an option that can have the number 0, if the command does not have the option.
+const noNumber = -1
+
+// longNames has the options with a second name in the C version, which is usually a long one.
 var longNames = map[string]string{
 	"50":           "fifty",
+	"M":            "checkmate",
 	"checkfile":    "c",
 	"duplicates":   "d",
+	"help":         "h",
 	"json":         "J",
 	"linelength":   "w",
 	"nocomments":   "C",
@@ -256,6 +263,26 @@ func listFlag(name, usage string) *[]string {
 		return nil
 	})
 	return &values
+}
+
+// numberFlag defines an option for a number from 0 on. Without the option, the number is noNumber.
+func numberFlag(name, usage string) *int {
+	number := flag.Int(name, noNumber, usage)
+	flag.Lookup(name).DefValue = "0" // so that the help does not name noNumber, which is not permitted
+	return number
+}
+
+// fileFlag defines an option for a file that can occur more than once. It returns all names. An
+// empty name means no file.
+func fileFlag(name, usage string) *[]string {
+	var names []string
+	flag.Func(name, usage, func(value string) error {
+		if value != "" {
+			names = append(names, value)
+		}
+		return nil
+	})
+	return &names
 }
 
 // parseAppend stores the value of -append. The option -a has no value, so the next option can be

@@ -27,7 +27,10 @@ import (
 var programVersion = "0.1.0"
 
 func main() {
-	flag.Usage = usage
+	// The flag package calls this only after an error. The complete help would hide the message.
+	flag.Usage = func() {
+		fmt.Fprintln(os.Stderr, "Use -h for a list of the options. A value stands after a blank, such as -w 100.")
+	}
 
 	// First pass: check for -A flag to load arguments file
 	// We need to do a quick scan of os.Args to find -A before full parsing
@@ -71,30 +74,27 @@ func main() {
 		os.Exit(1)
 	}
 
-	if *fileListFile != "" {
-		fileList, err := loadFileList(*fileListFile)
+	for _, filename := range *fileListFiles {
+		fileList, err := loadFileList(filename)
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "Error loading file list %s: %v\n", *fileListFile, err)
+			fmt.Fprintf(os.Stderr, "Error loading file list %s: %v\n", filename, err)
 			os.Exit(1)
 		}
 		files = append(files, fileList...)
 	}
-	checkFiles, err := findCheckFiles(*checkFile)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "Error opening check file %s: %v\n", *checkFile, err)
-		os.Exit(1)
+	var checkFiles []string
+	for _, filename := range *checkFileNames {
+		names, err := findCheckFiles(filename)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "Error opening check file %s: %v\n", filename, err)
+			os.Exit(1)
+		}
+		checkFiles = append(checkFiles, names...)
 	}
 	recordInputFiles(files, checkFiles)
 	cfg.Duplicate.NameFiles = max(len(files), 1)+len(checkFiles) > 1 // no files means the standard input
 
-	if *rosterFile != "" {
-		roster, err := loadTagRoster(*rosterFile)
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "Error loading tag roster %s: %v\n", *rosterFile, err)
-			os.Exit(1)
-		}
-		cfg.Output.TagRoster = roster
-	}
+	cfg.Output.TagRoster = loadTagRoster(*rosterFiles)
 	cfg.Annotation.EloRatings = loadPlayerList("addelotags", *eloFile)
 	cfg.Annotation.FIDEIDs = loadPlayerList("addfideidtags", *fideIDFile)
 
@@ -122,7 +122,6 @@ func main() {
 	// must not do that.
 	setupOutputFile(cfg)
 	cfg.Duplicate.DuplicateFile = openGameFile(*duplicateFile, "duplicate file", cfg)
-	cfg.NonMatchingFile = openGameFile(*nonMatchingFile, "file for the games that don't match", cfg)
 
 	// Set up output splitting
 	var splitWriter *SplitWriter
@@ -173,6 +172,7 @@ func main() {
 	if cfg.Output.JSONFormat && splitWriter == nil && ecoSplitWriter == nil && !*reportOnly {
 		cfg.OutputFile = output.NewJSONStream(cfg.OutputFile, cfg)
 	}
+	cfg.NonMatchingFile = openNonMatchingFile(cfg, splitWriter != nil || ecoSplitWriter != nil)
 
 	// Process input files or stdin
 	totalGames, outputGames, duplicates := processAllInputs(ctx, files)
@@ -187,7 +187,7 @@ func main() {
 
 	// Report statistics
 	if *summary || (!*quiet && !*reportOnly) {
-		reportStatistics(detector, outputGames, duplicates, totalGames)
+		reportStatistics(cfg.LogFile, detector, outputGames, duplicates, totalGames)
 	}
 
 	closeOutputs(ctx, splitWriter)
@@ -206,13 +206,16 @@ func validateFlags() error {
 	if err := validateSplitFlags(); err != nil {
 		return err
 	}
+	if err := validateFilterFlags(); err != nil {
+		return err
+	}
 	if *fuzzyDepth < -1 {
 		return fmt.Errorf("invalid -fuzzydepth %d: use the number of plies, or 0 for the last position", *fuzzyDepth)
 	}
-	if *rosterFile != "" && *sevenTagOnly {
+	if len(*rosterFiles) > 0 && *sevenTagOnly {
 		return errors.New("-7 cannot be used with -R, because it has its own tags and order")
 	}
-	if *onlyRoster && *rosterFile == "" {
+	if *onlyRoster && len(*rosterFiles) == 0 {
 		return errors.New("-xroster needs -R, the file with the tags to output")
 	}
 	for _, tag := range *removedTags {
@@ -264,6 +267,44 @@ func validateFlags() error {
 	if *jsonOutput && *appendOutput {
 		return errors.New("-a cannot be used with -J, because a JSON file holds one document")
 	}
+	return validateNumbers()
+}
+
+// validateNumbers reports a negative number. Only -dropply can have one.
+func validateNumbers() error {
+	var err error
+	flag.Visit(func(option *flag.Flag) {
+		value, hasGet := option.Value.(flag.Getter)
+		if !hasGet || option.Name == "dropply" {
+			return
+		}
+		if number, isNumber := value.Get().(int); isNumber && number < 0 {
+			err = fmt.Errorf("invalid -%s %d: use 0 or more", option.Name, number)
+		}
+	})
+	return err
+}
+
+// validateFilterFlags reports filters that no game can pass.
+func validateFilterFlags() error {
+	for _, options := range []struct {
+		first, second string
+		both          bool
+	}{
+		{"checkmate", "stalemate", *checkmateFilter && *stalemateFilter},
+		{"higherratedwinner", "lowerratedwinner", *higherRatedWinner && *lowerRatedWinner},
+		{"nosetuptags", "onlysetuptags", *noSetupTags && *onlySetupTags},
+	} {
+		if options.both {
+			return fmt.Errorf("-%s cannot be used with -%s, because no game has both", options.first, options.second)
+		}
+	}
+	if *maxPly > 0 && *minPly > *maxPly {
+		return fmt.Errorf("-minply %d is above -maxply %d, so there are no games", *minPly, *maxPly)
+	}
+	if *pieceCount == 1 {
+		return errors.New("invalid -piececount 1: a position has at least 2 pieces, the kings")
+	}
 	return nil
 }
 
@@ -293,27 +334,36 @@ func validateTagName(name string) error {
 	return nil
 }
 
-// loadTagRoster reads the tag names from the -R file, which has one name on each line. The
+// loadTagRoster returns the tag names in the -R files, which have one name on each line. The
 // comments of the C version, which start with %, are also permitted.
-func loadTagRoster(filename string) ([]string, error) {
-	lines, err := loadFileList(filename)
-	if err != nil {
-		return nil, err
-	}
+func loadTagRoster(filenames []string) []string {
 	var roster []string
-	for _, name := range lines {
-		if strings.HasPrefix(name, "%") || slices.Contains(roster, name) {
-			continue
+	addNames := func(r io.Reader) error {
+		lines, err := readFileList(r)
+		if err != nil {
+			return err
 		}
-		if err := validateTagName(name); err != nil {
-			return nil, err
+		names := slices.DeleteFunc(lines, matching.IsComment)
+		if len(names) == 0 {
+			return errors.New("it has no tag names")
 		}
-		roster = append(roster, name)
+		for _, name := range names {
+			if err := validateTagName(name); err != nil {
+				return err
+			}
+			if !slices.Contains(roster, name) {
+				roster = append(roster, name)
+			}
+		}
+		return nil
 	}
-	if len(roster) == 0 {
-		return nil, errors.New("it has no tag names")
+	for _, filename := range filenames {
+		if err := loadLines("-R", filename, addNames); err != nil {
+			fmt.Fprintf(os.Stderr, "Error loading tag roster %s: %v\n", filename, err)
+			os.Exit(1)
+		}
 	}
-	return roster, nil
+	return roster
 }
 
 // loadPlayerList loads the file of an option that adds a tag for each player. It returns nil
@@ -370,7 +420,7 @@ func closeOutputs(ctx *ProcessingContext, splitWriter *SplitWriter) {
 		reportWriteError(ctx.ecoSplitWriter.Close())
 	}
 	for _, w := range []io.Writer{cfg.Duplicate.DuplicateFile, cfg.NonMatchingFile} {
-		if stream, ok := w.(*output.JSONStream); ok {
+		if stream, ok := w.(*output.JSONStream); ok && w != cfg.OutputFile {
 			reportWriteError(stream.Close())
 		}
 	}
@@ -444,8 +494,8 @@ func recordInputFiles(files, checkFiles []string) {
 			gameInputs = append(gameInputs, info)
 		}
 	}
-	optionFiles := []string{*argsFile, *fileListFile, *checkFile, *ecoFile, *rosterFile, *tagFile, *variationFile, *positionFile, *cqlFile, *eloFile, *fideIDFile}
-	optionFiles = append(optionFiles, checkFiles...)
+	optionFiles := []string{*ecoFile, *cqlFile, *eloFile, *fideIDFile}
+	optionFiles = slices.Concat(optionFiles, *argsFiles, *fileListFiles, *checkFileNames, checkFiles, *rosterFiles, *tagFiles, *variationFiles, *positionFiles)
 	for _, material := range slices.Concat(*materialMatch, *materialMatchExact) {
 		if isMaterialFile(material) {
 			optionFiles = append(optionFiles, material)
@@ -504,15 +554,34 @@ func openGameFile(filename, description string, cfg *config.Config) io.Writer {
 		os.Exit(1)
 	}
 	openedFiles = append(openedFiles, file)
+	return gameWriter(file, cfg)
+}
+
+// gameWriter returns the writer for the games in a file. In JSON, one document has all of them.
+func gameWriter(file *os.File, cfg *config.Config) io.Writer {
 	if cfg.Output.JSONFormat {
 		return output.NewJSONStream(file, cfg)
 	}
 	return file
 }
 
+// openNonMatchingFile opens the file for the games that don't match. As in the C version, the name
+// stdout stands for the standard output. The games that match can be there too. split reports
+// that they go into split files.
+func openNonMatchingFile(cfg *config.Config, split bool) io.Writer {
+	switch {
+	case *nonMatchingFile != "stdout" || *reportOnly:
+		return openGameFile(*nonMatchingFile, "file for the games that don't match", cfg)
+	case *outputFile == "" && !split:
+		return cfg.OutputFile
+	default:
+		return gameWriter(os.Stdout, cfg)
+	}
+}
+
 // setupDuplicateDetector creates and configures the duplicate detector.
 func setupDuplicateDetector(cfg *config.Config, checkFiles []string) hashing.DuplicateChecker {
-	if !*suppressDuplicates && *duplicateFile == "" && !*outputDupsOnly && *checkFile == "" {
+	if !*suppressDuplicates && *duplicateFile == "" && !*outputDupsOnly && len(*checkFileNames) == 0 {
 		return nil
 	}
 
@@ -528,7 +597,7 @@ func setupDuplicateDetector(cfg *config.Config, checkFiles []string) hashing.Dup
 	}
 
 	// Load the check files into a temporary non-thread-safe detector
-	if *checkFile != "" {
+	if len(*checkFileNames) > 0 {
 		tempDetector := hashing.NewDuplicateDetector(false, cfg.Duplicate.MaxCapacity)
 		loadCheckFiles(checkFiles, cfg, func(game *chess.Game) { tempDetector.CheckAndAdd(game, replayGame(game)) })
 
@@ -549,9 +618,6 @@ var tagLineRegex = regexp.MustCompile(`(?m)^\s*\[\s*\w+\s*"`)
 // a list with one name on each line. As in the C version, a file that ends in .pgn is not a list.
 // A file with tags is not a list either. A pipe is no list, because the program can read it only once.
 func findCheckFiles(filename string) ([]string, error) {
-	if filename == "" {
-		return nil, nil
-	}
 	info, err := os.Stat(filename)
 	if err != nil {
 		return nil, err
@@ -627,10 +693,10 @@ func setupGameFilter() *matching.GameFilter {
 	filter.SetUseSoundex(*useSoundex)
 	filter.SetSubstringMatch(*tagSubstring)
 
-	// Load tag criteria file if specified
-	if *tagFile != "" {
-		if err := filter.LoadTagFile(*tagFile); err != nil {
-			fmt.Fprintf(os.Stderr, "Error loading tag file %s: %v\n", *tagFile, err)
+	// Load tag criteria files if specified
+	for _, filename := range *tagFiles {
+		if err := loadLines("-t", filename, filter.LoadTags); err != nil {
+			fmt.Fprintf(os.Stderr, "Error loading tag file %s: %v\n", filename, err)
 			os.Exit(1)
 		}
 	}
@@ -642,6 +708,7 @@ func setupGameFilter() *matching.GameFilter {
 	filter.AddAnnotatorFilter(*annotatorFilter...)
 	filter.AddECOFilter(*ecoFilter...)
 	filter.AddResultFilter(*resultFilter...)
+	filter.AddTimeControlFilter(*timeFilter...)
 	filter.AddHashCodeFilter(*hashCodeFilter...)
 	if err := filter.AddDateFilters(*dateFilter...); err != nil {
 		fmt.Fprintf(os.Stderr, "Error: -Td %v\n", err)
@@ -680,9 +747,9 @@ func addPositionFilters(filter *matching.GameFilter) error {
 		return err
 	}
 	positions := filter.PositionMatcher
-	if *positionFile != "" {
-		if err := positions.LoadFile(*positionFile); err != nil {
-			return fmt.Errorf("position file %s: %w", *positionFile, err)
+	for _, filename := range *positionFiles {
+		if err := loadLines("-x", filename, positions.Load); err != nil {
+			return fmt.Errorf("position file %s: %w", filename, err)
 		}
 	}
 
@@ -692,6 +759,7 @@ func addPositionFilters(filter *matching.GameFilter) error {
 	case *blackToMove:
 		positions.SideToMove = chess.BlackToMove
 	}
+	positions.StartPly = *matchStartPly
 	positions.PlyLimit = *matchPlyLimit
 	positions.MainLineOnly = *noVariations
 	return nil
@@ -699,7 +767,7 @@ func addPositionFilters(filter *matching.GameFilter) error {
 
 // loadVariationMatcher loads the variation file if specified.
 func loadVariationMatcher() *matching.VariationMatcher {
-	if *variationFile == "" {
+	if len(*variationFiles) == 0 {
 		return nil
 	}
 
@@ -711,9 +779,11 @@ func loadVariationMatcher() *matching.VariationMatcher {
 	}
 	matcher.SetExactOrder(*varExactOrder)
 
-	if err := matcher.LoadFromFile(*variationFile); err != nil {
-		fmt.Fprintf(os.Stderr, "Error loading variation file %s: %v\n", *variationFile, err)
-		os.Exit(1)
+	for _, filename := range *variationFiles {
+		if err := loadLines("-v", filename, matcher.Load); err != nil {
+			fmt.Fprintf(os.Stderr, "Error loading variation file %s: %v\n", filename, err)
+			os.Exit(1)
+		}
 	}
 
 	return matcher
@@ -723,20 +793,21 @@ func loadVariationMatcher() *matching.VariationMatcher {
 // must have the material of one of them.
 func loadMaterialMatcher() *matching.MaterialMatcher {
 	matcher := matching.NewMaterialMatcher()
-	addPatternOrFile := func(exact bool) func(string) error {
+	addPatternOrFile := func(option string, exact bool) func(string) error {
+		load := func(r io.Reader) error { return matcher.Load(r, !exact) }
 		return func(value string) error {
 			if !isMaterialFile(value) {
 				return matcher.AddPattern(value, exact)
 			}
-			if err := matcher.LoadFile(value, !exact); err != nil {
+			if err := loadLines(option, value, load); err != nil {
 				return fmt.Errorf("file %s: %w", value, err)
 			}
 			return nil
 		}
 	}
 	err := errors.Join(
-		addValues("-z", *materialMatch, addPatternOrFile(false)),
-		addValues("-y", *materialMatchExact, addPatternOrFile(true)),
+		addValues("-z", *materialMatch, addPatternOrFile("-z", false)),
+		addValues("-y", *materialMatchExact, addPatternOrFile("-y", true)),
 		addValues("-materialy", *materialForWhite, func(text string) error { return matcher.AddDescription(text, false) }),
 		addValues("-materialz", *materialForEachColor, func(text string) error { return matcher.AddDescription(text, true) }),
 	)
@@ -815,12 +886,12 @@ func processAllInputs(ctx *ProcessingContext, files []string) (totalGames, outpu
 	return totalGames, outputGames, duplicates
 }
 
-// reportStatistics prints the final statistics to stderr.
-func reportStatistics(detector hashing.DuplicateChecker, outputGames, duplicates, totalGames int) {
+// reportStatistics writes the final statistics.
+func reportStatistics(w io.Writer, detector hashing.DuplicateChecker, outputGames, duplicates, totalGames int) {
 	if detector != nil && !*reportOnly {
-		fmt.Fprintf(os.Stderr, "%d game(s) output, %d duplicate(s) out of %d.\n", outputGames, duplicates, totalGames)
+		fmt.Fprintf(w, "%d game(s) output, %d duplicate(s) out of %d.\n", outputGames, duplicates, totalGames)
 	} else {
-		fmt.Fprintf(os.Stderr, "%d game(s) matched out of %d.\n", GetMatchedCount(), totalGames)
+		fmt.Fprintf(w, "%d game(s) matched out of %d.\n", GetMatchedCount(), totalGames)
 	}
 }
 
@@ -876,68 +947,6 @@ func parseArgs(args []string) []string {
 	}
 }
 
-// loadArgsFile reads command-line arguments from a file.
-// Lines starting with # are treated as comments and ignored.
-// Empty lines are also ignored.
-func loadArgsFile(filename string) ([]string, error) {
-	file, err := os.Open(filename) //nolint:gosec // G304: CLI tool opens user-specified files
-	if err != nil {
-		return nil, err
-	}
-	defer file.Close()
-
-	var args []string
-	scanner := bufio.NewScanner(file)
-	for scanner.Scan() {
-		line := strings.TrimSpace(scanner.Text())
-		// Skip empty lines and comments
-		if line == "" || strings.HasPrefix(line, "#") {
-			continue
-		}
-		// Split line into individual arguments (handles quoted strings)
-		lineArgs := splitArgsLine(line)
-		args = append(args, lineArgs...)
-	}
-
-	if err := scanner.Err(); err != nil {
-		return nil, err
-	}
-
-	return args, nil
-}
-
-// splitArgsLine splits a line into individual arguments, respecting quotes.
-func splitArgsLine(line string) []string {
-	var args []string
-	var current strings.Builder
-	inQuote := false
-	quoteChar := rune(0)
-
-	for _, r := range line {
-		switch {
-		case !inQuote && (r == '"' || r == '\''):
-			inQuote = true
-			quoteChar = r
-		case inQuote && r == quoteChar:
-			inQuote = false
-			quoteChar = 0
-		case !inQuote && (r == ' ' || r == '\t'):
-			if current.Len() > 0 {
-				args = append(args, current.String())
-				current.Reset()
-			}
-		default:
-			current.WriteRune(r)
-		}
-	}
-
-	if current.Len() > 0 {
-		args = append(args, current.String())
-	}
-
-	return args
-}
-
 // loadFileList reads a list of PGN file paths from a file.
 // Returns the list of file paths, skipping empty lines.
 func loadFileList(filename string) ([]string, error) {
@@ -947,8 +956,13 @@ func loadFileList(filename string) ([]string, error) {
 	}
 	defer file.Close()
 
+	return readFileList(file)
+}
+
+// readFileList returns the lines of a list, without empty lines and comments.
+func readFileList(r io.Reader) ([]string, error) {
 	var files []string
-	scanner := bufio.NewScanner(file)
+	scanner := bufio.NewScanner(r)
 	for scanner.Scan() {
 		line := strings.TrimSpace(scanner.Text())
 		// Skip empty lines and comments
@@ -963,35 +977,4 @@ func loadFileList(filename string) ([]string, error) {
 	}
 
 	return files, nil
-}
-
-// loadArgsFromFileIfSpecified scans os.Args for -A flag and loads args from file if found.
-// This must happen before flag.Parse() to inject file arguments.
-func loadArgsFromFileIfSpecified() []string {
-	for i := 1; i < len(os.Args); i++ {
-		// The flag package accepts one or two hyphens
-		arg := os.Args[i]
-		if strings.HasPrefix(arg, "--") {
-			arg = arg[1:]
-		}
-
-		var filename string
-		if arg == "-A" && i+1 < len(os.Args) {
-			filename = os.Args[i+1]
-		} else if after, ok := strings.CutPrefix(arg, "-A="); ok {
-			filename = after
-		}
-
-		if filename == "" {
-			continue
-		}
-
-		args, err := loadArgsFile(filename)
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "Error loading arguments file %s: %v\n", filename, err)
-			os.Exit(1)
-		}
-		return args
-	}
-	return nil
 }

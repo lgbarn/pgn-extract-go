@@ -632,6 +632,7 @@ func TestMoveTextOutput(t *testing.T) {
 		// The PGN standard and the NAG list give these signs the numbers 10 and 14 to 19.
 		{"evaluation signs", nil, pgnGame("g", "1. e4 = e5 += 2. Nf3 =+ Nc6 +/- 3. Bb5 -/+ a6 +- 4. Ba4 -+ Nf6 +/= 5. d3 =/+ *"),
 			"1. e4 $10 e5 $14 2. Nf3 $15 Nc6 $16 3. Bb5 $17 a6 $18 4. Ba4 $19 Nf6 $14 5. d3 $15 *"},
+		{"more than two marks", nil, pgnGame("g", "1. e4!!! e5??? 2. Nf3!?! Nc6!!? 3. Bb5?!? *"), "1. e4 $3 e5 $4 2. Nf3 $5 Nc6 $3 3. Bb5 $6 *"},
 		{"evaluation signs without a space", nil, pgnGame("g", "1. e4= e5-+ 2. Nf3+= *"), "1. e4 $10 e5 $19 2. Nf3 $14 *"},
 		{"check sign before an evaluation sign", nil, pgnGame("g", "1. e4 f5 2. Qh5+ += *"), "1. e4 f5 2. Qh5+ $14 *"},
 
@@ -1473,6 +1474,11 @@ func TestInvalidRequestsFail(t *testing.T) {
 		{"negative ECO level", []string{"-E", "-1", input}, "invalid -E -1: use a number from 1 to 10"},
 		{"split by number and by ECO code", []string{"-#", "1", "-E", "1", "-o", blocked, input}, "-# cannot be used with -E"},
 		{"negative depth for duplicates", []string{"-D", "-fuzzydepth", "-2", input}, "invalid -fuzzydepth -2: use the number of plies, or 0 for the last position"},
+		{"checkmate and stalemate", []string{"-stalemate", "-checkmate", input}, "-checkmate cannot be used with -stalemate"},
+		{"higher and lower rated winner", []string{"-lowerratedwinner", "-higherratedwinner", input}, "-higherratedwinner cannot be used with -lowerratedwinner"},
+		{"games with and without a setup", []string{"-nosetuptags", "-onlysetuptags", input}, "-nosetuptags cannot be used with -onlysetuptags"},
+		{"minimum number of plies above the maximum", []string{"-minply", "3", "-maxply", "2", input}, "-minply 3 is above -maxply 2"},
+		{"piececount of one", []string{"-piececount", "1", input}, "invalid -piececount 1: a position has at least 2 pieces, the kings"},
 		{"ECO file has the name of a directory", []string{"-E", "1", "-o", blocked, input}, "Error writing output"},
 		{"cql not with two operands", []string{"-cql", "(not mate check)", input}, `"not" takes one operand, got 2`},
 		{"JSON output with append", []string{"-J", "-a", input}, "-a cannot be used with -J"},
@@ -1500,6 +1506,82 @@ func TestInvalidRequestsFail(t *testing.T) {
 				t.Errorf("status %d, stderr %q, stdout %q; want status 1, %q and no output", status, stderr, stdout, tt.wantErr)
 			}
 		})
+	}
+}
+
+func TestNegativeNumbersAreErrors(t *testing.T) {
+	input := writeTestFile(t, "in.pgn", pgnGame("a", "1. e4 *"))
+	for _, option := range []string{
+		"-duplicate-capacity", "-eco-max-handles", "-exactmoves", "-exactply", "-fuzzydepth", "-matchstartply", "-maxmoves", "-maxply",
+		"-minmoves", "-minply", "-piececount", "-plylimit", "-startply", "-stopafter", "-w", "-workers",
+	} {
+		t.Run(option, func(t *testing.T) {
+			stdout, stderr, status := runForStatus(t, option, "-1", input)
+
+			if want := "Error: invalid " + option + " -1: use 0 or more\n"; status != 1 || stderr != want || stdout != "" {
+				t.Errorf("status %d, stderr %q, stdout %q; want status 1, %q and no output", status, stderr, stdout, want)
+			}
+		})
+	}
+}
+
+func TestExactNumberOfPliesAndMoves(t *testing.T) {
+	input := writeTestFile(t, "in.pgn", pgnGame("0", "*")+pgnGame("1", "1. e4 *")+pgnGame("2", "1. e4 e5 *")+pgnGame("3", "1. e4 e5 2. d4 *"))
+	tests := []struct {
+		args []string
+		want []string
+	}{
+		{[]string{"-exactply", "0"}, []string{"0"}},
+		{[]string{"-exactply", "1"}, []string{"1"}},
+		{[]string{"-exactmoves", "0"}, []string{"0"}},
+		{[]string{"-exactmoves", "1"}, []string{"1", "2"}},
+		{[]string{"-minply", "2", "-maxply", "2"}, []string{"2"}},
+		{[]string{"-minmoves", "1", "-maxmoves", "1"}, []string{"1", "2"}},
+	}
+	for _, tt := range tests {
+		t.Run(strings.Join(tt.args, " "), func(t *testing.T) {
+			stdout, stderr, status := runForStatus(t, append(tt.args, input)...)
+
+			if got := eventsIn(stdout); !reflect.DeepEqual(got, tt.want) || status != 0 {
+				t.Errorf("status %d, games %q, want %q\nstderr: %s", status, got, tt.want, stderr)
+			}
+		})
+	}
+}
+
+// The complete help would hide the message.
+func TestAnUnknownOptionGivesAShortMessage(t *testing.T) {
+	stdout, stderr, status := runForStatus(t, "-w100")
+
+	want := "flag provided but not defined: -w100\nUse -h for a list of the options. A value stands after a blank, such as -w 100.\n"
+	if status != 2 || stderr != want || stdout != "" {
+		t.Errorf("status %d, stderr %q, want status 2 and %q", status, preview200(stderr), want)
+	}
+}
+
+func TestMessagesAboutGamesGoToTheLogFile(t *testing.T) {
+	input := writeTestFile(t, "in.pgn", pgnGame("legal", "1. e4 *")+pgnGame("illegal", "1. e5 *"))
+	log := filepath.Join(t.TempDir(), "log.txt")
+	_, onScreen, _ := runForStatus(t, "-validate", input)
+	if !strings.Contains(onScreen, "skipping game at line 5") || !strings.HasSuffix(onScreen, "1 game(s) matched out of 2.\n") {
+		t.Fatalf("messages without a log file = %q", onScreen)
+	}
+	for _, run := range []struct{ option, want string }{
+		{"-l", onScreen},
+		{"-L", onScreen + onScreen},
+		{"-l", onScreen},
+	} {
+		_, stderr, status := runForStatus(t, "-validate", run.option, log, input)
+
+		if got := readTestFile(t, log); got != run.want || stderr != "" || status != 0 {
+			t.Errorf("%s: status %d, stderr %q, log %q, want %q", run.option, status, stderr, got, run.want)
+		}
+	}
+
+	// A person who starts the program must see that a file is missing.
+	_, stderr, status := runForStatus(t, "-l", log, input+".missing")
+	if want := "Error opening file " + input + ".missing"; status != 1 || !strings.HasPrefix(stderr, want) {
+		t.Errorf("status %d, stderr %q, want status 1 and %q", status, stderr, want)
 	}
 }
 

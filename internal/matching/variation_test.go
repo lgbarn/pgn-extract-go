@@ -1,26 +1,12 @@
 package matching
 
 import (
-	"os"
-	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/lgbarn/pgn-extract-go/internal/chess"
 	"github.com/lgbarn/pgn-extract-go/internal/testutil"
 )
-
-// ---------------------------------------------------------------------------
-// Helper: write a temp file with given content, return its path
-// ---------------------------------------------------------------------------
-
-func writeTempFile(t *testing.T, dir, name, content string) string {
-	t.Helper()
-	path := filepath.Join(dir, name)
-	if err := os.WriteFile(path, []byte(content), 0644); err != nil {
-		t.Fatalf("failed to write temp file %s: %v", path, err)
-	}
-	return path
-}
 
 // ---------------------------------------------------------------------------
 // Standard PGN snippets used across tests
@@ -60,15 +46,15 @@ const shortGamePGN = `[Event "Test"]
 `
 
 // ===========================================================================
-// Task 1: LoadFromFile tests
+// Task 1: Load tests
 // ===========================================================================
 
 // matcherForFile returns a matcher for the lines of a file with this content.
 func matcherForFile(t *testing.T, content string) *VariationMatcher {
 	t.Helper()
 	vm := NewVariationMatcher()
-	if err := vm.LoadFromFile(writeTempFile(t, t.TempDir(), "moves.txt", content)); err != nil {
-		t.Fatalf("LoadFromFile: %v", err)
+	if err := vm.Load(strings.NewReader(content)); err != nil {
+		t.Fatalf("Load: %v", err)
 	}
 	return vm
 }
@@ -85,7 +71,7 @@ func matcherForLines(t *testing.T, lines ...string) *VariationMatcher {
 	return vm
 }
 
-func TestLoadFromFile_BasicMoveSequences(t *testing.T) {
+func TestLoad_BasicMoveSequences(t *testing.T) {
 	vm := matcherForFile(t, "1. e4 e5 2. Nf3 Nc6\n1. d4 d5 2. c4\n")
 
 	for moves, want := range map[string]bool{
@@ -100,7 +86,7 @@ func TestLoadFromFile_BasicMoveSequences(t *testing.T) {
 	}
 }
 
-func TestLoadFromFile_CommentsAndEmptyLines(t *testing.T) {
+func TestLoad_CommentsAndEmptyLines(t *testing.T) {
 	vm := matcherForFile(t, "# This is a comment\n\n1. e4 c5\n# Another comment\n\n1. d4 d5\n")
 
 	if vm.MatchGame(testutil.MustParseGame(t, shortGamePGN)) {
@@ -111,21 +97,13 @@ func TestLoadFromFile_CommentsAndEmptyLines(t *testing.T) {
 	}
 }
 
-func TestLoadFromFile_WithoutLines(t *testing.T) {
+func TestLoad_WithoutLines(t *testing.T) {
 	for name, content := range map[string]string{"empty file": "", "only comments": "# comment 1\n% comment 2\n"} {
 		t.Run(name, func(t *testing.T) {
 			if matcherForFile(t, content).HasCriteria() {
 				t.Error("HasCriteria() = true, want false")
 			}
 		})
-	}
-}
-
-func TestLoadFromFile_NonExistentFile(t *testing.T) {
-	vm := NewVariationMatcher()
-	err := vm.LoadFromFile("/nonexistent/path/file.txt")
-	if err == nil {
-		t.Error("expected error for non-existent file, got nil")
 	}
 }
 
@@ -459,17 +437,15 @@ func TestNewVariationMatcher(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// LoadFromFile integration: load then match
+// Load integration: load then match
 // ---------------------------------------------------------------------------
 
-func TestLoadFromFile_ThenMatch(t *testing.T) {
-	dir := t.TempDir()
+func TestLoad_ThenMatch(t *testing.T) {
 	content := "1. e4 e5 2. Nf3\n"
-	path := writeTempFile(t, dir, "moves.txt", content)
 
 	vm := NewVariationMatcher()
-	if err := vm.LoadFromFile(path); err != nil {
-		t.Fatalf("LoadFromFile: %v", err)
+	if err := vm.Load(strings.NewReader(content)); err != nil {
+		t.Fatalf("Load: %v", err)
 	}
 
 	game := testutil.MustParseGame(t, italianGamePGN)

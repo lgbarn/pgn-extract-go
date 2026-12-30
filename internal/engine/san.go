@@ -23,13 +23,19 @@ func SAN(board *chess.Board, move *chess.Move) string {
 
 	after := board.Copy()
 	ApplyMove(after, move)
+	return text + CheckSign(after)
+}
+
+// CheckSign returns the check or mate symbol of the move that led to the position, or an empty
+// text for a move without one.
+func CheckSign(board *chess.Board) string {
 	switch {
-	case !IsInCheck(after, after.ToMove):
-		return text
-	case HasLegalMoves(after, after.ToMove):
-		return text + "+"
+	case !IsInCheck(board, board.ToMove):
+		return ""
+	case HasLegalMoves(board, board.ToMove):
+		return "+"
 	default:
-		return text + "#"
+		return "#"
 	}
 }
 

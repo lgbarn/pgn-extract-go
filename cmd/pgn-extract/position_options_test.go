@@ -71,6 +71,13 @@ func TestPositionOptions(t *testing.T) {
 		{"start position with a limit", []string{"--matchplylimit", "1", "-Tf", startBoard},
 			[]string{"sicilian", "transposed", "in a variation", "queen", "castled", "Black castled"}},
 
+		{"position after the first ply of the search", []string{"--matchstartply", "5", "-Tf", broadCenter}, []string{"sicilian", "transposed"}},
+		{"position before the start of the search", []string{"--matchstartply", "6", "-Tf", broadCenter}, []string{}},
+		{"start position with a search from the first ply", []string{"--matchstartply", "1", "-Tf", startBoard},
+			[]string{"sicilian", "transposed", "in a variation", "queen", "castled", "Black castled"}},
+		{"start position with a search from the second ply", []string{"--matchstartply", "2", "-Tf", startBoard}, []string{}},
+		{"first and last ply of the search", []string{"--matchstartply", "3", "--matchplylimit", "4", "-Tf", broadCenter}, []string{"in a variation"}},
+
 		{"a position in a variation does not count without the variations", []string{"-V", "-Tf", broadCenter}, []string{"sicilian", "transposed"}},
 		{"negated position", []string{"-n", "-Tf", broadCenter}, []string{"queen", "castled", "Black castled"}},
 		{"empty values are ignored", []string{"-H", "", "-Tf", "", "--fenpatterni", "", "-Tf", castledKing}, []string{"castled"}},

@@ -31,7 +31,7 @@ pgn-extract -validate -o clean.pgn games.pgn                    # drop games wit
 pgn-extract -keepbroken -o clean.pgn games.pgn                  # end these games before the illegal move
 ```
 
-For other options, run `pgn-extract -h`. For details of an option, search `docs/README.md`.
+For other options, run `pgn-extract -h`. For details of an option, search `docs/README.md`. Commands for the C version of pgn-extract need changes: a value follows after a blank (`-w 100`, not `-w100`), and `-p`, `-n` and `-a` have another meaning. See "Commands of the C Version" in that file.
 
 ## Filters
 

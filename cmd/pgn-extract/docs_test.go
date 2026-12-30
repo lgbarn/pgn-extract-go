@@ -4,6 +4,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -11,6 +12,18 @@ var (
 	helpOption  = regexp.MustCompile(`(?m)^  -(\S+)`)
 	guideOption = regexp.MustCompile("(?m)^\\| `--?([^ `]+)")
 )
+
+// Negative numbers are not permitted, so the help must not show one as the usual value.
+func TestTheHelpShowsNoNegativeNumber(t *testing.T) {
+	_, help, _ := runForStatus(t, "-h")
+
+	if !strings.Contains(help, "  -exactply int\n") {
+		t.Fatalf("no option -exactply in the help text:\n%s", help)
+	}
+	if strings.Contains(help, "(default -") {
+		t.Errorf("a negative default in the help text:\n%s", help)
+	}
+}
 
 // TestTheGuideDescribesAllOptions compares the help text of the program with the option
 // tables in docs/README.md, in both directions.

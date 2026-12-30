@@ -72,7 +72,7 @@ func TestCheckFileFromTheStandardInput(t *testing.T) {
 	defer file.Close()
 	tests := []struct {
 		name  string
-		stdin io.Reader
+		stdin io.ReadSeeker
 	}{
 		{"pipe", strings.NewReader(old)},
 		{"file", file},
@@ -80,13 +80,26 @@ func TestCheckFileFromTheStandardInput(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			input := writeTestFile(t, "in.pgn", pgnGame("a", "1. a4 *")+pgnGame("b", "1. b4 *"))
-			cmd := exec.Command(buildTestBinary(t), "-s", "-D", "-c", "/dev/stdin", input) //nolint:gosec,noctx // G204: test runs the built binary
-			cmd.Stdin = tt.stdin
+			run := func() (stdout, stderr string) {
+				if _, err := tt.stdin.Seek(0, io.SeekStart); err != nil {
+					t.Fatal(err)
+				}
+				var outBuf, errBuf strings.Builder
+				cmd := exec.Command(buildTestBinary(t), "-s", "-D", "-c", "/dev/stdin", input) //nolint:gosec,noctx // G204: test runs the built binary
+				cmd.Stdin, cmd.Stdout, cmd.Stderr = tt.stdin, &outBuf, &errBuf
+				_ = cmd.Run() // a failure has a message in stderr
+				return outBuf.String(), errBuf.String()
+			}
 
-			stdout, err := cmd.Output()
+			stdout, stderr := run()
+			// macOS sometimes gives an error, or the data of the wrong process, if two processes
+			// open /dev/stdin at the same moment. An error of the program stays after 20 runs.
+			for i := 1; i < 20 && stderr != ""; i++ {
+				stdout, stderr = run()
+			}
 
-			if got, want := eventsIn(string(stdout)), []string{"b"}; !reflect.DeepEqual(got, want) || err != nil {
-				t.Errorf("games = %q, %v; want %q", got, err, want)
+			if got, want := eventsIn(stdout), []string{"b"}; !reflect.DeepEqual(got, want) || stderr != "" {
+				t.Errorf("games = %q, stderr %q; want %q and no message", got, stderr, want)
 			}
 		})
 	}

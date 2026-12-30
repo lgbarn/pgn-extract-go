@@ -1,7 +1,7 @@
 package matching
 
 import (
-	"os"
+	"strings"
 	"testing"
 
 	"github.com/lgbarn/pgn-extract-go/internal/chess"
@@ -527,8 +527,8 @@ func TestPositionMatcher_TheFirstPatternGivesTheLabel(t *testing.T) {
 func loadPositions(t *testing.T, content string) *PositionMatcher {
 	t.Helper()
 	pm := NewPositionMatcher()
-	if err := pm.LoadFile(writeTempFile(t, t.TempDir(), "positions.txt", content)); err != nil {
-		t.Fatalf("LoadFile: %v", err)
+	if err := pm.Load(strings.NewReader(content)); err != nil {
+		t.Fatalf("Load: %v", err)
 	}
 	return pm
 }
@@ -540,7 +540,7 @@ const (
 	placementD4      = "rnbqkbnr/pppppppp/8/8/3P4/8/PPP1PPPP/RNBQKBNR"
 )
 
-func TestPositionMatcher_LoadFile_Count(t *testing.T) {
+func TestPositionMatcher_Load_Count(t *testing.T) {
 	tests := []struct {
 		name    string
 		content string
@@ -561,13 +561,7 @@ func TestPositionMatcher_LoadFile_Count(t *testing.T) {
 	}
 }
 
-func TestPositionMatcher_LoadFile_NonExistentFile(t *testing.T) {
-	if err := NewPositionMatcher().LoadFile("/nonexistent/path/file.txt"); !os.IsNotExist(err) {
-		t.Errorf("LoadFile() = %v, want an error for a missing file", err)
-	}
-}
-
-func TestPositionMatcher_LoadFile_Match(t *testing.T) {
+func TestPositionMatcher_Load_Match(t *testing.T) {
 	tests := []struct {
 		name    string
 		content string
@@ -590,7 +584,7 @@ func TestPositionMatcher_LoadFile_Match(t *testing.T) {
 	}
 }
 
-func TestPositionMatcher_LoadFile_UsesFENTag(t *testing.T) {
+func TestPositionMatcher_Load_UsesFENTag(t *testing.T) {
 	game := testutil.MustParseGame(t, `[SetUp "1"]
 [FEN "4k3/8/8/8/8/8/4P3/4K3 w - - 0 1"]
 

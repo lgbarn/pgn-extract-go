@@ -70,6 +70,54 @@ func setSAN(move *chess.Move, text string) {
 	move.ToCol, move.ToRank = san.ToCol, san.ToRank
 }
 
+// CorrectSigns corrects the signs for a capture, a check and a mate in the legal moves of a game
+// in SAN. A game with other rules or with an invalid start position keeps its signs.
+func CorrectSigns(game *chess.Game) {
+	board, err := startBoard(game)
+	if err == nil && engine.HasStandardRules(game) {
+		correctLineSigns(board, game.Moves)
+	}
+}
+
+// correctLineSigns corrects a move list and its variations. The board shows the position before
+// the first move, and the function changes it.
+func correctLineSigns(board *chess.Board, moves *chess.Move) {
+	for move := moves; move != nil; move = move.Next {
+		for _, variation := range move.Variations {
+			correctLineSigns(board.Copy(), variation.Moves)
+		}
+		if !engine.IsLegalMove(board, move) {
+			return
+		}
+		isCapture := engine.CapturedPiece(board, move) != chess.Empty
+		engine.ApplyMove(board, move)
+		if move.Class != chess.NullMove {
+			correctSigns(move, isCapture, engine.CheckSign(board))
+		}
+	}
+}
+
+// correctSigns changes the text of a legal move in SAN if its signs are not right. The capture sign
+// can be wrong only for a piece, because a pawn does not go to another file without a capture.
+func correctSigns(move *chess.Move, isCapture bool, checkSign string) {
+	text := strings.TrimRight(move.Text, "+#")
+	hasRightCapture := strings.Contains(text, "x") == isCapture
+	if hasRightCapture && move.Text[len(text):] == checkSign {
+		return
+	}
+	if !hasRightCapture {
+		source, target := strings.TrimSuffix(text[:len(text)-2], "x"), text[len(text)-2:]
+		if isCapture {
+			source += "x"
+		}
+		text = source + target
+	}
+	if move.SourceText == "" {
+		move.SourceText = move.Text
+	}
+	move.Text = text + checkSign
+}
+
 // needsConversion reports whether a move text is not SAN, or is SAN only in some positions:
 // SAN for Ngf3 is Nf3 if no other knight can go there, and bxc6 can be the move of a
 // bishop with a small letter.

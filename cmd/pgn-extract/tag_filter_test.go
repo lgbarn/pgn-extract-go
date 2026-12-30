@@ -50,6 +50,10 @@ func TestTagOptions(t *testing.T) {
 		{"one of several results", []string{"-Tr", "1-0", "-Tr", "0-1"}, []string{"g1", "g2", "g5"}},
 		{"short form of a draw", []string{"-Tr", "1/2"}, []string{"g3"}},
 
+		{"start of a time control", []string{"-Tt", "40/"}, []string{"g1", "g5"}},
+		{"end of a time control", []string{"-Tt", "9000"}, []string{}},
+		{"one of several time controls", []string{"-Tt", "300", "-Tt", "*180"}, []string{"g2", "g3"}},
+
 		{"year", []string{"-Td", "1962"}, []string{"g2", "g5"}},
 		{"year and month", []string{"-Td", "1962.03"}, []string{"g5"}},
 		{"one of several years", []string{"-Td", "1961", "-Td", "1972"}, []string{"g1", "g3"}},
