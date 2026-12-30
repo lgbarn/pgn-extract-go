@@ -44,7 +44,8 @@ For other options, run `pgn-extract -h`. For details of an option, search `docs/
 - `-x file` finds the position after the moves on a line of the file, with any move order. `-v file` compares the text of the moves. Its lines can have `*` for any move, `Nf3|c3` for one of two moves, and `!Nf3` for any other move.
 - `--materialz 'RP* RP*'` finds endgames in which each side has one rook, any number of pawns and nothing else. After a letter, `2` means exactly two, `+` at least one, `*` any number, and `=` as many as the other side. `L` is a bishop or a knight. `-y 'KRP:kr'` finds exactly these pieces, with the white ones first.
 - `-t file` reads one criterion on each line: `Tag "value"` (the start of the tag value), `Tag = "value"` (the full value), `Tag >= "value"` (also `>`, `<`, `<=`, `!=`), or `Tag ~ "regex"` (case-sensitive). For any part of a value, add `-tagsubstr`. If one tag has several values, one of them is sufficient. `Player "value"` means White or Black, `Elo >= "2700"` the rating of one of them, and `EloDiff < "50"` the difference. `TimeControl >= "600"` compares seconds.
-- Two games are duplicates when they have the same start position and the same moves. Tags do not matter.
+- Two games are duplicates when they have the same start position and the same moves. Tags do not matter. `--fuzzydepth 20` compares only the position after 20 half-moves, and `--fuzzydepth 0` only the last position.
+- `-c` also reads a text file with the names of PGN files, one on each line.
 
 ## Position queries (CQL)
 
@@ -74,6 +75,7 @@ currentmove Q-- sacrifice >= 5        a queen sacrifice by White
 - `-J` ignores `-W`, because JSON contains SAN and UCI. `-J` does not accept `-a`.
 - `-W fen` and `-W epd` write one position on each line, without tags.
 - `--addelotags FILE` and `--addfideidtags FILE` add ratings and FIDE numbers. Each line of the file has a player name, a tab and a value.
+- `--splitvariants` writes each variation as a separate game, and `--splitvariants 1` only the variations of the main line. `--dropply -1` writes only the last half-move of each game.
 - `--linenumbers MARK` adds the comment `{MARK:1:20}`, with the first and the last line of a game in its input file.
 - `-F` adds the FEN of the final position as a comment. `--fencomments` and `--evaluation` add the FEN and a simple evaluation (pieces and legal moves, no engine) after each move.
 - `-W xlalg` shows captures and en passant (`Nf6xd5`, `e5xd6ep`). `-W xlalgc` also names the captured piece (`Bb4xNc3`), but the program cannot read that format again.

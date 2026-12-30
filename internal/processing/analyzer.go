@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"iter"
 	"maps"
+	"math"
 	"slices"
 
 	"github.com/lgbarn/pgn-extract-go/internal/chess"
@@ -278,25 +279,32 @@ func isValidResult(result string) bool {
 }
 
 // SplitVariations splits a game with variations into multiple games.
-// It gives the main line game, then a game for each variation.
-// Each split game is a copy with the same header tags as the original. It repeats the
-// moves before the variation, so the caller must not collect the games of a large input.
-func SplitVariations(game *chess.Game) iter.Seq[*chess.Game] {
+// It gives the main line game, then a game for each variation to the depth: 1 for the
+// variations of the main line, 2 also for the variations in them, and 0 for all variations.
+// Each split game is a copy with the same header tags as the original, except the result of
+// a variation. It repeats the moves before the variation, so the caller must not collect the
+// games of a large input.
+func SplitVariations(game *chess.Game, depth int) iter.Seq[*chess.Game] {
+	if depth == 0 {
+		depth = math.MaxInt
+	}
 	return func(yield func(*chess.Game) bool) {
 		mainGame := copyGameHeaders(game)
 		mainGame.PrefixComment = copyComments(game.PrefixComment)
 		mainGame.Moves = copyMainLine(game.Moves)
 		if yield(mainGame) {
-			extractVariations(game.Moves, game, yield, game.PrefixComment, nil)
+			extractVariations(game.Moves, game, depth, yield, game.PrefixComment, nil)
 		}
 	}
 }
 
-// copyGameHeaders creates a new game with the tags and the line numbers of another game.
+// copyGameHeaders creates a new game with the tags, the line numbers and the file names of
+// another game.
 func copyGameHeaders(original *chess.Game) *chess.Game {
 	newGame := chess.NewGame()
 	maps.Copy(newGame.Tags, original.Tags)
 	newGame.StartLine, newGame.EndLine = original.StartLine, original.EndLine
+	newGame.SourceFile, newGame.FirstFile = original.SourceFile, original.FirstFile
 	return newGame
 }
 
@@ -370,10 +378,10 @@ func copyComments(comments []*chess.Comment) []*chess.Comment {
 	return copied
 }
 
-// extractVariations recursively extracts all variations from a move list.
-// start is the comments before the first move of the line, and prefix is the
+// extractVariations recursively extracts the variations to the depth, which is 1 or more,
+// from a move list. start is the comments before the first move of the line, and prefix is the
 // moves leading up to the current position. It returns false when yield stops the split.
-func extractVariations(moves *chess.Move, original *chess.Game, yield func(*chess.Game) bool, start []*chess.Comment, prefix []*chess.Move) bool {
+func extractVariations(moves *chess.Move, original *chess.Game, depth int, yield func(*chess.Game) bool, start []*chess.Comment, prefix []*chess.Move) bool {
 	for m := moves; m != nil; m = m.Next {
 		// Check if this move has variations
 		for _, variation := range m.Variations {
@@ -425,13 +433,18 @@ func extractVariations(moves *chess.Move, original *chess.Game, yield func(*ches
 			}
 
 			varGame.Moves = head
+			// The result of the game does not belong to the variation.
+			varGame.Tags["Result"] = "*"
+			if tail.TerminatingResult != "" {
+				varGame.Tags["Result"] = tail.TerminatingResult
+			}
 			if !yield(varGame) {
 				return false
 			}
 
 			// Recursively extract nested variations. The variation replaces m, so m
 			// is not part of the prefix.
-			if !extractVariations(variation.Moves, original, yield, varStart, varPrefix) {
+			if depth > 1 && !extractVariations(variation.Moves, original, depth-1, yield, varStart, varPrefix) {
 				return false
 			}
 		}

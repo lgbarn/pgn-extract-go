@@ -55,6 +55,12 @@ type Game struct {
 	// Line numbers of the start and end of the game in the input file.
 	StartLine uint
 	EndLine   uint
+
+	// The name of the input file.
+	SourceFile string
+
+	// For a duplicate, the name of the input file with the first copy of the game.
+	FirstFile string
 }
 
 // NewGame creates a new empty game.

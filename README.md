@@ -152,8 +152,8 @@ These are the most important options. The [guide](docs/README.md#command-referen
 | `-w N` | Maximum line length (default: 80) |
 | `-W format` | Output format: san, lalg, halg, elalg, xlalg, xolalg, xlalgc, xolalgc, uci, epd, fen, cm, source |
 | `-J` | Output in JSON format |
-| `-# N` | Split output into files of N games each |
-| `-E level` | Split output by ECO level (1-3) |
+| `-# N` | Split output into files of N games each. A second number, such as `-# 250,100`, is the number of the first file |
+| `-E level` | Split output by the first characters of the ECO code (1-3, or up to 10 for longer codes) |
 
 ### Content Options
 
@@ -240,7 +240,8 @@ These are the most important options. The [guide](docs/README.md#command-referen
 | `-D` | Suppress duplicate games |
 | `-d file` | Output duplicates to this file |
 | `-U` | Output only duplicates (suppress unique games) |
-| `-c file` | Check file for duplicate detection |
+| `-c file` | Check file for duplicate detection: a PGN file, or a list of PGN files |
+| `--fuzzydepth N` | Compare only the position after N half-moves, or the last position for 0 |
 
 ### ECO Classification
 
@@ -292,6 +293,7 @@ These are the most important options. The [guide](docs/README.md#command-referen
 | `-L file` | Append diagnostics to log file |
 | `-r` | Report parse errors and illegal moves without extracting games |
 | `-s` | Silent mode (no game count) |
+| `--summary` | Print the game count, also with `-s` or `-r` |
 | `--workers N` | Number of parallel worker threads (0 = auto-detect from CPU cores) |
 | `-h` | Show help |
 | `--version` | Show version |
@@ -509,21 +511,3 @@ This program is free software under the [GNU General Public License](LICENSE), v
 
 - The original pgn-extract, with the test files in `testdata/`: Copyright (C) 1994-2026 David J. Barnes
 - The Go version: Copyright (C) 2025-2026 the authors of pgn-extract-go
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.

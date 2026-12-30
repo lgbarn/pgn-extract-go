@@ -88,9 +88,26 @@ type SplitWriter struct {
 	json         *output.JSONStream // JSON document in the current file, or nil
 }
 
-// defaultSplitPattern is the filename pattern of split files. JSON output replaces .pgn
-// with .json.
+// defaultSplitPattern is the filename pattern of split files with games. Other files have
+// another extension.
 const defaultSplitPattern = "%s_%d.pgn"
+
+// splitFileExtension returns the extension of the split files, which tells what they hold.
+func splitFileExtension(cfg *config.Config) string {
+	if cfg.Output.JSONFormat {
+		return "json"
+	}
+	switch cfg.Output.Format {
+	case config.FEN:
+		return "fen"
+	case config.EPD:
+		return "epd"
+	case config.CM:
+		return "cm"
+	default:
+		return "pgn"
+	}
+}
 
 // NewSplitWriter creates a new split writer with default pattern
 func NewSplitWriter(baseName string, gamesPerFile int) *SplitWriter {
@@ -193,7 +210,7 @@ type lruFileEntry struct {
 // NOT thread-safe: Only accessed from the single result-consumer goroutine in outputGamesParallel.
 type ECOSplitWriter struct {
 	baseName   string
-	level      int // 1=A-E, 2=A0-E9, 3=A00-E99
+	level      int // the number of characters of the ECO code: 1=A-E, 2=A0-E9, 3=A00-E99
 	files      map[string]*lruFileEntry
 	cfg        *config.Config
 	lruList    *list.List
@@ -249,19 +266,24 @@ func (ew *ECOSplitWriter) WriteGame(game *chess.Game) error {
 	return entry.json.WriteGame(game)
 }
 
-// ecoPrefixRegex matches a complete ECO code or the start of one.
-var ecoPrefixRegex = regexp.MustCompile(`^[A-E][0-9]{0,2}$`)
+// maxECOLevel is the highest level of an ECOSplitWriter, as in the C version.
+const maxECOLevel = 10
+
+// ecoPrefixRegex matches an ECO code or the start of one. Some databases divide the codes further,
+// such as B12j1.
+var ecoPrefixRegex = regexp.MustCompile(`^(?:[a-e][0-9]{2}[0-9a-z]*|[a-e][0-9]?$)`)
 
 // getECOPrefix returns the first characters of the ECO code: one for level 1 (A to E),
-// two for level 2 (A0 to E9) and three for level 3 (A00 to E99). The prefix becomes part
-// of a file name, so the result for all other text is "unknown".
+// two for level 2 (A0 to E9), three for level 3 (A00 to E99), and more for the longer codes of
+// some databases. The prefix becomes part of a file name, so it has only letters and digits, and
+// the result for text that is not a code is "unknown".
 func (ew *ECOSplitWriter) getECOPrefix(game *chess.Game) string {
-	eco := strings.ToUpper(game.ECO())
-	prefix := eco[:min(len(eco), ew.level)]
-	if !ecoPrefixRegex.MatchString(prefix) {
+	eco := strings.ToLower(game.ECO())
+	prefix := ecoPrefixRegex.FindString(eco[:min(len(eco), ew.level)])
+	if prefix == "" {
 		return "unknown"
 	}
-	return prefix
+	return strings.ToUpper(prefix[:1]) + prefix[1:]
 }
 
 // getOrCreateFile gets an existing file or creates a new one for the given ECO prefix.
@@ -276,11 +298,7 @@ func (ew *ECOSplitWriter) getOrCreateFile(ecoPrefix string) (*os.File, error) {
 		return entry.file, nil
 	}
 
-	extension := "pgn"
-	if ew.cfg.Output.JSONFormat {
-		extension = "json"
-	}
-	filename := fmt.Sprintf("%s_%s.%s", ew.baseName, ecoPrefix, extension)
+	filename := fmt.Sprintf("%s_%s.%s", ew.baseName, ecoPrefix, splitFileExtension(ew.cfg))
 
 	// Case 2: Entry exists but file was evicted (closed) - reopen in append mode
 	if exists && entry.file == nil {
@@ -609,6 +627,7 @@ func handleGameOutput(game *chess.Game, board *chess.Board, ctx *ProcessingConte
 		if board == nil {
 			board = replayGame(game)
 		}
+		game.SourceFile = cfg.CurrentInputFile
 		isDuplicate = ctx.detector.CheckAndAdd(game, board)
 	}
 
@@ -651,7 +670,7 @@ func gamesToOutput(game *chess.Game, cfg *config.Config) iter.Seq[*chess.Game] {
 			yield(game)
 			return
 		}
-		for g := range processing.SplitVariations(game) {
+		for g := range processing.SplitVariations(game, cfg.SplitDepthLimit) {
 			truncateMoves(g, cfg)
 			updateAnnotations(g, cfg)
 			if !yield(g) {
@@ -661,15 +680,27 @@ func gamesToOutput(game *chess.Game, cfg *config.Config) iter.Seq[*chess.Game] {
 	}
 }
 
+// withoutBraces makes a text that can be in a comment.
+var withoutBraces = strings.NewReplacer("{", "(", "}", ")")
+
 // shouldOutputUnique returns true if unique (non-duplicate) games should be output.
 func shouldOutputUnique(cfg *config.Config) bool {
 	return !cfg.Duplicate.SuppressOriginals
 }
 
-// outputDuplicateGame outputs a game to the duplicate file if configured.
+// outputDuplicateGame outputs a game to the duplicate file if configured. If the program reads
+// several files, comments name the file of the game and the file with its first copy.
 func outputDuplicateGame(game *chess.Game, cfg *config.Config) {
 	if cfg.Duplicate.DuplicateFile == nil {
 		return
+	}
+	if cfg.Duplicate.NameFiles {
+		comments := game.PrefixComment
+		game.PrefixComment = append([]*chess.Comment{
+			{Text: "From: " + withoutBraces.Replace(game.SourceFile)},
+			{Text: "First found in: " + withoutBraces.Replace(game.FirstFile)},
+		}, comments...)
+		defer func() { game.PrefixComment = comments }()
 	}
 	withOutputFile(cfg, cfg.Duplicate.DuplicateFile, func() {
 		reportWriteError(writeGame(game, cfg))
