@@ -111,6 +111,7 @@ type position struct {
 	ids       [64]uint8    // the number of the piece on each square, or 0
 	places    [65]square   // the square of the piece with each number, or noSquare
 	castling  [2][2]square // the rooks that can castle: by color, kingside first
+	castled   [2]moveKind  // the castling move of each side in the game, or noMove
 	enPassant square       // the square that a pawn passed with the last move
 	turn      color
 	number    int // of the move
@@ -401,6 +402,7 @@ func (t *gameTree) advance(parent *position, source *chess.Move) *position {
 		p.clear(last.rookFrom)
 		p.put(last.to, makePiece(parent.turn, king), kingID)
 		p.put(last.rookTo, makePiece(parent.turn, rook), rookID)
+		p.castled[parent.turn] = last.kind
 	} else {
 		p.movePieces(t.boardChanges(parent), &last)
 	}

@@ -283,6 +283,12 @@ func parsePin(p *parser, _ token) *node {
 	if old := p.oldPin(); old != nil {
 		return old
 	}
+	return p.linePieces("pin", buildPin)
+}
+
+// linePieces parses the optional parameters "from S", "through S" and "to S" of a filter
+// about three pieces on a line. The first one in the text gives the value of the filter.
+func (p *parser) linePieces(name string, build func(*compiler, *node) filter) *node {
 	args := []*node{pinFrom: nil, pinThrough: nil, pinTo: nil}
 	value := -1
 	for {
@@ -301,31 +307,45 @@ func parsePin(p *parser, _ token) *node {
 		p.advance()
 		args[part] = p.value(setValue, pinLevel)
 		if value < 0 {
-			value = part // the first part in the text gives the value
+			value = part
 		}
 	}
 	if value < 0 {
 		value = pinThrough
 	}
-	n := p.newNode("pin", setValue, buildPin, args...)
+	n := p.newNode(name, setValue, build, args...)
 	n.number = value
 	return n
 }
 
 func buildPin(c *compiler, n *node) filter {
-	kings := anyPieceSet(1<<whiteKing | 1<<blackKing)
-	parts := [3]func(*env) (bitboard, bool){pinFrom: anyPieceSet(anyPiece), pinThrough: anyPieceSet(anyPiece), pinTo: kings}
+	parts := c.lineParts(n, anyPieceSet(1<<whiteKing|1<<blackKing))
+	return setFilter(func(e *env) bitboard {
+		sets := parts.sets(e)
+		return e.pos.pins(sets[pinFrom], sets[pinThrough], sets[pinTo])[n.number]
+	})
+}
+
+// lineParts contains the filters of the three pieces on a line.
+type lineParts [3]func(*env) (bitboard, bool)
+
+// lineParts compiles the arguments of a node from linePieces. The target can have a
+// special set if the query does not name one. The other parts are all pieces then.
+func (c *compiler) lineParts(n *node, targets func(*env) (bitboard, bool)) lineParts {
+	parts := lineParts{pinFrom: anyPieceSet(anyPiece), pinThrough: anyPieceSet(anyPiece), pinTo: targets}
 	for i, arg := range n.args {
 		if arg != nil {
 			parts[i] = c.compile(arg).set
 		}
 	}
-	return setFilter(func(e *env) bitboard {
-		from, _ := parts[pinFrom](e)
-		through, _ := parts[pinThrough](e)
-		to, _ := parts[pinTo](e)
-		return e.pos.pins(from, through, to)[n.number]
-	})
+	return parts
+}
+
+func (parts *lineParts) sets(e *env) (sets [3]bitboard) {
+	for i, part := range parts {
+		sets[i], _ = part(e)
+	}
+	return sets
 }
 
 func anyPieceSet(pieces pieceSet) func(*env) (bitboard, bool) {

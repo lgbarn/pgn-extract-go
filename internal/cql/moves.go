@@ -136,3 +136,56 @@ func (p *position) isLegal(m *move) bool {
 	}
 	return p.attackersOf(kingSquare, occupied)&enemies == 0
 }
+
+// play makes a pseudolegal move of the side to move.
+func (p *position) play(m *move) {
+	us := p.turn
+	p.last = *m
+	p.turn = us.other()
+	p.enPassant = noSquare
+	p.ply++
+	p.number += int(us)
+	if m.kind == nullMove {
+		return
+	}
+
+	p.clock++
+	content, id := p.board[m.from], p.ids[m.from]
+	if m.isCastling() {
+		rookID := p.ids[m.rookFrom]
+		p.clear(m.from)
+		p.clear(m.rookFrom)
+		p.put(m.to, content, id)
+		p.put(m.rookTo, makePiece(us, rook), rookID)
+		p.castling[us] = [2]square{noSquare, noSquare}
+		p.castled[us] = m.kind
+		return
+	}
+
+	if m.captured != noSquare {
+		p.clear(m.captured)
+		p.clock = 0
+	}
+	p.clear(m.from)
+	if m.promotion != empty {
+		p.put(m.to, m.promotion, id)
+	} else {
+		p.put(m.to, content, id)
+	}
+	switch content.kind() {
+	case pawn:
+		p.clock = 0
+		if distance := m.to - m.from; distance == 16 || distance == -16 {
+			p.enPassant = m.from + distance/2
+		}
+	case king:
+		p.castling[us] = [2]square{noSquare, noSquare}
+	}
+	for c := range p.castling {
+		for side, s := range p.castling[c] {
+			if s == m.from || s == m.to {
+				p.castling[c][side] = noSquare
+			}
+		}
+	}
+}

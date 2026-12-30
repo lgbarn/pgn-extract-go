@@ -182,7 +182,7 @@ func TestSort(t *testing.T) {
 				}
 			}
 			slices.SortStableFunc(matches, func(a, b match) int { return query.Compare(a.result, b.result) })
-			var got []int
+			got := make([]int, 0, len(matches))
 			for _, m := range matches {
 				got = append(got, m.place)
 			}
