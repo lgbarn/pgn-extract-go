@@ -190,7 +190,7 @@ func buildSkewer(c *compiler, n *node) filter {
 // contains the attackers, the pieces in front, and the pieces behind.
 func (p *position) skewers(parts [3]bitboard) (found [3]bitboard) {
 	occupied := p.occupied()
-	for from := parts[pinFrom] & occupied; from != 0; from &= from - 1 {
+	for from := parts[pinFrom] & p.find(sliders); from != 0; from &= from - 1 {
 		s := from.first()
 		enemies := p.pieces(p.board[s].color().other())
 		directions := sliderDirections(p.board[s])
@@ -343,27 +343,72 @@ func (p *position) mateIn(limit int) int {
 
 // canMate reports whether the side to move can force mate in the given number of moves.
 func (p *position) canMate(moves int) bool {
-	for m := range p.legalMoves {
+	checks := p.checkingMoves()
+	var refutation move // the reply that saved the opponent the last time
+	for m := range p.pseudolegalMoves {
+		if moves == 1 && !checks.contain(p.board[m.from].kind(), &m) || !p.isLegal(&m) {
+			continue
+		}
 		after := *p
 		after.play(&m)
-		if moves == 1 && after.isMate() || moves > 1 && after.losesTo(moves-1) {
+		if moves == 1 && after.isMate() || moves > 1 && after.losesTo(moves-1, &refutation) {
 			return true
 		}
 	}
 	return false
 }
 
-// losesTo reports whether the opponent mates in the given number of moves after each move
-// of the side to move, or has done so.
-func (p *position) losesTo(moves int) bool {
+// losesTo reports whether the opponent can mate in the given number of moves after each
+// move of the side to move, or has done so. It looks at the refutation first, and changes
+// it if another move saves the side to move.
+func (p *position) losesTo(moves int, refutation *move) bool {
+	var list [128]move
+	replies := list[:0]
+	for m := range p.pseudolegalMoves {
+		replies = append(replies, m)
+	}
+	if first := slices.Index(replies, *refutation); first > 0 {
+		replies[0], replies[first] = replies[first], replies[0]
+	}
 	canMove := false
-	for m := range p.legalMoves {
+	for i := range replies {
+		if !p.isLegal(&replies[i]) {
+			continue
+		}
 		canMove = true
 		after := *p
-		after.play(&m)
+		after.play(&replies[i])
 		if after.mateIn(moves) == 0 {
+			*refutation = replies[i]
 			return false
 		}
 	}
 	return canMove || p.inCheck()
+}
+
+// checkingMoves describes the moves that can give check.
+type checkingMoves struct {
+	targets  [king + 1]bitboard // by kind of piece: the squares where it attacks the king
+	blockers bitboard           // the pieces that can open a line to the king
+}
+
+func (p *position) checkingMoves() (checks checkingMoves) {
+	target, ok := p.kingOf(p.turn.other())
+	if !ok {
+		return checkingMoves{}
+	}
+	occupied := p.occupied()
+	checks.targets[pawn] = pawnAttacks[p.turn.other()][target]
+	checks.targets[knight] = knightMoves[target]
+	checks.targets[bishop] = bishopAttacks(target, occupied)
+	checks.targets[rook] = rookAttacks(target, occupied)
+	checks.targets[queen] = checks.targets[bishop] | checks.targets[rook]
+	checks.blockers = checks.targets[queen] & p.colors[p.turn]
+	return checks
+}
+
+// contain reports whether the move of a kind of piece can give check. It can be wrong if
+// the result is true.
+func (checks *checkingMoves) contain(kind int, m *move) bool {
+	return checks.targets[kind].has(m.to) || checks.blockers.has(m.from) || m.kind != plainMove || m.promotion != empty
 }

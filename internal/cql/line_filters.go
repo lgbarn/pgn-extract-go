@@ -359,7 +359,7 @@ func anyPieceSet(pieces pieceSet) func(*env) (bitboard, bool) {
 // result contains the pinning pieces, the pinned pieces, and the target squares.
 func (p *position) pins(from, through, to bitboard) (found [3]bitboard) {
 	occupied := p.occupied()
-	for from &= occupied; from != 0; from &= from - 1 {
+	for from &= p.find(sliders); from != 0; from &= from - 1 {
 		s := from.first()
 		c := p.board[s].color()
 		directions := sliderDirections(p.board[s])

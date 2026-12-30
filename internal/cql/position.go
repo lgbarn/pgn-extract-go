@@ -69,6 +69,7 @@ const (
 	whitePieces pieceSet = 1<<whitePawn | 1<<whiteKnight | 1<<whiteBishop | 1<<whiteRook | 1<<whiteQueen | 1<<whiteKing
 	blackPieces          = whitePieces << king
 	anyPiece             = whitePieces | blackPieces
+	sliders     pieceSet = (1<<whiteBishop | 1<<whiteRook | 1<<whiteQueen) * (1 + 1<<king)
 	anyContent           = anyPiece | 1<<empty
 )
 
