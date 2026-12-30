@@ -5,7 +5,8 @@ type Comment struct {
 	Text string
 }
 
-// NAG represents a Numeric Annotation Glyph with optional comments.
+// NAG represents one or more Numeric Annotation Glyphs and the comments after them. Text is empty
+// for the comments that stand between a move and its first glyph.
 type NAG struct {
 	Text     []string
 	Comments []*Comment
@@ -126,6 +127,20 @@ func (m *Move) HasNAGs() bool {
 // HasComments returns true if this move has any comments.
 func (m *Move) HasComments() bool {
 	return len(m.Comments) > 0
+}
+
+// AllComments returns the comments that follow this move in the order of the output: those of its
+// NAGs, its own comments, and those after its variations.
+func (m *Move) AllComments() []*Comment {
+	var comments []*Comment
+	for _, nag := range m.NAGs {
+		comments = append(comments, nag.Comments...)
+	}
+	comments = append(comments, m.Comments...)
+	for _, variation := range m.Variations {
+		comments = append(comments, variation.SuffixComment...)
+	}
+	return comments
 }
 
 // HasVariations returns true if this move has any variations.

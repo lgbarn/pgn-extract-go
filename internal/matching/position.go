@@ -18,7 +18,7 @@ import (
 // Match is a position of a game that matches a filter.
 type Match struct {
 	Move  *chess.Move // the last move before the position, or nil for the start position
-	FEN   string
+	Board *chess.Board
 	Label string // the label of the pattern, if it has one
 
 	// FirstSide is the side that has the first pieces of a material filter: White or Black.
@@ -29,11 +29,11 @@ type Match struct {
 func FindPosition(game *chess.Game, matches func(*chess.Board) bool) *Match {
 	board := engine.NewBoardForGame(game)
 	if matches(board) {
-		return &Match{FEN: engine.BoardToFEN(board)}
+		return &Match{Board: board}
 	}
 	for move := game.Moves; move != nil && engine.ApplyMove(board, move); move = move.Next {
 		if matches(board) {
-			return &Match{Move: move, FEN: engine.BoardToFEN(board)}
+			return &Match{Move: move, Board: board}
 		}
 	}
 	return nil
@@ -383,7 +383,7 @@ func (pm *PositionMatcher) FindMatches(game *chess.Game) []Match {
 	board := engine.NewBoardForGame(game)
 	reached := make([]int, len(pm.alternatives))
 	if label, found := pm.matchPosition(board, reached); found {
-		return []Match{{FEN: engine.BoardToFEN(board), Label: label}}
+		return []Match{{Board: board, Label: label}}
 	}
 	ply := 2*int(board.MoveNumber) - 1 //nolint:gosec // G115: a move number is far below the limit
 	if board.ToMove == chess.Black {
@@ -406,7 +406,7 @@ func (pm *PositionMatcher) searchLine(board *chess.Board, line *chess.Move, ply 
 			break
 		}
 		if label, found := pm.matchPosition(board, reached); found {
-			return slices.Insert(matches, 0, Match{Move: move, FEN: engine.BoardToFEN(board), Label: label})
+			return slices.Insert(matches, 0, Match{Move: move, Board: board, Label: label})
 		}
 	}
 	return matches

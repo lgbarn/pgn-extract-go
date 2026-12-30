@@ -5,8 +5,10 @@ import (
 	"strings"
 
 	"github.com/lgbarn/pgn-extract-go/internal/chess"
+	"github.com/lgbarn/pgn-extract-go/internal/config"
 	"github.com/lgbarn/pgn-extract-go/internal/cql"
 	"github.com/lgbarn/pgn-extract-go/internal/engine"
+	"github.com/lgbarn/pgn-extract-go/internal/output"
 	"github.com/lgbarn/pgn-extract-go/internal/processing"
 )
 
@@ -89,6 +91,16 @@ func fixMissingTags(game *chess.Game) bool {
 		}
 	}
 	return fixed
+}
+
+// addCastlingRights corrects a FEN tag that has no castling rights. The board shows the position
+// of the tag. A game with a Variant tag stays as it is, because its rules can be different.
+func addCastlingRights(game *chess.Game, board *chess.Board, cfg *config.Config) {
+	if game.HasTag("Variant") || !engine.AddCastlingRights(board) {
+		return
+	}
+	game.Tags["FEN"] = output.FEN(board, cfg)
+	game.Tags["SetUp"] = "1"
 }
 
 // reconcileResult makes the Result tag and the result after the moves agree.

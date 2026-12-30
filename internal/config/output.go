@@ -53,9 +53,6 @@ type OutputConfig struct {
 	// SeparateCommentLines puts each comment on its own line
 	SeparateCommentLines bool
 
-	// OutputEvaluation includes engine evaluation annotations
-	OutputEvaluation bool
-
 	// ECOMaxHandles is the maximum number of open file handles for ECO splitting
 	ECOMaxHandles int
 }

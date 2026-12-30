@@ -580,7 +580,16 @@ func TestMoveTextOutput(t *testing.T) {
 		{"comment between a move number and its move stays in one game", nil,
 			pgnGame("g", "1. e4 e5 2. {b} Nf3 Nc6 *"), "1. e4 e5 {b} 2. Nf3 Nc6 *"},
 		{"comments before the first move and after a NAG stay", nil,
-			pgnGame("g", "{pre} 1. e4 $1 {after nag} e5 {plain} *"), "{pre} 1. e4 $1 {after nag} e5 {plain} *"},
+			pgnGame("g", "{pre} 1. e4 $1 {after nag} e5 {plain} *"), "{pre} 1. e4 $1 {after nag} 1... e5 {plain} *"},
+		// The C test suite has the same moves and output in test-nagcomments.
+		{"comments before, between and after NAGs stay in order", nil,
+			pgnGame("g", "1. b3 {good or bad?} $1 {some think this is good} $2 {while others think it is not} *"),
+			"1. b3 {good or bad?} $1 {some think this is good} $2 {while others think it is not} *"},
+		{"comments of NAGs stay without the NAGs", []string{"-N"},
+			pgnGame("g", "1. b3 {good or bad?} $1 {some think this is good} $2 {while others think it is not} *"),
+			"1. b3 {good or bad?} {some think this is good} {while others think it is not} *"},
+		{"NAG after a variation goes before it, and its comment stays", nil,
+			pgnGame("g", "1. e4 {c1} (1. d4) $1 {c2} e5 *"), "1. e4 {c1} $1 ( 1. d4) {c2} 1... e5 *"},
 		{"semicolon comment with braces stays one comment", nil,
 			pgnGame("g", "1. e4 e5 ; old {move} [x] } 2. d4 d5\n2. Nf3 Nc6 *"), "1. e4 e5 {old move [x] 2. d4 d5} 2. Nf3 Nc6 *"},
 		{"uci keeps the text of a castling move without a king", []string{"-W", "uci"},
@@ -641,20 +650,28 @@ func TestMoveTextOutput(t *testing.T) {
 			pgnGame("g", "1. e4 e5 1-0", `[Result "*"]`), "1. e4 e5 1-0"},
 		{"comment on the line after the last result stays", nil, pgnGame("g", "1. e4 *\n{last}"), "1. e4 {last} *"},
 		{"dropbefore starts at the move with the comment", []string{"-dropbefore", "drop2"},
-			pgnGame("g", "1. e4 e5 2. Nf3 {drop2} Nc6 *"), "2. Nf3 {drop2} Nc6 *"},
+			pgnGame("g", "1. e4 e5 2. Nf3 {drop2} Nc6 *"), "2. Nf3 {drop2} 2... Nc6 *"},
+		{"dropbefore finds a comment before a NAG", []string{"-dropbefore", "drop2"},
+			pgnGame("g", "1. e4 e5 2. Nf3 {drop2} $1 Nc6 *"), "2. Nf3 {drop2} $1 2... Nc6 *"},
+		{"dropbefore finds a comment after a NAG", []string{"-dropbefore", "drop2"},
+			pgnGame("g", "1. e4 e5 2. Nf3 $1 {drop2} Nc6 *"), "2. Nf3 $1 {drop2} 2... Nc6 *"},
+		{"dropbefore finds a comment after a variation", []string{"-dropbefore", "drop2"},
+			pgnGame("g", "1. e4 e5 2. Nf3 (2. d4) {drop2} Nc6 *"), "2. Nf3 ( 2. d4) {drop2} 2... Nc6 *"},
+		{"dropbefore does not use a comment in a variation", []string{"-dropbefore", "drop2"},
+			pgnGame("g", "1. e4 e5 2. Nf3 (2. d4 {drop2}) Nc6 *"), "1. e4 e5 2. Nf3 ( 2. d4 {drop2}) 2... Nc6 *"},
 		{"dropply keeps all moves when a skipped move is illegal", []string{"-dropply", "3"},
 			pgnGame("g", "1. e4 e5 2. Ke4 Nc6 3. d4 *"), "1. e4 e5 2. Ke4 Nc6 3. d4 *"},
 		{"fencomments", []string{"-fencomments"}, pgnGame("g", "1. Nf3 Nf6 *"),
-			"1. Nf3 {rnbqkbnr/pppppppp/8/8/8/5N2/PPPPPPPP/RNBQKB1R b KQkq - 1 1} Nf6 {rnbqkb1r/pppppppp/5n2/8/8/5N2/PPPPPPPP/RNBQKB1R w KQkq - 2 2} *"},
+			"1. Nf3 {rnbqkbnr/pppppppp/8/8/8/5N2/PPPPPPPP/RNBQKB1R b KQkq - 1 1} 1... Nf6 {rnbqkb1r/pppppppp/5n2/8/8/5N2/PPPPPPPP/RNBQKB1R w KQkq - 2 2} *"},
 		{"nomovenumbers", []string{"-nomovenumbers"}, pgnGame("g", "1. e4 e5 2. Nf3 (2. f4 exf4 (2... d5 3. exd5) 3. Nf3) Nc6 *"),
 			"e4 e5 Nf3 ( f4 exf4 ( d5 exd5) Nf3) Nc6 *"},
 		{"nomovenumbers when Black moves first", []string{"-nomovenumbers"},
 			pgnGame("g", "10... Rd1+ 11. Kxd1 *", `[FEN "4k3/8/8/8/8/8/3r4/4K2R b - - 0 10"]`), "Rd1+ Kxd1 *"},
 		{"nochecks", []string{"-nochecks"}, pgnGame("g", "1. f3 e5 2. g4 (2. h3 Qh4+ 3. g3) Qh4# 0-1", `[Result "0-1"]`),
-			"1. f3 e5 2. g4 ( 2. h3 Qh4 3. g3) Qh4 0-1"},
+			"1. f3 e5 2. g4 ( 2. h3 Qh4 3. g3) 2... Qh4 0-1"},
 		// Published Polyglot keys for the positions after 1. e4 and 1. e4 d5.
 		{"hashcomments", []string{"-hashcomments"}, pgnGame("g", "1. e4 d5 *"),
-			"1. e4 {823c9b50fd114196} d5 {0756b94461c50fb0} *"},
+			"1. e4 {823c9b50fd114196} 1... d5 {0756b94461c50fb0} *"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -746,11 +763,11 @@ func TestLineLengthAppliesToComments(t *testing.T) {
 	const longWord = "https://example.org/a/very/long/address"
 	tests := []struct{ name, comment, want string }{
 		{"break at a space", "the quick brown fox jumps over it",
-			"1. e4\n{the quick brown fox\njumps over it} e5 *"},
-		{"comment of exactly the line length", "eighteen letters..", "1. e4\n{eighteen letters..}\ne5 *"},
+			"1. e4\n{the quick brown fox\njumps over it} 1...\ne5 *"},
+		{"comment of exactly the line length", "eighteen letters..", "1. e4\n{eighteen letters..}\n1... e5 *"},
 		{"word that is longer than a line", "see " + longWord + " for more",
-			"1. e4\n{see\n" + longWord + "\nfor more} e5 *"},
-		{"no space", longWord, "1. e4\n{" + longWord + "}\ne5 *"},
+			"1. e4\n{see\n" + longWord + "\nfor more} 1... e5 *"},
+		{"no space", longWord, "1. e4\n{" + longWord + "}\n1... e5 *"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -943,7 +960,7 @@ func TestStartPlyKeepsTheNamedPly(t *testing.T) {
 }
 
 // The expected lines come from testdata/golden/test-splitvariants-out.pgn. That
-// file has "1..." after a comment and spaces inside the comment braces.
+// file has spaces inside the comment braces.
 func TestSplitVariantsKeepsCommentsWithTheirLine(t *testing.T) {
 	stdout, _, _ := runForStatus(t, "-s", "-splitvariants", inputFile("test-splitvariants.pgn"))
 
@@ -954,10 +971,10 @@ func TestSplitVariantsKeepsCommentsWithTheirLine(t *testing.T) {
 		}
 	}
 	want := []string{
-		"1. e4 {comment1} e5 {comment2} {comment5} 2. Nf3 *",
-		"1. e4 {comment1} {comment3} e6 2. d4 {comment4} *",
-		"1. e4 {comment1} {comment3} d6 *",
-		"1. e4 {comment1} {comment3} e6 2. Nf3 *",
+		"1. e4 {comment1} 1... e5 {comment2} {comment5} 2. Nf3 *",
+		"1. e4 {comment1} {comment3} 1... e6 2. d4 {comment4} *",
+		"1. e4 {comment1} {comment3} 1... d6 *",
+		"1. e4 {comment1} {comment3} 1... e6 2. Nf3 *",
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("lines = %q, want %q", got, want)
@@ -1042,6 +1059,7 @@ type jsonDocument struct {
 		Tags     map[string]string `json:"tags"`
 		Comments []string          `json:"comments"`
 		Moves    []jsonMove        `json:"moves"`
+		FinalFEN string            `json:"finalFEN"`
 	} `json:"games"`
 }
 
@@ -1053,6 +1071,7 @@ type jsonMove struct {
 	Captured       string       `json:"captured"`
 	FEN            string       `json:"fen"`
 	Hash           string       `json:"hash"`
+	Evaluation     json.Number  `json:"evaluation"`
 	Comments       []string     `json:"comments"`
 	CommentsBefore []string     `json:"commentsBefore"`
 	Variations     [][]jsonMove `json:"variations"`

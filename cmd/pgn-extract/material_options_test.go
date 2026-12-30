@@ -140,15 +140,15 @@ func TestTheMaterialMustLast(t *testing.T) {
 	}{
 		{"only at the start", "0 p p", "{HERE} 1. exd5 Kd7 2. d6 Kxd6 3. Ke2 Ke5 4. Kd2 *"},
 		{"too short for the default", "p p", ""},
-		{"no half-move", "0 p k", "1. exd5 {HERE} Kd7 2. d6 Kxd6 3. Ke2 Ke5 4. Kd2 *"},
+		{"no half-move", "0 p k", "1. exd5 {HERE} 1... Kd7 2. d6 Kxd6 3. Ke2 Ke5 4. Kd2 *"},
 		{"one half-move", "1 p k", "1. exd5 Kd7 {HERE} 2. d6 Kxd6 3. Ke2 Ke5 4. Kd2 *"},
-		{"the default is two half-moves", "p k", "1. exd5 Kd7 2. d6 {HERE} Kxd6 3. Ke2 Ke5 4. Kd2 *"},
-		{"two half-moves", "2 p k", "1. exd5 Kd7 2. d6 {HERE} Kxd6 3. Ke2 Ke5 4. Kd2 *"},
+		{"the default is two half-moves", "p k", "1. exd5 Kd7 2. d6 {HERE} 2... Kxd6 3. Ke2 Ke5 4. Kd2 *"},
+		{"two half-moves", "2 p k", "1. exd5 Kd7 2. d6 {HERE} 2... Kxd6 3. Ke2 Ke5 4. Kd2 *"},
 		{"one half-move too long", "3 p k", ""},
 		// The 2021 version does not look at the last position of a game. The source code of the 2026 version does.
 		{"up to the end of the game", "3 k k", "1. exd5 Kd7 2. d6 Kxd6 3. Ke2 Ke5 4. Kd2 {HERE} *"},
 		{"longer than the game", "10 k k", ""},
-		{"spaces", "  2   p   k  ", "1. exd5 Kd7 2. d6 {HERE} Kxd6 3. Ke2 Ke5 4. Kd2 *"},
+		{"spaces", "  2   p   k  ", "1. exd5 Kd7 2. d6 {HERE} 2... Kxd6 3. Ke2 Ke5 4. Kd2 *"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

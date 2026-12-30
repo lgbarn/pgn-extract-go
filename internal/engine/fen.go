@@ -250,15 +250,29 @@ func parseClocks(board *chess.Board, parts []string) {
 
 // BoardToFEN converts a board to a FEN string.
 func BoardToFEN(board *chess.Board) string {
+	return FENForm{}.Write(board)
+}
+
+// FENForm selects the form of a FEN. The zero value is the usual form.
+type FENForm struct {
+	// RookFiles gives the castling rights as the files of the rooks, such as HAha for KQkq.
+	// This form has the name Shredder-FEN.
+	RookFiles bool
+	// LegalEnPassant leaves out the en passant square if no pawn can capture there.
+	LegalEnPassant bool
+}
+
+// Write converts a board to a FEN string of this form.
+func (form FENForm) Write(board *chess.Board) string {
 	var sb strings.Builder
 
 	writePiecePositions(&sb, board)
 	sb.WriteByte(' ')
 	writeSideToMove(&sb, board)
 	sb.WriteByte(' ')
-	writeCastlingRights(&sb, board)
+	writeCastlingRights(&sb, board, form.RookFiles)
 	sb.WriteByte(' ')
-	writeEnPassant(&sb, board)
+	writeEnPassant(&sb, board, form.LegalEnPassant)
 	sb.WriteByte(' ')
 	fmt.Fprintf(&sb, "%d %d", board.HalfmoveClock, board.MoveNumber)
 
@@ -300,8 +314,9 @@ func writeSideToMove(sb *strings.Builder, board *chess.Board) {
 }
 
 // writeCastlingRights writes the castling availability to the builder. As in X-FEN, it
-// writes the file of the rook if the letters K, Q, k and q would name a different rook.
-func writeCastlingRights(sb *strings.Builder, board *chess.Board) {
+// writes the file of the rook if the letters K, Q, k and q would name a different rook, or
+// for each rook if rookFiles is true.
+func writeCastlingRights(sb *strings.Builder, board *chess.Board, rookFiles bool) {
 	hasCastling := false
 	for _, colour := range []chess.Colour{chess.White, chess.Black} {
 		_, _, kingSideRook, queenSideRook := getCastlingInfo(board, colour)
@@ -314,7 +329,7 @@ func writeCastlingRights(sb *strings.Builder, board *chess.Board) {
 				continue
 			}
 			hasCastling = true
-			if rookCol == outermostRook(board, colour, i == 0) {
+			if !rookFiles && rookCol == outermostRook(board, colour, i == 0) {
 				sb.WriteByte(letters[i])
 			} else {
 				sb.WriteByte(byte(rookCol-'a') + firstFile)
@@ -326,14 +341,30 @@ func writeCastlingRights(sb *strings.Builder, board *chess.Board) {
 	}
 }
 
-// writeEnPassant writes the en passant target square to the builder.
-func writeEnPassant(sb *strings.Builder, board *chess.Board) {
-	if board.EnPassant {
+// writeEnPassant writes the en passant target square to the builder. With onlyLegal, it
+// leaves out a square where no pawn can capture.
+func writeEnPassant(sb *strings.Builder, board *chess.Board, onlyLegal bool) {
+	if board.EnPassant && (!onlyLegal || canCaptureEnPassant(board)) {
 		sb.WriteByte(byte(board.EPCol))
 		sb.WriteByte(byte(board.EPRank))
 	} else {
 		sb.WriteByte('-')
 	}
+}
+
+// canCaptureEnPassant reports whether a pawn can legally capture on the en passant square.
+func canCaptureEnPassant(board *chess.Board) bool {
+	pawn := chess.MakeColouredPiece(board.ToMove, chess.Pawn)
+	fromRank := board.EPRank - 1
+	if board.ToMove == chess.Black {
+		fromRank = board.EPRank + 1
+	}
+	for _, fromCol := range []chess.Col{board.EPCol - 1, board.EPCol + 1} {
+		if board.Get(fromCol, fromRank) == pawn && tryMove(board, fromCol, fromRank, board.EPCol, board.EPRank, board.ToMove) {
+			return true
+		}
+	}
+	return false
 }
 
 // MustBoardFromFEN creates a board from a FEN string, panicking on error.

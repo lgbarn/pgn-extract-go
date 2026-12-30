@@ -218,6 +218,17 @@ func validateFlags() error {
 	if strings.ContainsAny(*matchMark, "{}") {
 		return fmt.Errorf("invalid -markmatches %q: a comment cannot have braces", *matchMark)
 	}
+	if replacedComment != "" && *addFENComments {
+		return fmt.Errorf("-F=%s cannot be used with -fencomments, which already adds a FEN after each move", replacedComment)
+	}
+	if *fenFormat != "" {
+		if !addFinalFEN && replacedComment == "" && !*addFENComments {
+			return errors.New("-fencommentformat needs -F or -fencomments")
+		}
+		if !fenFormatRegex.MatchString(*fenFormat) {
+			return fmt.Errorf("invalid -fencommentformat %q: use one %%s for the FEN, %%%% for a percent sign, and no braces", *fenFormat)
+		}
+	}
 	if *quietPlies < 0 {
 		return fmt.Errorf("invalid -quiescent %d: use the number of plies without a capture, check or promotion", *quietPlies)
 	}
@@ -232,6 +243,9 @@ func validateFlags() error {
 	}
 	return nil
 }
+
+// fenFormatRegex matches a -fencommentformat with one %s and no other verb.
+var fenFormatRegex = regexp.MustCompile(`^(?:[^%{}]|%%)*%s(?:[^%{}]|%%)*$`)
 
 // validateTagName reports a text that cannot be the name of a tag in a PGN file.
 func validateTagName(name string) error {

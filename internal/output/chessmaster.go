@@ -34,22 +34,30 @@ func outputChessmaster(game *chess.Game, cfg *config.Config, w io.Writer) {
 		fmt.Fprintf(cfg.LogFile, "%s: game at line %d: the Chessmaster format has no place for the start position of this game\n",
 			cfg.CurrentInputFile, game.StartLine)
 	}
-	if game.Moves != nil && board.ToMove == chess.Black {
-		fmt.Fprintf(w, "%3d. %-15s", board.MoveNumber, "...")
+	place := nextHalfMove(board)
+	if game.Moves != nil && !place.isWhite() {
+		fmt.Fprintf(w, "%3d. %-15s", place.moveNumber(), "...")
 	}
-	for move := game.Moves; move != nil; move = move.Next {
-		isWhite := board.ToMove == chess.White
+	for move := game.Moves; move != nil; move, place = move.Next, place+1 {
+		isWhite := place.isWhite()
 		if isWhite {
-			fmt.Fprintf(w, "%3d. ", board.MoveNumber)
+			fmt.Fprintf(w, "%3d. ", place.moveNumber())
 		}
 		fmt.Fprintf(w, "%-15s", strings.Replace(withoutCheckSign(move.Text, cfg), "#", "++", 1))
-		engine.ApplyMove(board, move)
+		board = applyMove(board, move)
 
 		var comments []string
 		if cfg.Output.KeepComments {
 			comments = collectComments(move, cfg)
 		}
-		hasResult := move.Next == nil && cfg.Output.KeepResults && !engine.IsCheckmate(board)
+		comments = append(comments, positionComments(board, cfg)...)
+		if move.Next == nil {
+			if text := finalPositionComment(game, board, cfg); text != "" {
+				comments = append(comments, text)
+			}
+		}
+		isMate := board != nil && engine.IsCheckmate(board)
+		hasResult := move.Next == nil && cfg.Output.KeepResults && !isMate
 		if isWhite && (len(comments) > 0 || hasResult) {
 			fmt.Fprintf(w, "%-15s", "...")
 		}

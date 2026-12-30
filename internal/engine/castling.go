@@ -46,6 +46,34 @@ func applyCastle(board *chess.Board, kingside bool) bool {
 	return true
 }
 
+// AddCastlingRights gives a position without castling rights the rights of each king and rook on
+// the squares of the usual start position. It returns true if it added a right.
+func AddCastlingRights(board *chess.Board) bool {
+	hasRight := func() bool {
+		return board.WKingCastle != 0 || board.WQueenCastle != 0 || board.BKingCastle != 0 || board.BQueenCastle != 0
+	}
+	if hasRight() {
+		return false
+	}
+	if board.Get('e', '1') == chess.W(chess.King) {
+		if board.Get('h', '1') == chess.W(chess.Rook) {
+			board.WKingCastle = 'h'
+		}
+		if board.Get('a', '1') == chess.W(chess.Rook) {
+			board.WQueenCastle = 'a'
+		}
+	}
+	if board.Get('e', '8') == chess.B(chess.King) {
+		if board.Get('h', '8') == chess.B(chess.Rook) {
+			board.BKingCastle = 'h'
+		}
+		if board.Get('a', '8') == chess.B(chess.Rook) {
+			board.BQueenCastle = 'a'
+		}
+	}
+	return hasRight()
+}
+
 // CastlingSquares returns the rank and the files where the king and the rook of the
 // side to move start to castle. The rook file is 0 if it is not known.
 func CastlingSquares(board *chess.Board, kingside bool) (rank chess.Rank, kingCol, rookCol chess.Col) {

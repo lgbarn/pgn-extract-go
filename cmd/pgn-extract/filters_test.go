@@ -1049,7 +1049,7 @@ func TestTruncateMoves(t *testing.T) {
 		*dropBefore = ""
 		game := testutil.MustParseGame(t, basePGN)
 		original := countMoves(game)
-		truncateMoves(game)
+		truncateMoves(game, config.NewConfig())
 		if countMoves(game) != original {
 			t.Errorf("moves changed from %d to %d; expected no change", original, countMoves(game))
 		}
@@ -1061,7 +1061,7 @@ func TestTruncateMoves(t *testing.T) {
 		*plyLimit = 0
 		*dropBefore = ""
 		game := testutil.MustParseGame(t, basePGN)
-		truncateMoves(game)
+		truncateMoves(game, config.NewConfig())
 		got := countMoves(game)
 		if got != 3 {
 			t.Errorf("after dropPly=2, moves = %d; want 3", got)
@@ -1074,7 +1074,7 @@ func TestTruncateMoves(t *testing.T) {
 		*plyLimit = 2
 		*dropBefore = ""
 		game := testutil.MustParseGame(t, basePGN)
-		truncateMoves(game)
+		truncateMoves(game, config.NewConfig())
 		got := countMoves(game)
 		if got != 2 {
 			t.Errorf("after plyLimit=2, moves = %d; want 2", got)
@@ -1087,7 +1087,7 @@ func TestTruncateMoves(t *testing.T) {
 		*plyLimit = 2
 		*dropBefore = ""
 		game := testutil.MustParseGame(t, basePGN)
-		truncateMoves(game)
+		truncateMoves(game, config.NewConfig())
 		got := countMoves(game)
 		if got != 2 {
 			t.Errorf("after startPly=1 plyLimit=2, moves = %d; want 2", got)
@@ -1100,7 +1100,7 @@ func TestTruncateMoves(t *testing.T) {
 		*plyLimit = 0
 		*dropBefore = ""
 		game := testutil.MustParseGame(t, basePGN)
-		truncateMoves(game)
+		truncateMoves(game, config.NewConfig())
 		got := countMoves(game)
 		if got != 2 {
 			t.Errorf("after dropPly=3 startPly=1, moves = %d; want 2", got)

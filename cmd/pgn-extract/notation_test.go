@@ -118,7 +118,7 @@ func TestSourceNotation(t *testing.T) {
 		line,
 		"1. e4 a6 2. e5 d5 3. e5:d6e.p. Qxd6 4. d4 e5 5. dxe6ep+ *",
 		"1. f2f3 e7e5 2. g2g4 d8h4# *",
-		"1. e4 e5 2. Sf6 *", // an illegal move
+		"1. e4 e5 2. Sf6 0-0 3. d2-d4 *", // an illegal move
 	} {
 		stdout, _, _ := runForStatus(t, "-s", "-w", "1000", "-W", "source", writeTestFile(t, "in.pgn", pgnGame("g", moves)))
 		if got := moveText(stdout); got != moves {
@@ -207,6 +207,18 @@ func TestChessmasterFormat(t *testing.T) {
 			"; aaaa bbbbb",
 			"; cccccccc d",
 			"  1. e4             e5             ; and white resigns",
+		}},
+		{"evaluation after each move, up to an illegal move", []string{"--evaluation"}, "1. e4 {first} e5 2. Nf3 Ke4 3. d4 d5 1-0", []string{
+			"  1. e4             ...            ; first 1.00",
+			"     ...            e5             ; 0.00",
+			"  2. Nf3            ...            ; -0.20",
+			"     ...            Ke4            ",
+			"  3. d4             d5             ; and black resigns",
+		}},
+		{"final position after the last move", []string{"-F", "-w", "200"}, "1. e4 e5 2. Nf3 1-0", []string{
+			"  1. e4             e5             ",
+			`  2. Nf3            ...            ; "rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 2"`,
+			"     ...                           ; and black resigns",
 		}},
 		{"mate has no other result", nil, "1. f3 e5 2. g4 Qh4# 0-1", []string{
 			"  1. f3             e5             ",
