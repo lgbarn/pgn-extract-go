@@ -368,11 +368,13 @@ func openForWriting(filename string, appendTo bool) (*os.File, error) {
 			return nil, &os.PathError{Op: "write", Path: filename, Err: errors.New("the program already writes to this file")}
 		}
 	}
-	flags := os.O_CREATE | os.O_WRONLY | os.O_TRUNC
+	var file *os.File
+	var err error
 	if appendTo {
-		flags = os.O_CREATE | os.O_WRONLY | os.O_APPEND
+		file, err = os.OpenFile(filename, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0644) // #nosec G302 G304 -- the user names the output file, and other users may read it
+	} else {
+		file, err = os.Create(filename) // #nosec G304 -- the user names the output file
 	}
-	file, err := os.OpenFile(filename, flags, 0644) //nolint:gosec // G302, G304: 0644 is appropriate for user-created output files, and the user names the file
 	if err != nil {
 		return nil, err
 	}
