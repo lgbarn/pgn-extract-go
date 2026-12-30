@@ -102,15 +102,12 @@ func parsePiecePositions(board *chess.Board, positions string) error {
 // parseRank parses the squares of one rank from the piece placement field.
 func parseRank(board *chess.Board, rank chess.Rank, squares string) error {
 	col := 0
-	for _, c := range squares {
+	for i, c := range squares {
 		if c >= '1' && c <= '8' {
 			col += int(c - '0')
 			continue
 		}
-		piece := chess.Empty
-		if c <= unicode.MaxASCII {
-			piece = ConvertFENCharToPiece(byte(c))
-		}
+		piece := ConvertFENCharToPiece(squares[i])
 		if piece == chess.Empty {
 			return fmt.Errorf("invalid piece character: %q: %w", c, errors.ErrInvalidFEN)
 		}

@@ -47,8 +47,10 @@ func resolveCaptureWithoutRank(board *chess.Board, move *chess.Move) *chess.Move
 	resolved := move
 	for rank := chess.Rank('2'); rank <= '7'; rank++ {
 		candidate := *move
-		candidate.FromRank = rank
-		candidate.ToRank = chess.Rank(int(rank) + chess.ColourOffset(board.ToMove))
+		candidate.FromRank, candidate.ToRank = rank, rank+1
+		if board.ToMove == chess.Black {
+			candidate.ToRank = rank - 1
+		}
 		if !isLegalPawnMove(board, &candidate) {
 			continue
 		}
