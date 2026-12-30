@@ -139,6 +139,9 @@ pgn-extract --validate games.pgn
 | `-a` | Append to the output file or split files instead of overwrite (not with `-J`) |
 | `-7` | Output only the Seven Tag Roster |
 | `--notags` | Don't output any tags |
+| `--detag tag` | Don't output this tag (repeat the option for more tags) |
+| `-R file` | Output first the tags in this file, in its order (one tag name per line) |
+| `--xroster` | Output only the tags in the `-R` file |
 | `-w N` | Maximum line length (default: 80) |
 | `-W format` | Output format: san, lalg, halg, elalg, uci, epd, fen |
 | `-J` | Output in JSON format |
@@ -154,6 +157,8 @@ pgn-extract --validate games.pgn
 | `-V` | Don't output variations |
 | `--noresults` | Don't output results |
 | `--noclocks` | Strip clock annotations (`[%clk ...]`) from comments |
+| `--nomovenumbers` | Don't output move numbers |
+| `--nochecks` | Don't output check and mate signs (`+` and `#`) |
 
 ### Filtering Options
 
@@ -206,7 +211,8 @@ pgn-extract --validate games.pgn
 |------|-------------|
 | `-z pattern` | Minimum material that a position must have (e.g., 'QR:qrr') |
 | `-y pattern` | Exact material that a position must have (kings are optional in the pattern) |
-| `-v file` | File with move sequences to match from the first move |
+| `-v file` | File with move sequences to match from the first move, in any move order |
+| `-P` | Match the `-v` move sequences only in the given move order |
 | `--vanywhere` | Match the `-v` move sequences at any point in the game |
 | `-x file` | File with positional variations to match |
 

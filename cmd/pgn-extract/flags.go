@@ -13,6 +13,9 @@ var (
 	appendOutput = flag.Bool("a", false, "Append to output file instead of overwrite")
 	sevenTagOnly = flag.Bool("7", false, "Output only the seven tag roster")
 	noTags       = flag.Bool("notags", false, "Don't output any tags")
+	rosterFile   = flag.String("R", "", "File with the names of the tags to output first, one per line")
+	onlyRoster   = flag.Bool("xroster", false, "Output only the tags in the -R file")
+	removedTags  = listFlag("detag", "Don't output this `tag` (repeat the option for more tags)")
 	lineLength   = flag.Int("w", 80, "Maximum line length")
 	outputFormat = flag.String("W", "", "Output format: san, lalg, halg, elalg, uci, epd, fen")
 	jsonOutput   = flag.Bool("J", false, "Output in JSON format")
@@ -24,6 +27,8 @@ var (
 	noVariations = flag.Bool("V", false, "Don't output variations")
 	noResults    = flag.Bool("noresults", false, "Don't output results")
 	noClocks     = flag.Bool("noclocks", false, "Strip clock annotations from comments")
+	noNumbers    = flag.Bool("nomovenumbers", false, "Don't output move numbers")
+	noChecks     = flag.Bool("nochecks", false, "Don't output check and mate signs (+ and #)")
 
 	// Duplicate detection
 	suppressDuplicates = flag.Bool("D", false, "Suppress duplicate games")
@@ -100,7 +105,7 @@ var (
 	cqlFile  = flag.String("cql-file", "", "File containing CQL query")
 
 	// Variation matching
-	variationFile = flag.String("v", "", "File with move sequences to match from the first move (see -vanywhere)")
+	variationFile = flag.String("v", "", "File with move sequences to match from the first move, in any move order (see -P and -vanywhere)")
 	positionFile  = flag.String("x", "", "File with positional variations to match")
 
 	// Material matching
@@ -109,7 +114,8 @@ var (
 	pieceCount         = flag.Int("piececount", 0, "Match games reaching exactly N pieces on board")
 
 	// Variation matching options
-	varAnywhere = flag.Bool("vanywhere", false, "Match -v move sequences at any point in the game")
+	varAnywhere   = flag.Bool("vanywhere", false, "Match -v move sequences at any point in the game")
+	varExactOrder = flag.Bool("P", false, "Match -v move sequences only in the given move order")
 
 	// Annotations
 	addPlyCount     = flag.Bool("plycount", false, "Add PlyCount tag")
@@ -164,6 +170,16 @@ var (
 	splitVariants = flag.Bool("splitvariants", false, "Output each variation as a separate game")
 )
 
+// listFlag defines an option that can occur more than once. It returns all values.
+func listFlag(name, usage string) *[]string {
+	var values []string
+	flag.Func(name, usage, func(value string) error {
+		values = append(values, value)
+		return nil
+	})
+	return &values
+}
+
 // applyFlags applies command-line flags to the configuration.
 func applyFlags(cfg *config.Config) {
 	applyTagOutputFlags(cfg)
@@ -197,6 +213,8 @@ func applyTagOutputFlags(cfg *config.Config) {
 	case *sevenTagOnly:
 		cfg.Output.TagFormat = config.SevenTagRoster
 	}
+	cfg.Output.OnlyTagRoster = *onlyRoster
+	cfg.Output.RemovedTags = *removedTags
 }
 
 // applyContentFlags configures content output settings.
@@ -206,6 +224,8 @@ func applyContentFlags(cfg *config.Config) {
 	cfg.Output.KeepVariations = !*noVariations
 	cfg.Output.KeepResults = !*noResults
 	cfg.Output.StripClockAnnotations = *noClocks
+	cfg.Output.KeepMoveNumbers = !*noNumbers
+	cfg.Output.KeepChecks = !*noChecks
 	cfg.Output.JSONFormat = *jsonOutput
 	cfg.Output.MaxLineLength = uint(*lineLength)
 	cfg.Output.ECOMaxHandles = *ecoMaxHandles

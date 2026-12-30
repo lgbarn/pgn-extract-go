@@ -35,6 +35,16 @@ type OutputConfig struct {
 	// TagFormat specifies which tags to output (AllTags, SevenTagRoster, NoTags)
 	TagFormat TagOutputForm
 
+	// TagRoster lists the tags to write first, in this order. Without a list, the seven
+	// tag roster is first.
+	TagRoster []string
+
+	// OnlyTagRoster leaves out the tags that are not in TagRoster
+	OnlyTagRoster bool
+
+	// RemovedTags lists tags to leave out
+	RemovedTags []string
+
 	// SeparateCommentLines puts each comment on its own line
 	SeparateCommentLines bool
 

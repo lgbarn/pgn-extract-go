@@ -5,6 +5,7 @@ import (
 	"bufio"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/lgbarn/pgn-extract-go/internal/chess"
@@ -21,6 +22,8 @@ type VariationMatcher struct {
 	positionSequences [][]string
 	// If true, match move sequences anywhere in the game (not just from the beginning)
 	matchAnywhere bool
+	// If true, match the moves only in the order of the sequence
+	exactOrder bool
 }
 
 // NewVariationMatcher creates a new variation matcher.
@@ -149,7 +152,7 @@ func (vm *VariationMatcher) matchMoveSequence(game *chess.Game, seq []string) bo
 	}
 
 	for move := game.Moves; move != nil; move = move.Next {
-		if startsWithSequence(move, seq) {
+		if vm.startsWithSequence(move, seq) {
 			return true
 		}
 		if !vm.matchAnywhere {
@@ -160,12 +163,23 @@ func (vm *VariationMatcher) matchMoveSequence(game *chess.Game, seq []string) bo
 	return false
 }
 
-// startsWithSequence reports whether the moves from move onward start with seq.
-func startsWithSequence(move *chess.Move, seq []string) bool {
-	for _, text := range seq {
-		if move == nil || normalizeMove(move.Text) != normalizeMove(text) {
+// startsWithSequence reports whether the moves from move onward start with the moves of seq.
+// Each side can make its moves in any order, unless exactOrder is set.
+func (vm *VariationMatcher) startsWithSequence(move *chess.Move, seq []string) bool {
+	left := slices.Clone(seq) // the elements from ply onward are not found yet
+	for ply := range left {
+		if move == nil {
 			return false
 		}
+		text := normalizeMove(move.Text)
+		found := ply
+		for !vm.exactOrder && found+2 < len(left) && normalizeMove(left[found]) != text {
+			found += 2 // the next move of the same side
+		}
+		if normalizeMove(left[found]) != text {
+			return false
+		}
+		left[ply], left[found] = left[found], left[ply]
 		move = move.Next
 	}
 	return true
@@ -252,6 +266,11 @@ func (vm *VariationMatcher) HasCriteria() bool {
 // SetMatchAnywhere enables matching move sequences anywhere in the game.
 func (vm *VariationMatcher) SetMatchAnywhere(anywhere bool) {
 	vm.matchAnywhere = anywhere
+}
+
+// SetExactOrder makes move sequences match only in their own move order.
+func (vm *VariationMatcher) SetExactOrder(exact bool) {
+	vm.exactOrder = exact
 }
 
 // Match implements GameMatcher interface.
