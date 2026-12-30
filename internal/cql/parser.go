@@ -2,372 +2,461 @@ package cql
 
 import (
 	"fmt"
-	"regexp"
-	"slices"
-	"strconv"
+	"math"
+	"strings"
 
 	"github.com/lgbarn/pgn-extract-go/internal/errors"
 )
 
-// maxNestingDepth limits expression nesting. A Go stack overflow is fatal and
-// cannot be recovered, so the parser rejects deeper input.
-const maxNestingDepth = 1000
+const (
+	// maxNestingDepth limits expression nesting. A Go stack overflow is fatal and
+	// cannot be recovered, so the parser rejects deeper input.
+	maxNestingDepth = 1000
 
-// maxTransformCost limits how many times nested transforms can evaluate one
-// pattern. Each transform multiplies the evaluations of the patterns inside it.
-const maxTransformCost = 4096
+	// maxVersions limits how many times nested transforms can evaluate one pattern. Each
+	// transform multiplies the evaluations of the patterns inside it.
+	maxVersions = 4096
 
-// transformCosts maps each transform to the number of patterns it evaluates.
-var transformCosts = map[string]int{
-	"flip":            2,
-	"flipvertical":    2,
-	"flipcolor":       2,
-	"shift":           15 * 15,
-	"shifthorizontal": 15,
-	"shiftvertical":   15,
+	// maxNodes limits the size of a query, because each call of a function repeats its body.
+	maxNodes = 1 << 18
+)
+
+// The precedence of the filters, from the lowest to the highest. A filter with an
+// argument takes all operators with a higher precedence as a part of the argument.
+const (
+	lowest = iota // find, if, loop, transforms, and the filters between brackets
+	orLevel
+	andLevel
+	notLevel
+	inLevel
+	compareLevel
+	rootLevel // abs, sqrt, makesquare, position, assignments
+	convertLevel
+	addLevel
+	caseLevel // lowercase, uppercase
+	negateLevel
+	multiplyLevel
+	measureLevel // power, type, rank, file, between, piece assignments
+	dashLevel
+	unionLevel
+	intersectLevel
+	complementLevel
+	attackLevel
+	pinLevel
+	directionLevel
+	indexLevel
+	atLevel // position:filter
+)
+
+// syntaxError is the panic value of the parser. Parse recovers it.
+type syntaxError struct {
+	message string
 }
 
-// Parser parses CQL expressions into an AST.
-type Parser struct {
-	lexer   *Lexer
-	current Token
-	peek    Token
-	depth   int // Current parseExpr recursion depth
-	cost    int // Product of the enclosing transform costs
+// scope holds the names that a query defines.
+type scope struct {
+	variables map[string]*variable
+	functions map[string]*function
 }
 
-// NewParser creates a new parser for the given input.
-func NewParser(input string) *Parser {
-	p := &Parser{lexer: NewLexer(input), cost: 1}
-	// Read two tokens to initialize current and peek
-	p.nextToken()
-	p.nextToken()
-	return p
+// parser reads a query. Its methods panic with a syntaxError if the text is not valid.
+type parser struct {
+	lex   lexer
+	tok   token
+	last  int // the offset after the token before tok
+	query *Query
+
+	names     scope
+	arguments []map[string]*variable // of the functions around the text, the innermost last
+
+	depth   int
+	nodes   int
+	repeats bool // + and * repeat a part of a path or a line, so they are not operators
+	inPath  bool // a move is a step of a path
+	moves   int  // the number of these moves
+	inDash  bool // = starts a promotion
+	listed  bool // a text after a filter is the next argument of a list
+
+	// Properties of the complete query.
+	output     bool // a filter writes comments, tags or messages
+	keeps      bool // a variable keeps its value between games
+	usesGroups bool // a filter uses \1 or a similar name
 }
 
-func (p *Parser) nextToken() {
-	p.current = p.peek
-	p.peek = p.lexer.NextToken()
-}
-
-// Parse parses a CQL expression and returns the AST.
-func Parse(input string) (Node, error) {
-	parser := NewParser(input)
-	return parser.ParseExpression()
-}
-
-// ParseExpression parses the complete expression.
-func (p *Parser) ParseExpression() (Node, error) {
-	var nodes []Node
-	for p.current.Type != EOF {
-		node, err := p.parseCondition()
-		if err != nil {
-			return nil, err
+// Parse reads a CQL query. It accepts the language of CQL 6.2, and the older form of
+// pgn-extract such as (and (piece K g1) mate). An error wraps errors.ErrCQLSyntax.
+func Parse(text string) (query *Query, err error) {
+	defer func() {
+		problem := recover()
+		if problem == nil {
+			return
 		}
-		nodes = append(nodes, node)
-	}
-
-	if len(nodes) == 0 {
-		return nil, fmt.Errorf("empty expression: %w", errors.ErrCQLSyntax)
-	}
-
-	// If single node, return it directly
-	if len(nodes) == 1 {
-		return nodes[0], nil
-	}
-
-	// Multiple top-level expressions → implicit AND
-	return &LogicalNode{
-		Op:       "and",
-		Children: nodes,
-	}, nil
-}
-
-// parseCondition parses an expression that is true or false.
-func (p *Parser) parseCondition() (Node, error) {
-	node, err := p.parseExpr()
-	if err != nil {
-		return nil, err
-	}
-	if f, ok := node.(*FilterNode); ok && numericFilters[f.Name] {
-		return nil, fmt.Errorf("%q returns a number and must be used in a comparison: %w", f.Name, errors.ErrCQLSyntax)
-	}
-	return node, nil
-}
-
-// parseOperand parses one side of a comparison: a number or a numeric filter.
-func (p *Parser) parseOperand() (Node, error) {
-	if p.current.Type == NUMBER {
-		val, err := strconv.Atoi(p.current.Literal)
-		if err != nil {
-			return nil, fmt.Errorf("invalid number: %s: %w", p.current.Literal, errors.ErrCQLSyntax)
+		syntax, ok := problem.(syntaxError)
+		if !ok {
+			panic(problem)
 		}
-		p.nextToken()
-		return &NumberNode{Value: val}, nil
-	}
+		query, err = nil, fmt.Errorf("%s: %w", syntax.message, errors.ErrCQLSyntax)
+	}()
 
-	node, err := p.parseExpr()
-	if err != nil {
-		return nil, err
+	every := interval{math.MinInt, math.MaxInt}
+	p := &parser{query: &Query{options: header{matches: interval{1, math.MaxInt}, games: every}}}
+	p.names = scope{variables: map[string]*variable{}, functions: map[string]*function{}}
+	p.lex = lexer{text: text, isVariable: func(name string) bool { return p.lookup(name) != nil }}
+	p.advance()
+
+	hasHeader := p.tok.isName("cql")
+	if hasHeader {
+		p.parseHeader()
 	}
-	if f, ok := node.(*FilterNode); !ok || !numericFilters[f.Name] {
-		return nil, fmt.Errorf("%q does not return a number: %w", node, errors.ErrCQLSyntax)
+	if p.tok.kind == endToken && !hasHeader {
+		p.fail(p.tok, "the query is empty")
 	}
-	return node, nil
+	body := p.sequence(func() bool { return p.tok.kind == endToken })
+	p.query.compile(body, p)
+	return p.query, nil
 }
 
-func (p *Parser) parseExpr() (Node, error) {
+func (p *parser) advance() {
+	p.last = p.tok.end
+	p.tok = p.lex.next()
+	p.lex.offset = p.tok.end
+}
+
+// reset continues to read at an offset of the text.
+func (p *parser) reset(offset int) {
+	p.lex.offset = offset
+	p.advance()
+}
+
+// fail reports a problem at a token.
+func (p *parser) fail(tok token, format string, args ...any) {
+	before := p.lex.text[:min(tok.pos, len(p.lex.text))]
+	place := fmt.Sprintf("position %d", len(before)+1)
+	if line := strings.Count(before, "\n"); line > 0 {
+		place = fmt.Sprintf("line %d, position %d", line+1, len(before)-strings.LastIndexByte(before, '\n'))
+	}
+	panic(syntaxError{message: fmt.Sprintf(format, args...) + " at " + place})
+}
+
+// unexpected reports that the current token is not what the grammar allows.
+func (p *parser) unexpected(want string) {
+	if p.tok.kind == endToken {
+		panic(syntaxError{message: fmt.Sprintf("expected %s, got the end of the query", want)})
+	}
+	rest := p.lex.text[p.tok.pos:]
+	word := rest[:p.tok.end-p.tok.pos]
+	if p.tok.is("[") {
+		word = rest[:max(1, strings.IndexAny(rest+" ", " \t\r\n()"))]
+	}
+	p.fail(p.tok, "expected %s, got %q", want, word)
+}
+
+// accept skips a symbol if it is the current token.
+func (p *parser) accept(symbol string) bool {
+	if !p.tok.is(symbol) {
+		return false
+	}
+	p.advance()
+	return true
+}
+
+// acceptName skips a word if it is the current token.
+func (p *parser) acceptName(name string) bool {
+	if !p.tok.isName(name) {
+		return false
+	}
+	p.advance()
+	return true
+}
+
+func (p *parser) expect(symbol string) {
+	if !p.accept(symbol) {
+		p.unexpected(fmt.Sprintf("%q", symbol))
+	}
+}
+
+func (p *parser) expectName(name string) {
+	if !p.acceptName(name) {
+		p.unexpected(fmt.Sprintf("%q", name))
+	}
+}
+
+// isAdjacent reports whether the current token follows the previous one without a space.
+func (p *parser) isAdjacent() bool { return !p.tok.spaced && p.tok.kind != endToken }
+
+// newNode adds a filter to the query.
+func (p *parser) newNode(name string, kind valueKind, build func(*compiler, *node) filter, args ...*node) *node {
+	p.nodes++
+	if p.nodes > maxNodes {
+		p.fail(p.tok, "the query has more than %d filters after the calls of its functions", maxNodes)
+	}
+	n := &node{name: name, kind: kind, build: build, args: args, versions: 1}
+	for _, arg := range args {
+		if arg != nil {
+			n.effects = n.effects || arg.effects
+			n.versions = max(n.versions, arg.versions)
+		}
+	}
+	return n
+}
+
+// apart parses a text between brackets or a list of arguments. The rules for the text
+// around it do not apply there.
+func (p *parser) apart(parse func()) {
+	repeats, inPath, inDash, listed := p.repeats, p.inPath, p.inDash, p.listed
+	p.repeats, p.inPath, p.inDash, p.listed = false, false, false, false
+	parse()
+	p.repeats, p.inPath, p.inDash, p.listed = repeats, inPath, inDash, listed
+}
+
+// sequence parses the filters of a compound filter.
+func (p *parser) sequence(atEnd func() bool) *node {
+	var filters []*node
+	for !atEnd() {
+		filters = append(filters, p.condition())
+	}
+	return p.compound(filters)
+}
+
+// compound returns the filter {...} with the given filters.
+func (p *parser) compound(filters []*node) *node {
+	if len(filters) == 1 {
+		return filters[0]
+	}
+	kind := noValue
+	if len(filters) > 0 {
+		kind = filters[len(filters)-1].kind
+	}
+	return p.newNode("{}", kind, buildCompound, filters...)
+}
+
+// condition parses one filter of a sequence.
+func (p *parser) condition() *node {
+	start := p.tok
+	n := p.filter(lowest)
+	p.rejectOldNumber(start, n)
+	return n
+}
+
+// value parses a filter with a value of the given type.
+func (p *parser) value(kind valueKind, level int) *node {
+	start := p.tok
+	n := p.filter(level)
+	p.require(start, n, kind)
+	return n
+}
+
+// require reports an error if a filter has a different type of value.
+func (p *parser) require(start token, n *node, kinds ...valueKind) {
+	for _, kind := range kinds {
+		if n.kind == kind {
+			return
+		}
+	}
+	names := make([]string, len(kinds))
+	for i, kind := range kinds {
+		names[i] = kind.String()
+	}
+	p.fail(start, "expected %s, but %q is %s", strings.Join(names, " or "), p.lex.text[start.pos:p.last], n.kind)
+}
+
+// filter parses a filter and the operators after it that have at least the given level.
+func (p *parser) filter(level int) *node {
 	p.depth++
 	defer func() { p.depth-- }()
 	if p.depth > maxNestingDepth {
-		return nil, fmt.Errorf("expression nesting exceeds %d levels: %w", maxNestingDepth, errors.ErrCQLSyntax)
+		p.fail(p.tok, "the nesting of the filters exceeds %d levels", maxNestingDepth)
 	}
 
-	switch p.current.Type {
-	case LPAREN:
-		return p.parseParenExpr()
-	case IDENT:
-		return p.parseFilter()
-	default:
-		return nil, p.unexpected("a filter")
+	start := p.tok
+	return p.operators(start, p.primary(), level)
+}
+
+// operators parses the operators after a filter that have at least the given level.
+func (p *parser) operators(start token, n *node, level int) *node {
+	for {
+		operator, ok := infixOperators[p.tok.text]
+		if !ok || p.tok.kind != symbolToken && p.tok.kind != nameToken || operator.level < level || !operator.accepts(p, n) {
+			return n
+		}
+		symbol := p.tok
+		p.advance()
+		n = operator.parse(p, start, n, symbol)
 	}
 }
 
-// unexpected returns the error for a current token that the grammar does not allow.
-func (p *Parser) unexpected(want string) error {
-	if p.current.Type == EOF {
-		return fmt.Errorf("expected %s, got end of query: %w", want, errors.ErrCQLSyntax)
+// primary parses a filter without the operators after it.
+func (p *parser) primary() *node {
+	tok := p.tok
+	switch tok.kind {
+	case numberToken:
+		p.advance()
+		return p.literalNumber(tok.number)
+	case stringToken:
+		p.advance()
+		return p.literal(tok.text)
+	case designatorToken:
+		p.advance()
+		if n := p.markedPiece(tok); n != nil {
+			return n
+		}
+		return p.designator(tok)
+	case nameToken:
+		return p.name()
+	case remarkToken:
+		return p.remark()
+	case groupToken:
+		p.advance()
+		return p.group(tok)
+	case symbolToken:
+		if parse, ok := prefixSymbols[tok.text]; ok {
+			p.advance()
+			return parse(p, tok)
+		}
 	}
-	return fmt.Errorf("expected %s, got %q at position %d: %w", want, p.current.Literal, p.current.Pos+1, errors.ErrCQLSyntax)
-}
-
-// closeParen skips the ')' that ends an expression.
-func (p *Parser) closeParen() error {
-	if p.current.Type != RPAREN {
-		return p.unexpected("')'")
-	}
-	p.nextToken()
+	p.unexpected("a filter")
 	return nil
 }
 
-func (p *Parser) parseParenExpr() (Node, error) {
-	// Skip '('
-	p.nextToken()
-
-	switch p.current.Type {
-	case IDENT:
-		switch p.current.Literal {
-		case "and", "or", "not":
-			return p.parseLogical()
-		}
-		filter, err := p.parseFilter()
-		if err != nil {
-			return nil, err
-		}
-		if err := p.closeParen(); err != nil {
-			return nil, err
-		}
-		return filter, nil
-	case LT, GT, LE, GE, EQ, NE:
-		return p.parseComparison()
-	default:
-		return nil, p.unexpected("a filter or an operator after '('")
+// name parses a filter that starts with a name.
+func (p *parser) name() *node {
+	tok := p.tok
+	builtin, isBuiltin := builtins[tok.text]
+	if v := p.lookup(tok.text); v != nil {
+		p.advance()
+		return p.variable(tok, v)
 	}
-}
-
-func (p *Parser) parseLogical() (Node, error) {
-	op := p.current.Literal
-	p.nextToken()
-
-	var children []Node
-	for p.current.Type != RPAREN && p.current.Type != EOF {
-		child, err := p.parseCondition()
-		if err != nil {
-			return nil, err
-		}
-		children = append(children, child)
+	if f := p.names.functions[tok.text]; f != nil {
+		p.advance()
+		return p.call(tok, f)
 	}
-	if err := p.closeParen(); err != nil {
-		return nil, err
-	}
-
-	if len(children) == 0 {
-		return nil, fmt.Errorf("logical operator %q requires at least one operand: %w", op, errors.ErrCQLSyntax)
-	}
-	if op == "not" && len(children) > 1 {
-		return nil, fmt.Errorf("\"not\" takes one operand, got %d: %w", len(children), errors.ErrCQLSyntax)
-	}
-
-	return &LogicalNode{
-		Op:       op,
-		Children: children,
-	}, nil
-}
-
-func (p *Parser) parseFilter() (Node, error) {
-	name := p.current.Literal
-	pos := p.current.Pos
-	p.nextToken()
-
-	if cost, ok := transformCosts[name]; ok {
-		return p.parseTransform(name, cost)
-	}
-
-	kinds, ok := filterArgs[name]
-	if !ok {
-		return nil, fmt.Errorf("unknown filter %q at position %d: %w", name, pos+1, errors.ErrCQLSyntax)
-	}
-
-	var args []Node
-	for _, kind := range kinds {
-		arg, err := p.parseArg(kind)
-		if err != nil {
-			return nil, fmt.Errorf("filter %q: %w", name, err)
-		}
-		args = append(args, arg)
-	}
-	return &FilterNode{Name: name, Args: args}, nil
-}
-
-// parseArg parses one filter argument of the given kind.
-func (p *Parser) parseArg(kind argKind) (Node, error) {
-	tok := p.current
-	var node Node
-
-	switch tok.Type {
-	case PIECE, PIECESET:
-		if kind == argPiece || kind == argPieceOrSquare {
-			node = &PieceNode{Designator: tok.Literal}
-		}
-	case SQUARE, SQUARESET:
-		if (kind == argSquare || kind == argPieceOrSquare) && isSquareSet(tok.Literal) {
-			node = &SquareNode{Designator: tok.Literal}
-		}
-	case STRING:
-		if kind == argString || slices.Contains(keywordArgs[kind], tok.Literal) {
-			node = &StringNode{Value: tok.Literal}
-		}
-	case IDENT:
-		if slices.Contains(keywordArgs[kind], tok.Literal) {
-			node = &StringNode{Value: tok.Literal}
+	if !isBuiltin || builtin.own {
+		p.advance()
+		if n := p.definition(tok); n != nil {
+			return n
 		}
 	}
-
-	if node == nil {
-		return nil, p.unexpected(argKindNames[kind])
+	if !isBuiltin {
+		p.fail(tok, "unknown filter %q", tok.text)
 	}
-	p.nextToken()
-	return node, nil
+	if !builtin.own {
+		p.advance()
+	}
+	return builtin.parse(p, tok)
 }
 
-// parseTransform parses the one pattern that a transform applies to.
-func (p *Parser) parseTransform(name string, cost int) (Node, error) {
-	outerCost := p.cost
-	defer func() { p.cost = outerCost }()
-	p.cost *= cost
-	if p.cost > maxTransformCost {
-		return nil, fmt.Errorf("nested transforms need more than %d evaluations: %w", maxTransformCost, errors.ErrCQLSyntax)
-	}
+// builtin is a filter with a name.
+type builtin struct {
+	parse func(p *parser, tok token) *node // the current token is the one after the name
 
-	if p.current.Type == EOF || p.current.Type == RPAREN {
-		return nil, fmt.Errorf("transform %q requires a pattern: %w", name, errors.ErrCQLSyntax)
-	}
-	pattern, err := p.parseCondition()
-	if err != nil {
-		return nil, err
-	}
-	return &FilterNode{Name: name, Args: []Node{pattern}}, nil
+	// own is true for a filter that is not a part of official CQL. A query can use the
+	// name for a variable or a function.
+	own bool
 }
 
-func (p *Parser) parseComparison() (Node, error) {
-	op := p.current.Literal
-	p.nextToken()
+// builtins contains all filters with a name. The init functions of this package fill it.
+var builtins = map[string]builtin{}
 
-	left, err := p.parseOperand()
-	if err != nil {
-		return nil, fmt.Errorf("left operand of %q: %w", op, err)
+func define(name string, parse func(p *parser, tok token) *node) {
+	builtins[name] = builtin{parse: parse}
+}
+
+// defineOwn adds a filter that official CQL does not have.
+func defineOwn(name string, parse func(p *parser, tok token) *node) {
+	builtins[name] = builtin{parse: parse, own: true}
+}
+
+// plain returns the parse function of a filter without arguments.
+func plain(name string, kind valueKind, f filter) func(*parser, token) *node {
+	return func(p *parser, _ token) *node { return p.newNode(name, kind, always(f)) }
+}
+
+func defineCondition(name string, match func(*env) bool) {
+	define(name, plain(name, noValue, conditionFilter(match)))
+}
+
+func defineNumber(name string, number func(*env) (int, bool)) {
+	define(name, plain(name, numberValue, numberFilter(number)))
+}
+
+func defineSet(name string, set func(*env) bitboard) {
+	define(name, plain(name, setValue, setFilter(set)))
+}
+
+func definePosition(name string, position func(*env) *position) {
+	define(name, plain(name, positionValue, positionFilter(position)))
+}
+
+// parenthesis parses the text after "(": one filter, or an operator with its operands,
+// such as (and mate wtm) or (> (count Q) 2).
+func (p *parser) parenthesis(tok token) *node {
+	var n *node
+	p.apart(func() {
+		switch {
+		case p.tok.kind == symbolToken && comparisons[p.tok.text] != nil:
+			n = p.prefixComparison()
+		case p.tok.isName("and"), p.tok.isName("or"):
+			n = p.prefixLogic()
+		case p.tok.isName("not"):
+			start := p.tok
+			p.advance()
+			n = p.operators(start, p.negated(start), lowest)
+			p.checkSingleOperand(tok)
+		default:
+			n = p.filter(lowest)
+		}
+	})
+	p.expect(")")
+	grouped := *n
+	grouped.grouped = true
+	return &grouped
+}
+
+// checkSingleOperand reports an error if more filters follow the operand of "not".
+func (p *parser) checkSingleOperand(tok token) {
+	operands := 1
+	for !p.tok.is(")") && p.tok.kind != endToken {
+		p.condition()
+		operands++
 	}
-
-	right, err := p.parseOperand()
-	if err != nil {
-		return nil, fmt.Errorf("right operand of %q: %w", op, err)
+	if operands > 1 && p.tok.is(")") {
+		p.fail(tok, "\"not\" takes one operand, got %d", operands)
 	}
+}
 
-	if err := p.closeParen(); err != nil {
-		return nil, err
+// prefixLogic parses the operands of "and" or "or" up to the closing parenthesis.
+func (p *parser) prefixLogic() *node {
+	operator := p.tok
+	p.advance()
+	var operands []*node
+	for !p.tok.is(")") {
+		operands = append(operands, p.condition())
 	}
-
-	return &ComparisonNode{
-		Op:    op,
-		Left:  left,
-		Right: right,
-	}, nil
-}
-
-// argKind is the kind of value that a filter accepts as an argument.
-type argKind int
-
-const (
-	argPiece         argKind = iota // K, [RQ], A, _
-	argSquare                       // e4, [a-h]1, .
-	argPieceOrSquare                // either of the above
-	argString                       // "Carlsen"
-	argColor                        // "white" or "black"
-	argDirection                    // "horizontal", "vertical", "diagonal" or "orthogonal"
-)
-
-var argKindNames = map[argKind]string{
-	argPiece:         "a piece",
-	argSquare:        "a square",
-	argPieceOrSquare: "a piece or a square",
-	argString:        "a quoted string",
-	argColor:         "\"white\" or \"black\"",
-	argDirection:     "a direction (\"horizontal\", \"vertical\", \"diagonal\" or \"orthogonal\")",
-}
-
-// keywordArgs lists the words that an argument kind accepts, with or without quotes.
-var keywordArgs = map[argKind][]string{
-	argColor:     {"white", "black"},
-	argDirection: {"horizontal", "vertical", "diagonal", "orthogonal"},
-}
-
-// filterArgs maps each filter to the arguments that it needs. Transforms take
-// a pattern instead and are listed in transformCosts.
-var filterArgs = map[string][]argKind{
-	"check":     {},
-	"mate":      {},
-	"stalemate": {},
-	"wtm":       {},
-	"btm":       {},
-	"piece":     {argPiece, argSquare},
-	"attack":    {argPiece, argPieceOrSquare},
-	"pin":       {argPiece, argPiece, argPiece},
-	"ray":       {argDirection, argPieceOrSquare, argPieceOrSquare},
-	"between":   {argSquare, argSquare},
-	"result":    {argString},
-	"player":    {argString},
-	"count":     {argPiece},
-	"material":  {argColor},
-	"elo":       {argColor},
-	"year":      {},
-}
-
-// numericFilters contains the filters that return a number. They are valid only
-// as operands of a comparison.
-var numericFilters = map[string]bool{
-	"count":    true,
-	"material": true,
-	"elo":      true,
-	"year":     true,
-}
-
-// squarePattern matches one square or a set of files combined with a set of ranks.
-var squarePattern = regexp.MustCompile(`^([a-h]|\[([a-h]-[a-h]|[a-h]+)\])([1-8]|\[([1-8]-[1-8]|[1-8]+)\])$`)
-
-// isSquareSet reports whether the designator names at least one square.
-func isSquareSet(desig string) bool {
-	if desig == "." {
-		return true
+	if len(operands) == 0 {
+		p.fail(operator, "%q requires at least one operand", operator.text)
 	}
-	return squarePattern.MatchString(desig) && len(parseSquareSet(desig)) > 0
+	return p.newNode(operator.text, noValue, buildLogic, operands...)
+}
+
+// prefixComparison parses the two operands of a comparison, which are numbers.
+func (p *parser) prefixComparison() *node {
+	operator := p.tok
+	p.advance()
+	start := p.tok
+	left := p.value(numberValue, addLevel)
+	rightStart := p.tok
+	right := p.value(numberValue, addLevel)
+	return p.compare(start, rightStart, operator.text, left, right)
+}
+
+// braces parses the text after "{".
+func (p *parser) braces(token) *node {
+	var n *node
+	p.apart(func() {
+		n = p.sequence(func() bool { return p.tok.is("}") })
+	})
+	p.expect("}")
+	grouped := *n
+	grouped.grouped = true
+	return &grouped
 }

@@ -12,6 +12,7 @@ import (
 
 	"github.com/lgbarn/pgn-extract-go/internal/chess"
 	"github.com/lgbarn/pgn-extract-go/internal/config"
+	"github.com/lgbarn/pgn-extract-go/internal/cql"
 	"github.com/lgbarn/pgn-extract-go/internal/engine"
 	"github.com/lgbarn/pgn-extract-go/internal/hashing"
 	"github.com/lgbarn/pgn-extract-go/internal/matching"
@@ -121,6 +122,7 @@ type FilterResult struct {
 	GameInfo     *GameAnalysis
 	PlyCount     int
 	Positions    []matching.Match // positions that match a filter, for -markmatches and -addlabeltag
+	Query        cql.Result       // what the CQL query found
 	SkipOutput   bool             // True if validation failed (don't output anywhere)
 	ErrorMessage string           // For logging validation errors
 }
@@ -231,8 +233,11 @@ func applyTagFilters(result *FilterResult, game *chess.Game, ctx *ProcessingCont
 		result.Positions = append(result.Positions, positions...)
 	}
 
-	if ctx.cqlNode != nil && !matchesCQL(game, ctx.cqlNode) {
-		return false
+	if ctx.query != nil {
+		result.Query = ctx.query.Match(game)
+		if !result.Query.Matched {
+			return false
+		}
 	}
 
 	if ctx.variationMatcher != nil && !ctx.variationMatcher.MatchGame(game) {

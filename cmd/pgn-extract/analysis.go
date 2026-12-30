@@ -5,7 +5,6 @@ import (
 	"strings"
 
 	"github.com/lgbarn/pgn-extract-go/internal/chess"
-	"github.com/lgbarn/pgn-extract-go/internal/cql"
 	"github.com/lgbarn/pgn-extract-go/internal/engine"
 	"github.com/lgbarn/pgn-extract-go/internal/processing"
 )
@@ -32,32 +31,6 @@ func replayGame(game *chess.Game) *chess.Board {
 // This is a thin wrapper around processing.ValidateGame.
 func validateGame(game *chess.Game) *ValidationResult {
 	return processing.ValidateGame(game)
-}
-
-// matchesCQL checks if any position in the game matches the CQL query.
-func matchesCQL(game *chess.Game, cqlNode cql.Node) bool {
-	board := engine.NewBoardForGame(game)
-
-	// Create evaluator once and reuse for all positions
-	eval := cql.NewEvaluatorWithGame(board, game)
-
-	// Check starting position
-	if eval.Evaluate(cqlNode) {
-		return true
-	}
-
-	// Check each position after a move
-	for move := game.Moves; move != nil; move = move.Next {
-		if !engine.ApplyMove(board, move) {
-			break
-		}
-		// Board is modified in place, evaluator already has pointer to it
-		if eval.Evaluate(cqlNode) {
-			return true
-		}
-	}
-
-	return false
 }
 
 // fixGame attempts to fix common issues in a game.

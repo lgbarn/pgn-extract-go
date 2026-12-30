@@ -16,7 +16,6 @@ func TestEvalResult(t *testing.T) {
 			"Black":  "Spassky",
 		},
 	}
-	board := engine.MustBoardFromFEN("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1")
 
 	tests := []struct {
 		cql      string
@@ -29,13 +28,12 @@ func TestEvalResult(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.cql, func(t *testing.T) {
-			node, err := Parse(tt.cql)
+			query, err := Parse(tt.cql)
 			if err != nil {
 				t.Fatalf("Parse error: %v", err)
 			}
 
-			eval := NewEvaluatorWithGame(board, game)
-			result := eval.Evaluate(node)
+			result := query.Match(game).Matched
 
 			if result != tt.expected {
 				t.Errorf("expected %v, got %v", tt.expected, result)
@@ -52,7 +50,6 @@ func TestEvalPlayer(t *testing.T) {
 			"Black": "Spassky, Boris",
 		},
 	}
-	board := engine.MustBoardFromFEN("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1")
 
 	tests := []struct {
 		cql      string
@@ -66,13 +63,12 @@ func TestEvalPlayer(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.cql, func(t *testing.T) {
-			node, err := Parse(tt.cql)
+			query, err := Parse(tt.cql)
 			if err != nil {
 				t.Fatalf("Parse error: %v", err)
 			}
 
-			eval := NewEvaluatorWithGame(board, game)
-			result := eval.Evaluate(node)
+			result := query.Match(game).Matched
 
 			if result != tt.expected {
 				t.Errorf("expected %v, got %v", tt.expected, result)
@@ -88,7 +84,6 @@ func TestEvalYear(t *testing.T) {
 			"Date": "1972.07.11",
 		},
 	}
-	board := engine.MustBoardFromFEN("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1")
 
 	tests := []struct {
 		cql      string
@@ -104,13 +99,12 @@ func TestEvalYear(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.cql, func(t *testing.T) {
-			node, err := Parse(tt.cql)
+			query, err := Parse(tt.cql)
 			if err != nil {
 				t.Fatalf("Parse error: %v", err)
 			}
 
-			eval := NewEvaluatorWithGame(board, game)
-			result := eval.Evaluate(node)
+			result := query.Match(game).Matched
 
 			if result != tt.expected {
 				t.Errorf("expected %v, got %v", tt.expected, result)
@@ -127,7 +121,6 @@ func TestEvalElo(t *testing.T) {
 			"BlackElo": "2660",
 		},
 	}
-	board := engine.MustBoardFromFEN("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1")
 
 	tests := []struct {
 		cql      string
@@ -141,13 +134,12 @@ func TestEvalElo(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.cql, func(t *testing.T) {
-			node, err := Parse(tt.cql)
+			query, err := Parse(tt.cql)
 			if err != nil {
 				t.Fatalf("Parse error: %v", err)
 			}
 
-			eval := NewEvaluatorWithGame(board, game)
-			result := eval.Evaluate(node)
+			result := query.Match(game).Matched
 
 			if result != tt.expected {
 				t.Errorf("expected %v, got %v", tt.expected, result)
@@ -174,13 +166,12 @@ func TestEvalBetween(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.cql, func(t *testing.T) {
-			node, err := Parse(tt.cql)
+			query, err := Parse(tt.cql)
 			if err != nil {
 				t.Fatalf("Parse error: %v", err)
 			}
 
-			eval := NewEvaluator(board)
-			result := eval.Evaluate(node)
+			result := matchesBoard(query, board)
 
 			if result != tt.expected {
 				t.Errorf("expected %v, got %v", tt.expected, result)
@@ -207,13 +198,12 @@ func TestEvalPin(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			node, err := Parse(tt.cql)
+			query, err := Parse(tt.cql)
 			if err != nil {
 				t.Fatalf("Parse error: %v", err)
 			}
 
-			eval := NewEvaluator(board)
-			result := eval.Evaluate(node)
+			result := matchesBoard(query, board)
 
 			if result != tt.expected {
 				t.Errorf("expected %v, got %v", tt.expected, result)
@@ -241,13 +231,12 @@ func TestEvalRay(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			node, err := Parse(tt.cql)
+			query, err := Parse(tt.cql)
 			if err != nil {
 				t.Fatalf("Parse error: %v", err)
 			}
 
-			eval := NewEvaluator(board)
-			result := eval.Evaluate(node)
+			result := matchesBoard(query, board)
 
 			if result != tt.expected {
 				t.Errorf("expected %v, got %v", tt.expected, result)

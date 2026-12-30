@@ -27,13 +27,12 @@ func TestTransformFlipHorizontal(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.cql, func(t *testing.T) {
-			node, err := Parse(tt.cql)
+			query, err := Parse(tt.cql)
 			if err != nil {
 				t.Fatalf("Parse error: %v", err)
 			}
 
-			eval := NewEvaluator(board)
-			result := eval.Evaluate(node)
+			result := matchesBoard(query, board)
 
 			if result != tt.expected {
 				t.Errorf("expected %v, got %v", tt.expected, result)
@@ -60,13 +59,12 @@ func TestTransformFlipVertical(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.cql, func(t *testing.T) {
-			node, err := Parse(tt.cql)
+			query, err := Parse(tt.cql)
 			if err != nil {
 				t.Fatalf("Parse error: %v", err)
 			}
 
-			eval := NewEvaluator(board)
-			result := eval.Evaluate(node)
+			result := matchesBoard(query, board)
 
 			if result != tt.expected {
 				t.Errorf("expected %v, got %v", tt.expected, result)
@@ -93,13 +91,12 @@ func TestTransformFlipColor(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.cql, func(t *testing.T) {
-			node, err := Parse(tt.cql)
+			query, err := Parse(tt.cql)
 			if err != nil {
 				t.Fatalf("Parse error: %v", err)
 			}
 
-			eval := NewEvaluator(board)
-			result := eval.Evaluate(node)
+			result := matchesBoard(query, board)
 
 			if result != tt.expected {
 				t.Errorf("expected %v, got %v", tt.expected, result)
@@ -126,13 +123,12 @@ func TestTransformShift(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.cql, func(t *testing.T) {
-			node, err := Parse(tt.cql)
+			query, err := Parse(tt.cql)
 			if err != nil {
 				t.Fatalf("Parse error: %v", err)
 			}
 
-			eval := NewEvaluator(board)
-			result := eval.Evaluate(node)
+			result := matchesBoard(query, board)
 
 			if result != tt.expected {
 				t.Errorf("expected %v, got %v", tt.expected, result)
@@ -158,13 +154,12 @@ func TestTransformShiftHorizontal(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.cql, func(t *testing.T) {
-			node, err := Parse(tt.cql)
+			query, err := Parse(tt.cql)
 			if err != nil {
 				t.Fatalf("Parse error: %v", err)
 			}
 
-			eval := NewEvaluator(board)
-			result := eval.Evaluate(node)
+			result := matchesBoard(query, board)
 
 			if result != tt.expected {
 				t.Errorf("expected %v, got %v", tt.expected, result)
@@ -190,13 +185,12 @@ func TestTransformShiftVertical(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.cql, func(t *testing.T) {
-			node, err := Parse(tt.cql)
+			query, err := Parse(tt.cql)
 			if err != nil {
 				t.Fatalf("Parse error: %v", err)
 			}
 
-			eval := NewEvaluator(board)
-			result := eval.Evaluate(node)
+			result := matchesBoard(query, board)
 
 			if result != tt.expected {
 				t.Errorf("expected %v, got %v", tt.expected, result)
@@ -220,13 +214,12 @@ func TestTransformCombined(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.cql, func(t *testing.T) {
-			node, err := Parse(tt.cql)
+			query, err := Parse(tt.cql)
 			if err != nil {
 				t.Fatalf("Parse error: %v", err)
 			}
 
-			eval := NewEvaluator(board)
-			result := eval.Evaluate(node)
+			result := matchesBoard(query, board)
 
 			if result != tt.expected {
 				t.Errorf("expected %v, got %v", tt.expected, result)
@@ -247,8 +240,8 @@ func TestTransformSquaresAndColors(t *testing.T) {
 		{"horizontal shift keeps piece color", "K7/8/8/8/8/8/8/4k3 w - - 0 1", "(shifthorizontal (piece K e1))", false},
 		{"vertical shift keeps piece color", "K7/8/8/8/8/8/8/4k3 w - - 0 1", "(shiftvertical (piece K e1))", false},
 		{"shift drops squares that leave the board", "4k3/8/8/8/8/8/4K3/8 w - - 0 1", "(shift (and (piece K e1) (piece k e8)))", false},
-		{"flipvertical mirrors a file range", "k6R/8/8/8/8/8/8/K7 w - - 0 1", "(flipvertical (piece R [a-h]1))", true},
-		{"flipvertical range rejects other ranks", "k7/8/8/7R/8/8/8/K7 w - - 0 1", "(flipvertical (piece R [a-h]1))", false},
+		{"fliphorizontal mirrors a file range", "k6R/8/8/8/8/8/8/K7 w - - 0 1", "(fliphorizontal (piece R [a-h]1))", true},
+		{"fliphorizontal range rejects other ranks", "k7/8/8/7R/8/8/8/K7 w - - 0 1", "(fliphorizontal (piece R [a-h]1))", false},
 		{"flip mirrors a square block", "k7/8/8/8/8/6N1/8/K7 w - - 0 1", "(flip (piece N [a-c][1-4]))", true},
 		{"shiftvertical moves a rank range", "k7/8/8/8/8/8/8/K6R w - - 0 1", "(shiftvertical (piece R h[3-4]))", true},
 		{"flipcolor swaps the side to move", "4k3/8/8/8/8/8/8/K7 b - - 0 1", "(flipcolor (and wtm (piece K e1)))", true},
@@ -258,30 +251,13 @@ func TestTransformSquaresAndColors(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			node, err := Parse(tt.cql)
+			query, err := Parse(tt.cql)
 			if err != nil {
 				t.Fatalf("Parse(%q): %v", tt.cql, err)
 			}
 			board := engine.MustBoardFromFEN(tt.fen)
-			if got := NewEvaluator(board).Evaluate(node); got != tt.want {
+			if got := matchesBoard(query, board); got != tt.want {
 				t.Errorf("Evaluate(%q) on %q = %v; want %v", tt.cql, tt.fen, got, tt.want)
-			}
-		})
-	}
-}
-
-func TestComparisonWithNonNumericOperandNeverMatches(t *testing.T) {
-	board := engine.MustBoardFromFEN(engine.InitialFEN)
-	king := &PieceNode{Designator: "K"}
-	// Parse rejects these operands, so the test builds the nodes directly.
-	for _, node := range []*ComparisonNode{
-		{Op: "<", Left: king, Right: &NumberNode{Value: 3}},
-		{Op: ">", Left: &NumberNode{Value: 3}, Right: king},
-		{Op: "==", Left: &FilterNode{Name: "mate"}, Right: &NumberNode{Value: 0}},
-	} {
-		t.Run(node.String(), func(t *testing.T) {
-			if NewEvaluator(board).Evaluate(node) {
-				t.Errorf("Evaluate(%q) = true; want false", node)
 			}
 		})
 	}
@@ -296,9 +272,12 @@ func TestParseTransformNestingCost(t *testing.T) {
 		{"all flips around one shift", "(flip (flipvertical (flipcolor (shift (piece K e1)))))", false},
 		{"horizontal and vertical shift", "(shifthorizontal (shiftvertical (piece K e1)))", false},
 		{"many sequential shifts", "(and (shift (piece K e1)) (shift (piece k e8)) (shift (piece Q d1)))", false},
-		{"twelve flips are at the limit", strings.Repeat("(flip ", 12) + "(piece K e1)" + strings.Repeat(")", 12), false},
-		{"thirteen flips exceed the limit", strings.Repeat("(flip ", 13) + "(piece K e1)" + strings.Repeat(")", 13), true},
-		{"nested full shifts", "(shift (shift (piece K e1)))", true},
+		// Direct nesting needs each version only once, so it costs as much as one transform.
+		{"thirteen nested flips", strings.Repeat("(flip ", 13) + "(piece K e1)" + strings.Repeat(")", 13), false},
+		{"nested full shifts", "(shift (shift (piece K e1)))", false},
+		{"four separate flips are at the limit", strings.Repeat("(flip (and wtm ", 4) + "(piece K e1)" + strings.Repeat("))", 4), false},
+		{"five separate flips exceed the limit", strings.Repeat("(flip (and wtm ", 5) + "(piece K e1)" + strings.Repeat("))", 5), true},
+		{"separate full shifts", "(shift (and wtm (shift (piece K e1))))", true},
 	}
 
 	for _, tt := range tests {

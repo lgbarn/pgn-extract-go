@@ -12,6 +12,9 @@ type PositionCount struct {
 
 // Game represents a complete chess game with tags, moves, and metadata.
 type Game struct {
+	// The place of the game in the input, starting from 1, or 0 if it is not known.
+	Number int
+
 	// Tags for this game (e.g., Event, Site, Date, White, Black, Result).
 	Tags map[string]string
 
