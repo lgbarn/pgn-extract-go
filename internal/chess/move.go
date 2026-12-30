@@ -23,6 +23,9 @@ type Move struct {
 	// The move text (e.g., "Nf3", "e4", "O-O").
 	Text string
 
+	// The text of the move in the input, if it is different.
+	SourceText string
+
 	// Class of move (pawn move, piece move, castle, etc.).
 	Class MoveClass
 

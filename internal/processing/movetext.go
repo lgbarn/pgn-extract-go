@@ -55,6 +55,9 @@ func setSAN(move *chess.Move, text string) {
 		return
 	}
 	san := parser.DecodeMove(text)
+	if move.SourceText == "" {
+		move.SourceText = move.Text
+	}
 	move.Text, move.Class = san.Text, san.Class
 	move.PieceToMove, move.PromotedPiece = san.PieceToMove, san.PromotedPiece
 	move.FromCol, move.FromRank = san.FromCol, san.FromRank
