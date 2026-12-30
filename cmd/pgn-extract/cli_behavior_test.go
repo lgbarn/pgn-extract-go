@@ -269,6 +269,12 @@ func TestSelectionWithACriteriaFile(t *testing.T) {
 		pgnGame("empty", "1. e4 *", `[Date ""]`, `[WhiteElo ""]`)
 	players := pgnGame("tal", "1. e4 *", `[White "Tal"]`) + pgnGame("other", "1. e4 *", `[White "Fischer"]`)
 	openings := pgnGame("king", "1. e4 e5 2. Nf3 *") + pgnGame("queen", "1. d4 d5 2. Nf3 *")
+	pairings := pgnGame("tal fischer", "1. e4 *", `[White "Tal"]`, `[Black "Fischer"]`) +
+		pgnGame("fischer tal", "1. e4 *", `[White "Fischer"]`, `[Black "Tal"]`) +
+		pgnGame("spassky petrosian", "1. e4 *", `[White "Spassky"]`, `[Black "Petrosian"]`) +
+		pgnGame("no names", "1. e4 *")
+	dates := pgnGame("december 1974", "1. e4 *", `[Date "1974.12.31"]`) + pgnGame("march 1975", "1. e4 *", `[Date "1975.03.01"]`) +
+		pgnGame("october 1975", "1. e4 *", `[Date "1975.10.01"]`)
 
 	tests := []struct {
 		name    string
@@ -288,6 +294,22 @@ func TestSelectionWithACriteriaFile(t *testing.T) {
 		{"pattern without wildcards", "-t", `FENPattern "rnbqkbnr/pppppppp/8/8/3P4/8/PPP1PPPP/RNBQKBNR"`, openings, []string{"queen"}},
 		{"pattern with the side to move", "-t", `FENPattern "*/*/*/*/????P*/*/*/* b"`, openings, []string{"king"}},
 		{"UCI moves", "-v", "e2e4 e7e5 g1f3", openings, []string{"king"}},
+
+		// The manual of the C version of pgn-extract gives the rules for several lines with one tag.
+		{"one of several values for a tag is sufficient", "-t", "White \"Tal\"\nWhite \"Spassky\"", pairings,
+			[]string{"tal fischer", "spassky petrosian"}},
+		{"another tag must also match", "-t", "White \"Tal\"\nWhite \"Fischer\"\nBlack \"Tal\"", pairings, []string{"fischer tal"}},
+		{"one of several regular expressions for a tag is sufficient", "-t", "White ~ \"^Ta\"\nWhite ~ \"^Sp\"", pairings,
+			[]string{"tal fischer", "spassky petrosian"}},
+		{"all exclusions for a tag must match", "-t", "White <> \"Tal\"\nWhite <> \"Fischer\"", pairings,
+			[]string{"spassky petrosian", "no names"}},
+		{"both limits of a range must match", "-t", "Date >= \"1975\"\nDate < \"1975.06.01\"", dates, []string{"march 1975"}},
+		{"Player finds a player with either color", "-t", `Player "Tal"`, pairings, []string{"tal fischer", "fischer tal"}},
+		{"one of several players is sufficient", "-t", "Player \"Petrosian\"\nPlayer \"Tal\"", pairings,
+			[]string{"tal fischer", "fischer tal", "spassky petrosian"}},
+
+		{"a value and a limit for a tag must both match", "-t", "Date ~ \"^1975\"\nDate < \"1975.06.01\"", dates, []string{"march 1975"}},
+		{"an excluded player has neither color", "-t", `Player <> "Tal"`, pairings, []string{"spassky petrosian", "no names"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -297,6 +319,17 @@ func TestSelectionWithACriteriaFile(t *testing.T) {
 				t.Errorf("selected %q with status %d, want %q with status 0\nstderr: %s", got, status, tt.want, stderr)
 			}
 		})
+	}
+}
+
+func TestFilterOptionLimitsTheValuesOfACriteriaFile(t *testing.T) {
+	criteria := writeTestFile(t, "criteria.txt", "Result \"1-0\"\nResult \"0-1\"\n")
+	games := writeTestFile(t, "in.pgn", pgnGame("white wins", "1. e4 1-0", `[Result "1-0"]`)+pgnGame("black wins", "1. e4 0-1", `[Result "0-1"]`))
+
+	stdout, _, _ := runForStatus(t, "-s", "-t", criteria, "-Tr", "0-1", games)
+
+	if got, want := eventsIn(stdout), []string{"black wins"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("selected %q, want %q", got, want)
 	}
 }
 
@@ -424,6 +457,43 @@ func TestVanywhereFindsALineThatRepeatsItsOwnStart(t *testing.T) {
 
 	if got, want := eventsIn(stdout), []string{"found"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("selected %q, want %q", got, want)
+	}
+}
+
+// The C version of pgn-extract selects the same games. For -vanywhere, its source code
+// gives the rule.
+func TestMoveOrderOfAVariationFile(t *testing.T) {
+	const nimzo, later = "1. d4 Nf6 2. c4 e6 3. Nc3 Bb4", "3. Bc4 Bc5 4. c3 Nf6"
+	nimzoGames := pgnGame("same order", "1. d4 Nf6 2. c4 e6 3. Nc3 Bb4 *") +
+		pgnGame("another order", "1. c4 e6 2. Nc3 Nf6 3. d4 Bb4 4. e3 *") +
+		pgnGame("d4 one move later", "1. c4 Nf6 2. Nc3 e6 3. Nf3 Bb4 4. d4 *") +
+		pgnGame("without the last move", "1. c4 Nf6 2. d4 e6 3. Nc3 *")
+	laterGames := pgnGame("same order", "1. e4 e5 2. Nf3 Nc6 3. Bc4 Bc5 4. c3 Nf6 *") +
+		pgnGame("another order", "1. e4 e5 2. Nf3 Nc6 3. c3 Nf6 4. Bc4 Bc5 *")
+	tests := []struct {
+		name string
+		args []string
+		line string
+		pgn  string
+		want []string
+	}{
+		{"any order", nil, nimzo, nimzoGames, []string{"same order", "another order"}},
+		{"only the same order with -P", []string{"-P"}, nimzo, nimzoGames, []string{"same order"}},
+		{"any order at a later point of the game", []string{"-vanywhere"}, later, laterGames, []string{"same order", "another order"}},
+		{"only the same order at a later point of the game", []string{"-vanywhere", "-P"}, later, laterGames, []string{"same order"}},
+		{"each side makes its own moves", nil, "1. d4 e5 2. e4 Nf6 3. d5",
+			pgnGame("own moves", "1. e4 Nf6 2. d4 e5 3. d5 *") + pgnGame("d5 and e5 exchanged", "1. d4 d5 2. e4 Nf6 3. e5 *"), []string{"own moves"}},
+		{"a repeated move does not replace another move", nil, "1. Nf3 Nf6 2. Ng1 Ng8 3. Nc3",
+			pgnGame("Nf3 two times", "1. Nf3 Nf6 2. Ng1 Ng8 3. Nf3 *") + pgnGame("each move", "1. Nc3 Nf6 2. Nf3 Ng8 3. Ng1 *"), []string{"each move"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			args := append([]string{"-s", "-v", writeTestFile(t, "lines.txt", tt.line+"\n")}, tt.args...)
+			stdout, stderr, _ := runForStatus(t, append(args, writeTestFile(t, "in.pgn", tt.pgn))...)
+			if got := eventsIn(stdout); !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("selected %q, want %q\nstderr: %s", got, tt.want, stderr)
+			}
+		})
 	}
 }
 
@@ -555,6 +625,12 @@ func TestMoveTextOutput(t *testing.T) {
 			pgnGame("g", "1. e4 e5 2. Ke4 Nc6 3. d4 *"), "1. e4 e5 2. Ke4 Nc6 3. d4 *"},
 		{"fencomments", []string{"-fencomments"}, pgnGame("g", "1. Nf3 Nf6 *"),
 			"1. Nf3 {rnbqkbnr/pppppppp/8/8/8/5N2/PPPPPPPP/RNBQKB1R b KQkq - 1 1} Nf6 {rnbqkb1r/pppppppp/5n2/8/8/5N2/PPPPPPPP/RNBQKB1R w KQkq - 2 2} *"},
+		{"nomovenumbers", []string{"-nomovenumbers"}, pgnGame("g", "1. e4 e5 2. Nf3 (2. f4 exf4 (2... d5 3. exd5) 3. Nf3) Nc6 *"),
+			"e4 e5 Nf3 ( f4 exf4 ( d5 exd5) Nf3) Nc6 *"},
+		{"nomovenumbers when Black moves first", []string{"-nomovenumbers"},
+			pgnGame("g", "10... Rd1+ 11. Kxd1 *", `[FEN "4k3/8/8/8/8/8/3r4/4K2R b - - 0 10"]`), "Rd1+ Kxd1 *"},
+		{"nochecks", []string{"-nochecks"}, pgnGame("g", "1. f3 e5 2. g4 (2. h3 Qh4+ 3. g3) Qh4# 0-1", `[Result "0-1"]`),
+			"1. f3 e5 2. g4 ( 2. h3 Qh4 3. g3) Qh4 0-1"},
 		// Published Polyglot keys for the positions after 1. e4 and 1. e4 d5.
 		{"hashcomments", []string{"-hashcomments"}, pgnGame("g", "1. e4 d5 *"),
 			"1. e4 {823c9b50fd114196} d5 {0756b94461c50fb0} *"},
@@ -771,6 +847,7 @@ func TestTagOutput(t *testing.T) {
 		{"fixable converts a result with a colon", []string{"-fixable"}, pgnGame("g", "1. e4 *", `[Result "1:0"]`), `[Result "1-0"]`},
 		{"fixable pads the date", []string{"-fixable"}, pgnGame("g", "1. e4 *", `[Date "2024/1/5"]`), `[Date "2024.01.05"]`},
 		{"unknown date", nil, pgnGame("g", "1. e4 *"), `[Date "????.??.??"]`},
+		{"empty value of a tag that is not one of the seven tags", nil, pgnGame("g", "1. e4 *", `[ECO ""]`), `[ECO ""]`},
 		{"unknown result", nil, pgnGame("g", "1. e4", `[Result "?"]`), `[Result "*"]`},
 		{"tag without a closing quote", nil, pgnGame("g", "1. e4 *", `[White "Tal]`), `[White "Tal"]`},
 		{"tag with an equals sign", nil, pgnGame("a", "1. e4 *") + pgnGame("b", "1. e4 *", `[White = "Tal"]`), `[White "Tal"]`},
@@ -782,6 +859,44 @@ func TestTagOutput(t *testing.T) {
 			stdout, _, _ := runForStatus(t, args...)
 			if !strings.Contains(stdout, tt.want+"\n") {
 				t.Errorf("output does not contain %s:\n%s", tt.want, stdout)
+			}
+		})
+	}
+}
+
+// The C version of pgn-extract writes the same tags for these options.
+func TestTagRosterOptions(t *testing.T) {
+	const (
+		event, site, date    = `[Event "g"]`, `[Site "?"]`, `[Date "1961.10.08"]`
+		white, black, result = `[White "Tal"]`, `[Black "Fischer"]`, `[Result "*"]`
+		eco, elo, round      = `[ECO "B00"]`, `[WhiteElo "2600"]`, `[Round "?"]`
+	)
+	input := writeTestFile(t, "in.pgn", pgnGame("g", "1. e4 *", date, white, black, result, eco, elo))
+	tests := []struct {
+		name   string
+		roster string // content of the -R file
+		args   []string
+		want   []string
+	}{
+		{"R puts its tags before the other tags", "White\nBlack\nResult\n", nil, []string{white, black, result, date, eco, event, elo}},
+		{"xroster leaves out the other tags", "White\nBlack\nResult\n", []string{"-xroster"}, []string{white, black, result}},
+		{"missing tag gets a question mark if it is one of the seven tags", "White\nRound\nAnnotator\n", []string{"-xroster"}, []string{white, round}},
+		{"comments, empty lines and a repeated name in the R file", "% Players\n# Players\nBlack\n\nWhite\nBlack\n", []string{"-xroster"}, []string{black, white}},
+		{"detag removes a tag", "", []string{"-detag", "WhiteElo"}, []string{event, site, date, round, white, black, result, eco}},
+		{"detag two times", "", []string{"-detag", "Round", "-detag", "ECO"}, []string{event, site, date, white, black, result, elo}},
+		{"detag with the seven tag roster", "", []string{"-7", "-detag", "Round"}, []string{event, site, date, white, black, result}},
+		{"detag with xroster", "White\nBlack\nResult\n", []string{"-xroster", "-detag", "White"}, []string{black, result}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			args := append([]string{"-s"}, tt.args...)
+			if tt.roster != "" {
+				args = append(args, "-R", writeTestFile(t, "roster.txt", tt.roster))
+			}
+			stdout, stderr, _ := runForStatus(t, append(args, input)...)
+			header, _, _ := strings.Cut(stdout, "\n\n")
+			if got := strings.Split(header, "\n"); !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("tags = %s, want %s\nstderr: %s", got, tt.want, preview200(stderr))
 			}
 		})
 	}
@@ -910,6 +1025,7 @@ type jsonDocument struct {
 }
 
 type jsonMove struct {
+	MoveNumber     int          `json:"moveNumber"`
 	SAN            string       `json:"san"`
 	UCI            string       `json:"uci"`
 	Piece          string       `json:"piece"`
@@ -967,6 +1083,42 @@ func TestJSONTagOptions(t *testing.T) {
 	}
 	if tags := decodeJSON(t, none).Games[0].Tags; len(tags) != 0 {
 		t.Errorf("-notags tags = %v, want none", tags)
+	}
+}
+
+func TestJSONTagRosterOptions(t *testing.T) {
+	input := writeTestFile(t, "in.pgn", pgnGame("a", "1. e4 *", `[White "Tal"]`, `[ECO "B00"]`))
+	roster := writeTestFile(t, "roster.txt", "White\nECO\n")
+	tests := []struct {
+		name string
+		args []string
+		want map[string]string
+	}{
+		{"xroster", []string{"-R", roster, "-xroster"}, map[string]string{"White": "Tal", "ECO": "B00"}},
+		{"detag", []string{"-detag", "White", "-detag", "Round"},
+			map[string]string{"Event": "a", "Site": "?", "Date": "????.??.??", "Black": "?", "Result": "*", "ECO": "B00"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			stdout, _, _ := runForStatus(t, append(append([]string{"-s", "-J"}, tt.args...), input)...)
+			if got := decodeJSON(t, stdout).Games[0].Tags; !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("tags = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestJSONMovesWithoutNumbersAndCheckSigns(t *testing.T) {
+	stdout, _, _ := runForStatus(t, "-s", "-J", "-nomovenumbers", "-nochecks",
+		writeTestFile(t, "in.pgn", pgnGame("g", "1. e4 f5 2. Qh5+ *")))
+
+	moves := decodeJSON(t, stdout).Games[0].Moves
+	got := make([]string, 0, len(moves))
+	for _, move := range moves {
+		got = append(got, fmt.Sprintf("%d %s", move.MoveNumber, move.SAN))
+	}
+	if want := []string{"0 e4", "0 f5", "0 Qh5"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("move numbers and moves = %q, want %q", got, want)
 	}
 }
 
@@ -1246,11 +1398,20 @@ func TestInvalidRequestsFail(t *testing.T) {
 	if err := os.Mkdir(strings.TrimSuffix(blocked, ".pgn")+"_unknown.pgn", 0o750); err != nil {
 		t.Fatal(err)
 	}
+	twoNames := writeTestFile(t, "roster.txt", "White\nBlack Result\n")
+	noNames := writeTestFile(t, "roster.txt", "# No names\n")
 	tests := []struct {
 		name    string
 		args    []string
 		wantErr string
 	}{
+		{"missing tag roster", []string{"-R", input + ".missing", input}, "Error loading tag roster " + input + ".missing"},
+		{"tag roster with two names on one line", []string{"-R", twoNames, input}, `"Black Result" is not a tag name`},
+		{"tag roster without names", []string{"-R", noNames, input}, "it has no tag names"},
+		{"tag roster with the seven tag roster", []string{"-R", twoNames, "-7", input}, "-7 cannot be used with -R"},
+		{"xroster without a tag roster", []string{"-xroster", input}, "-xroster needs -R"},
+		{"detag without a name", []string{"-detag", "", input}, `invalid -detag: "" is not a tag name`},
+		{"detag with two names", []string{"-detag", "White Black", input}, `invalid -detag: "White Black" is not a tag name`},
 		{"missing input file", []string{input + ".missing"}, "Error opening file " + input + ".missing"},
 		{"directory as input file", []string{filepath.Dir(input)}, "Error parsing " + filepath.Dir(input)},
 		{"unknown output format", []string{"-W", "xyz", input}, `invalid -W "xyz": use san,`},

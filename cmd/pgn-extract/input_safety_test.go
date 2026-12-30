@@ -49,6 +49,7 @@ func TestAnInputFileIsNotOverwritten(t *testing.T) {
 		{"output file is the tag file", []string{"-t", "DIR/tags.txt", "-o", "DIR/tags.txt", "DIR/in.pgn"}, "tags.txt"},
 		{"output file is the variation file", []string{"-v", "DIR/moves.txt", "-o", "DIR/moves.txt", "DIR/in.pgn"}, "moves.txt"},
 		{"output file is the position file", []string{"-x", "DIR/moves.txt", "-o", "DIR/moves.txt", "DIR/in.pgn"}, "moves.txt"},
+		{"output file is the tag roster", []string{"-R", "DIR/roster.txt", "-o", "DIR/roster.txt", "DIR/in.pgn"}, "roster.txt"},
 		{"output file is the CQL file", []string{"-cql-file", "DIR/query.cql", "-o", "DIR/query.cql", "DIR/in.pgn"}, "query.cql"},
 		{"output file is the argument file", []string{"-A", "DIR/args.txt", "-o", "DIR/args.txt", "DIR/in.pgn"}, "args.txt"},
 		{"duplicate file", []string{"-D", "-d", "DIR/in.pgn", "DIR/in.pgn"}, "in.pgn"},
@@ -61,7 +62,7 @@ func TestAnInputFileIsNotOverwritten(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			dir := writeFiles(t, map[string]string{
 				"in.pgn": game, "other.pgn": game, "out_1.pgn": game, "out_C.pgn": game,
-				"list.txt": "DIR/in.pgn\n", "tags.txt": "Event \"a\"\n", "moves.txt": "e4\n", "query.cql": "wtm", "args.txt": "-7\n",
+				"list.txt": "DIR/in.pgn\n", "tags.txt": "Event \"a\"\n", "moves.txt": "e4\n", "query.cql": "wtm", "args.txt": "-7\n", "roster.txt": "White\n",
 			})
 			if err := os.Link(filepath.Join(dir, "in.pgn"), filepath.Join(dir, "link.pgn")); err != nil {
 				t.Fatal(err)

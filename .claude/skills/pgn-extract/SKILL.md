@@ -24,7 +24,7 @@ pgn-extract -D -d dups.pgn -o unique.pgn a.pgn b.pgn            # remove duplica
 pgn-extract -D -c have.pgn -o new.pgn games.pgn                 # games that are not in have.pgn
 pgn-extract -D -c have.pgn -a -o have.pgn games.pgn             # add those games to have.pgn
 pgn-extract -J -o games.json games.pgn                          # JSON
-pgn-extract -s -W uci -notags -C -N -V -w 100000 games.pgn      # UCI moves with move numbers, one line for each game
+pgn-extract -s -W uci -nomovenumbers -notags -C -N -V -w 100000 games.pgn # UCI moves and the result, one line for each game
 pgn-extract -# 100 -o part.pgn games.pgn                        # part_1.pgn, part_2.pgn, ...
 pgn-extract -r games.pgn                                        # report illegal moves, write no games
 pgn-extract -validate -o clean.pgn games.pgn                    # drop games with illegal moves
@@ -38,7 +38,7 @@ For other options, run `pgn-extract -h`. For details of an option, search `docs/
 - `-p`, `-Tw` and `-Tb` match part of a name and ignore case. `-S` matches names that sound the same.
 - `-Te` reads the `ECO` tag. If the games have no `ECO` tag, add `-e testdata/eco.pgn`.
 - `-Tf` needs a full FEN. It ignores the two move counters.
-- `-t file` reads one criterion on each line: `Tag "value"` (the full value), `Tag >= "value"` (also `>`, `<`, `<=`, `!=`), or `Tag ~ "regex"` (case-sensitive). For part of a value, add `-tagsubstr`, which also ignores case. For one name or another, use `White ~ "Fischer|Spassky"`.
+- `-t file` reads one criterion on each line: `Tag "value"` (the full value), `Tag >= "value"` (also `>`, `<`, `<=`, `!=`), or `Tag ~ "regex"` (case-sensitive). For part of a value, add `-tagsubstr`, which also ignores case. If one tag has several values, one of them is sufficient. `Player "value"` means White or Black.
 - Two games are duplicates when they have the same start position and the same moves. Tags do not matter.
 
 ## Position queries (CQL)

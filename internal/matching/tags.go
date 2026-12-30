@@ -4,6 +4,7 @@ package matching
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode"
@@ -35,11 +36,19 @@ type TagCriterion struct {
 	Regex      *regexp.Regexp // compiled regex for OpRegex
 	Soundex    string         // soundex value for OpSoundex
 	LowerValue string         // pre-computed lowercase for OpContains
+
+	// alternatives are the other values for this tag in a criteria file. The game matches
+	// if this criterion or one of the alternatives matches.
+	alternatives []*TagCriterion
 }
+
+// playerTag stands for the White and Black tags. A criteria file uses the name Player.
+const playerTag = "_Player"
 
 // TagMatcher provides tag-based game filtering.
 type TagMatcher struct {
 	criteria       []*TagCriterion
+	fileValues     map[string]*TagCriterion // first value for each tag in a criteria file
 	useSoundex     bool
 	substringMatch bool
 	matchAll       bool // true = AND all criteria, false = OR
@@ -48,7 +57,8 @@ type TagMatcher struct {
 // NewTagMatcher creates a new tag matcher.
 func NewTagMatcher() *TagMatcher {
 	return &TagMatcher{
-		matchAll: true, // default: all criteria must match
+		fileValues: make(map[string]*TagCriterion),
+		matchAll:   true, // default: all criteria must match
 	}
 }
 
@@ -69,6 +79,16 @@ func (tm *TagMatcher) SetSubstringMatch(use bool) {
 
 // AddCriterion adds a tag matching criterion.
 func (tm *TagMatcher) AddCriterion(tagName, value string, op TagOperator) error {
+	c, err := newCriterion(tagName, value, op)
+	if err != nil {
+		return err
+	}
+	tm.criteria = append(tm.criteria, c)
+	return nil
+}
+
+// newCriterion creates a criterion and prepares its value for the operator.
+func newCriterion(tagName, value string, op TagOperator) (*TagCriterion, error) {
 	c := &TagCriterion{
 		TagName:  tagName,
 		Value:    value,
@@ -79,7 +99,7 @@ func (tm *TagMatcher) AddCriterion(tagName, value string, op TagOperator) error 
 	if op == OpRegex {
 		re, err := regexp.Compile(value)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		c.Regex = re
 	}
@@ -95,8 +115,7 @@ func (tm *TagMatcher) AddCriterion(tagName, value string, op TagOperator) error 
 		c.LowerValue = strings.ToLower(value)
 	}
 
-	tm.criteria = append(tm.criteria, c)
-	return nil
+	return c, nil
 }
 
 // AddSimpleCriterion adds a simple equality criterion.
@@ -111,10 +130,11 @@ func (tm *TagMatcher) AddPlayerCriterion(playerName string) {
 	if tm.useSoundex {
 		op = OpSoundex
 	}
-	tm.AddCriterion("_Player", playerName, op)
+	tm.AddCriterion(playerTag, playerName, op)
 }
 
-// ParseCriterion parses a criterion string like "White < \"Fischer\"".
+// ParseCriterion adds a line of a criteria file, such as `Date >= "1970"`. Several values
+// (= or ~) for one tag are alternatives, and one of them must match. All other lines must match.
 func (tm *TagMatcher) ParseCriterion(line string) error {
 	line = strings.TrimSpace(line)
 	if line == "" || strings.HasPrefix(line, "#") {
@@ -171,7 +191,23 @@ func (tm *TagMatcher) ParseCriterion(line string) error {
 		return fmt.Errorf("the value for the tag %s does not start and end with a quote: %s", tagName, strconv.Quote(value))
 	}
 
-	return tm.AddCriterion(tagName, value, op)
+	if tagName == "Player" {
+		tagName = playerTag
+	}
+	if op != OpEqual && op != OpRegex {
+		return tm.AddCriterion(tagName, value, op)
+	}
+	c, err := newCriterion(tagName, value, op)
+	if err != nil {
+		return err
+	}
+	if first := tm.fileValues[tagName]; first != nil {
+		first.alternatives = append(first.alternatives, c)
+		return nil
+	}
+	tm.fileValues[tagName] = c
+	tm.criteria = append(tm.criteria, c)
+	return nil
 }
 
 // MatchGame checks if a game matches the criteria.
@@ -181,7 +217,8 @@ func (tm *TagMatcher) MatchGame(game *chess.Game) bool {
 	}
 
 	for _, c := range tm.criteria {
-		matches := tm.matchCriterion(game, c)
+		matches := tm.matchCriterion(game, c) ||
+			slices.ContainsFunc(c.alternatives, func(other *TagCriterion) bool { return tm.matchCriterion(game, other) })
 
 		if tm.matchAll && !matches {
 			return false // AND: any failure = no match
@@ -196,11 +233,14 @@ func (tm *TagMatcher) MatchGame(game *chess.Game) bool {
 
 // matchCriterion checks if a game matches a single criterion.
 func (tm *TagMatcher) matchCriterion(game *chess.Game, c *TagCriterion) bool {
-	// Special case: _Player matches either White or Black
-	if c.TagName == "_Player" {
-		white := game.Tags["White"]
-		black := game.Tags["Black"]
-		return tm.matchValue(white, c) || tm.matchValue(black, c)
+	// Special case: the player can have either color, and an excluded player has neither color
+	if c.TagName == playerTag {
+		white := tm.matchValue(game.Tags["White"], c)
+		black := tm.matchValue(game.Tags["Black"], c)
+		if c.Operator == OpNotEqual {
+			return white && black
+		}
+		return white || black
 	}
 
 	tagValue, ok := game.Tags[c.TagName]

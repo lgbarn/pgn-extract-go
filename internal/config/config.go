@@ -107,7 +107,6 @@ type Config struct {
 	// Consistency checks
 	RejectInconsistentResults bool
 	SuppressRedundantEPInfo   bool
-	OnlyOutputWantedTags      bool
 	DeleteSameSetup           bool
 
 	// Current file type

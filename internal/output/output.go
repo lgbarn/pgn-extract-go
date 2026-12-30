@@ -131,31 +131,48 @@ func writePosition(board *chess.Board, format config.OutputFormat, w io.Writer) 
 
 // outputTags outputs the game tags.
 func outputTags(game *chess.Game, cfg *config.Config, w io.Writer) {
-	if cfg.Output.TagFormat == config.NoTags {
-		return
-	}
-
-	// Output seven tag roster first (common to both SevenTagRoster and AllTags)
-	for _, tag := range chess.SevenTagRoster {
-		fmt.Fprintf(w, "[%s \"%s\"]\n", tag, escapeTagValue(rosterValue(game.Tags, tag)))
-	}
-
-	// Output additional tags. Sort them because Go map order changes on each run.
-	for _, tag := range slices.Sorted(maps.Keys(game.Tags)) {
-		if !chess.IsSevenTagRosterTag(tag) && keepsTag(tag, cfg.Output.TagFormat) {
-			fmt.Fprintf(w, "[%s \"%s\"]\n", tag, escapeTagValue(game.Tags[tag]))
-		}
+	for _, tag := range tagsToWrite(game.Tags, cfg.Output) {
+		fmt.Fprintf(w, "[%s \"%s\"]\n", tag, escapeTagValue(tagValue(game.Tags, tag)))
 	}
 }
 
-// rosterValue returns the value of a tag of the seven tag roster. For an unknown value, it
-// returns the text that the PGN standard defines.
-func rosterValue(tags map[string]string, tag string) string {
+// tagsToWrite returns the names of the tags in the order of the output: the roster, and
+// then the other tags of the game. It includes the tags of the roster that the game does not
+// have if the PGN standard defines a text for them.
+func tagsToWrite(tags map[string]string, cfg *config.OutputConfig) []string {
+	if cfg.TagFormat == config.NoTags {
+		return nil
+	}
+	roster := cfg.TagRoster
+	if roster == nil {
+		roster = chess.SevenTagRoster
+	}
+
+	var names []string
+	for _, tag := range roster {
+		if _, ok := tags[tag]; ok || chess.IsSevenTagRosterTag(tag) {
+			names = append(names, tag)
+		}
+	}
+	if !cfg.OnlyTagRoster {
+		// Sort the other tags because Go map order changes on each run.
+		for _, tag := range slices.Sorted(maps.Keys(tags)) {
+			if !slices.Contains(roster, tag) && keepsTag(tag, cfg.TagFormat) {
+				names = append(names, tag)
+			}
+		}
+	}
+	return slices.DeleteFunc(names, func(tag string) bool { return slices.Contains(cfg.RemovedTags, tag) })
+}
+
+// tagValue returns the value of a tag. For an unknown value of a tag of the seven tag roster,
+// it returns the text that the PGN standard defines.
+func tagValue(tags map[string]string, tag string) string {
 	value := tags[tag]
 	switch {
 	case tag == "Result" && (value == "" || value == "?"):
 		return "*"
-	case value != "":
+	case value != "" || !chess.IsSevenTagRosterTag(tag):
 		return value
 	case tag == "Date":
 		return "????.??.??"
@@ -218,8 +235,7 @@ func outputMoves(game *chess.Game, cfg *config.Config, w io.Writer) {
 		}
 
 		// Output the move in the configured format
-		moveText := formatMove(move, board, cfg.Output.Format)
-		ow.Write(moveText)
+		ow.Write(withoutCheckSign(formatMove(move, board, cfg.Output.Format), cfg))
 
 		// Output NAGs
 		outputNAGs(move, cfg, ow)
@@ -385,7 +401,7 @@ func outputVariation(variation *chess.Variation, board *chess.Board, cfg *config
 		first = false
 
 		// Output the move
-		ow.Write(formatMove(move, board, cfg.Output.Format))
+		ow.Write(withoutCheckSign(formatMove(move, board, cfg.Output.Format), cfg))
 
 		// Output NAGs
 		outputNAGs(move, cfg, ow)
@@ -438,6 +454,15 @@ func getVariationResult(variation *chess.Variation) string {
 		lastMove = lastMove.Next
 	}
 	return lastMove.TerminatingResult
+}
+
+// withoutCheckSign removes the check or mate sign from the text of a move, unless the
+// configuration keeps it.
+func withoutCheckSign(text string, cfg *config.Config) string {
+	if cfg.Output.KeepChecks {
+		return text
+	}
+	return strings.TrimRight(text, "+#")
 }
 
 // formatMove formats a move in the specified notation.

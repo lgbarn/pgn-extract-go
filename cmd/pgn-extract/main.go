@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode"
 
 	"github.com/lgbarn/pgn-extract-go/internal/chess"
 	"github.com/lgbarn/pgn-extract-go/internal/config"
@@ -79,6 +80,15 @@ func main() {
 		files = append(files, fileList...)
 	}
 	recordInputFiles(files)
+
+	if *rosterFile != "" {
+		roster, err := loadTagRoster(*rosterFile)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "Error loading tag roster %s: %v\n", *rosterFile, err)
+			os.Exit(1)
+		}
+		cfg.Output.TagRoster = roster
+	}
 
 	// Set up logging and output files
 	setupLogFile(cfg)
@@ -178,6 +188,17 @@ func validateFlags() error {
 	if *ecoSplit < 0 || *ecoSplit > 3 {
 		return fmt.Errorf("invalid -E %d: use 1, 2 or 3", *ecoSplit)
 	}
+	if *rosterFile != "" && *sevenTagOnly {
+		return errors.New("-7 cannot be used with -R, because it has its own tags and order")
+	}
+	if *onlyRoster && *rosterFile == "" {
+		return errors.New("-xroster needs -R, the file with the tags to output")
+	}
+	for _, tag := range *removedTags {
+		if err := validateTagName(tag); err != nil {
+			return fmt.Errorf("invalid -detag: %w", err)
+		}
+	}
 	if *jsonOutput && *appendOutput {
 		return errors.New("-a cannot be used with -J, because a JSON file holds one document")
 	}
@@ -191,6 +212,38 @@ func validateFlags() error {
 		return fmt.Errorf("invalid -splitpattern %q: use one %%d for the number, and optionally %%s before it for the base name", *splitPattern)
 	}
 	return nil
+}
+
+// validateTagName reports a text that cannot be the name of a tag in a PGN file.
+func validateTagName(name string) error {
+	isOther := func(r rune) bool { return r != '_' && !unicode.IsLetter(r) && !unicode.IsDigit(r) }
+	if name == "" || strings.ContainsFunc(name, isOther) {
+		return fmt.Errorf("%q is not a tag name", name)
+	}
+	return nil
+}
+
+// loadTagRoster reads the tag names from the -R file, which has one name on each line. The
+// comments of the C version, which start with %, are also permitted.
+func loadTagRoster(filename string) ([]string, error) {
+	lines, err := loadFileList(filename)
+	if err != nil {
+		return nil, err
+	}
+	var roster []string
+	for _, name := range lines {
+		if strings.HasPrefix(name, "%") || slices.Contains(roster, name) {
+			continue
+		}
+		if err := validateTagName(name); err != nil {
+			return nil, err
+		}
+		roster = append(roster, name)
+	}
+	if len(roster) == 0 {
+		return nil, errors.New("it has no tag names")
+	}
+	return roster, nil
 }
 
 // closeOutputs completes the JSON documents and closes the output files. A close
@@ -279,7 +332,7 @@ func recordInputFiles(files []string) {
 			gameInputs = append(gameInputs, info)
 		}
 	}
-	for _, filename := range []string{*argsFile, *fileListFile, *checkFile, *ecoFile, *tagFile, *variationFile, *positionFile, *cqlFile} {
+	for _, filename := range []string{*argsFile, *fileListFile, *checkFile, *ecoFile, *rosterFile, *tagFile, *variationFile, *positionFile, *cqlFile} {
 		if info, err := os.Stat(filename); err == nil {
 			optionInputs = append(optionInputs, info)
 		}
@@ -449,6 +502,7 @@ func loadVariationMatcher() *matching.VariationMatcher {
 	if *varAnywhere {
 		matcher.SetMatchAnywhere(true)
 	}
+	matcher.SetExactOrder(*varExactOrder)
 
 	if *variationFile != "" {
 		if err := matcher.LoadFromFile(*variationFile); err != nil {

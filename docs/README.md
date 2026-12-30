@@ -286,7 +286,19 @@ Then use it:
 pgn-extract-go -t tags.txt games.pgn
 ```
 
-A criterion without an operator, or with `=`, compares the full tag value and ignores case. Use `--tagsubstr` to match a part of the value, for example `White "Carlsen"`.
+A criterion without an operator, or with `=`, compares the full tag value and ignores case. Use `--tagsubstr` to match a part of the value, for example `White "Carlsen"`. The operator `~` compares with a regular expression, for example `White ~ "^Carlsen"`.
+
+A game must match the criteria for each tag in the file. If one tag has several values, one of them is sufficient. The name `Player` stands for White or Black. This file finds the games of two players with either color, from 2023 and 2024:
+
+```
+# players.txt
+Player "Carlsen, Magnus"
+Player "Nakamura, Hikaru"
+Date >= "2023"
+Date < "2025"
+```
+
+Criteria with `<`, `<=`, `>`, `>=` or `<>` must all match, also if they have the same tag.
 
 An unknown rating or date, such as `?`, is not less or greater than a number or a date. If only the year of a date is known, such as `1972.??.??`, the program compares it as the first day of that year.
 
@@ -368,6 +380,21 @@ Output no tags at all (moves only):
 pgn-extract-go --notags games.pgn
 ```
 
+Leave out single tags. Repeat the option for each tag:
+
+```bash
+pgn-extract-go --detag CurrentPosition --detag Timezone games.pgn
+```
+
+Output the tags in your own order. The file has one tag name on each line:
+
+```bash
+printf 'White\nBlack\nResult\n' > roster.txt
+pgn-extract-go -R roster.txt games.pgn
+```
+
+The other tags follow in alphabetical order. Add `--xroster` to leave them out. Keep the `FEN` tag if some games do not start from the normal position, because a program cannot read their moves without it. With `-J`, the tags have no order, so `-R` only has an effect together with `--xroster`.
+
 ### Content Options
 
 Remove comments from output:
@@ -401,6 +428,12 @@ pgn-extract-go --noclocks games.pgn
 ```
 
 This removes `[%clk H:MM:SS]` annotations from comments while preserving other content like regular text comments and `[%eval]` annotations.
+
+Write the moves without move numbers, or without the signs `+` and `#` for check and mate:
+
+```bash
+pgn-extract-go --nomovenumbers --nochecks games.pgn
+```
 
 ### Line Length
 
@@ -591,6 +624,8 @@ pgn-extract-go -v italian.txt games.pgn
 ```
 
 A sequence must start at the first move of the game. Add `--vanywhere` to match it at any point in the game.
+
+The move order does not matter: each side must make its moves of the sequence, but it can make them in any order. For example, `1. d4 Nf6 2. c4` also finds games that start with `1. c4 Nf6 2. d4`. Add `-P` to match only the given order. The program compares the text of the moves, so `Nd2` and `Nbd2` are different moves.
 
 ### Position Sequence Matching
 
@@ -835,6 +870,9 @@ pgn-extract-go --fixable --validate -o verified.pgn dirty.pgn
 | `-a` | Append to the output file or split files instead of overwriting (not with `-J`) |
 | `-7` | Output only Seven Tag Roster |
 | `--notags` | Don't output any tags |
+| `--detag <tag>` | Don't output this tag (repeat the option for more tags) |
+| `-R <file>` | Output first the tags in this file, in its order (one tag name per line) |
+| `--xroster` | Output only the tags in the `-R` file |
 | `-w <n>` | Maximum line length (default: 80) |
 | `-W <format>` | Output format: san, lalg, halg, elalg, uci, epd, fen |
 | `-J` | Output in JSON format |
@@ -853,6 +891,8 @@ pgn-extract-go --fixable --validate -o verified.pgn dirty.pgn
 | `-V` | Don't output variations |
 | `--noresults` | Don't output results in moves |
 | `--noclocks` | Strip clock annotations (`[%clk ...]`) from comments |
+| `--nomovenumbers` | Don't output move numbers |
+| `--nochecks` | Don't output check and mate signs (`+` and `#`) |
 | `--plycount` | Add PlyCount tag to games |
 | `--addhashcode` | Add HashCode tag to games |
 | `--fencomments` | Add FEN position as comment after each move (`fen` field with `-J`) |
@@ -917,7 +957,8 @@ pgn-extract-go --fixable --validate -o verified.pgn dirty.pgn
 
 | Flag | Description |
 |------|-------------|
-| `-v <file>` | Match games that start with a move sequence from file |
+| `-v <file>` | Match games that start with a move sequence from file, in any move order |
+| `-P` | Match the `-v` move sequences only in the given move order |
 | `--vanywhere` | Match the `-v` move sequences at any point in the game |
 | `-x <file>` | Match games containing positional sequences from file |
 

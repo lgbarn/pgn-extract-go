@@ -92,7 +92,7 @@ func (s *JSONStream) Close() error {
 // GameToJSON converts a chess game to JSON format.
 func GameToJSON(game *chess.Game, cfg *config.Config) *JSONGame {
 	jg := &JSONGame{
-		Tags: copyTags(game.Tags, cfg.Output.TagFormat),
+		Tags: copyTags(game.Tags, cfg.Output),
 	}
 	if cfg.Output.KeepComments {
 		jg.Comments = appendComments(nil, game.PrefixComment, cfg)
@@ -107,7 +107,7 @@ func GameToJSON(game *chess.Game, cfg *config.Config) *JSONGame {
 	jg.Moves = convertMoveList(game.Moves, board, cfg, true)
 	jg.PlyCount = countPlies(game.Moves)
 
-	jg.Result = rosterValue(game.Tags, "Result")
+	jg.Result = tagValue(game.Tags, "Result")
 
 	// Final FEN if requested
 	if cfg.Annotation.OutputFEN {
@@ -117,20 +117,11 @@ func GameToJSON(game *chess.Game, cfg *config.Config) *JSONGame {
 	return jg
 }
 
-// copyTags copies the tags that the format includes and ensures that the seven
-// tag roster has values.
-func copyTags(tags map[string]string, format config.TagOutputForm) map[string]string {
+// copyTags copies the tags that the configuration includes.
+func copyTags(tags map[string]string, cfg *config.OutputConfig) map[string]string {
 	result := make(map[string]string, len(tags)+len(chess.SevenTagRoster))
-	if format == config.NoTags {
-		return result
-	}
-	for tag, value := range tags {
-		if keepsTag(tag, format) {
-			result[tag] = value
-		}
-	}
-	for _, tag := range chess.SevenTagRoster {
-		result[tag] = rosterValue(tags, tag)
+	for _, tag := range tagsToWrite(tags, cfg) {
+		result[tag] = tagValue(tags, tag)
 	}
 	return result
 }
@@ -188,13 +179,13 @@ func convertMoveList(moves *chess.Move, board *chess.Board, cfg *config.Config, 
 // convertSingleMove converts a single move to JSON format and applies it to the board.
 func convertSingleMove(move *chess.Move, board *chess.Board, cfg *config.Config, moveNum uint, isWhite bool) JSONMove {
 	jm := JSONMove{
-		SAN:   move.Text,
+		SAN:   withoutCheckSign(move.Text, cfg),
 		Color: colorName(isWhite),
 		Piece: pieceTypeName(move.PieceToMove),
 		UCI:   formatUCI(move, board),
 	}
 
-	if isWhite {
+	if isWhite && cfg.Output.KeepMoveNumbers {
 		jm.MoveNumber = int(moveNum)
 	}
 
