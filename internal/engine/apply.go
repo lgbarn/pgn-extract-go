@@ -10,11 +10,14 @@ func ApplyMove(board *chess.Board, move *chess.Move) bool {
 	if move == nil {
 		return false
 	}
-	move = resolveCoordinateMove(board, move)
+	move = ResolveMove(board, move)
 
 	switch move.Class {
 	case chess.NullMove:
 		// Just switch sides
+		if board.ToMove == chess.Black {
+			board.MoveNumber++
+		}
 		board.ToMove = board.ToMove.Opposite()
 		board.EnPassant = false
 		return true

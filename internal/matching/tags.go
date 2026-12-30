@@ -2,9 +2,11 @@
 package matching
 
 import (
+	"fmt"
 	"regexp"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"github.com/lgbarn/pgn-extract-go/internal/chess"
 )
@@ -120,12 +122,14 @@ func (tm *TagMatcher) ParseCriterion(line string) error {
 	}
 
 	// Find tag name
-	tagEnd := strings.IndexAny(line, " \t<>=!")
-	if tagEnd == -1 {
-		return nil
+	tagEnd := strings.IndexFunc(line, func(r rune) bool {
+		return r != '_' && !unicode.IsLetter(r) && !unicode.IsDigit(r)
+	})
+	if tagEnd <= 0 || !strings.ContainsRune(" \t<>=!~\"", rune(line[tagEnd])) {
+		return fmt.Errorf("want a tag name and a value, got %q", line)
 	}
 
-	tagName := strings.TrimSpace(line[:tagEnd])
+	tagName := line[:tagEnd]
 	rest := strings.TrimSpace(line[tagEnd:])
 
 	// Parse operator
@@ -156,10 +160,15 @@ func (tm *TagMatcher) ParseCriterion(line string) error {
 	}
 
 	value := strings.TrimSpace(rest[valueStart:])
+	if value == "" {
+		return fmt.Errorf("no value for the tag %s", tagName)
+	}
 
 	// Remove quotes if present
 	if len(value) >= 2 && value[0] == '"' && value[len(value)-1] == '"' {
 		value = value[1 : len(value)-1]
+	} else if strings.Contains(value, `"`) {
+		return fmt.Errorf("the value for the tag %s does not start and end with a quote: %s", tagName, strconv.Quote(value))
 	}
 
 	return tm.AddCriterion(tagName, value, op)
@@ -269,6 +278,12 @@ func (tm *TagMatcher) compareValues(tagValue, criterionValue string, op TagOpera
 		case OpGreaterOrEqual:
 			return tagNum >= criterionNum
 		}
+	}
+
+	// A value such as "?" or "-" is unknown, so it is not less or greater than a number
+	isNumber := criterionDate > 0 || err2 == nil
+	if isNumber && (tagValue == "" || !unicode.IsDigit(rune(tagValue[0])) || strings.Contains(tagValue, "?")) {
+		return false
 	}
 
 	// Fall back to string comparison

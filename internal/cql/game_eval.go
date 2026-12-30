@@ -53,31 +53,31 @@ func (e *Evaluator) evalPlayer(args []Node) bool {
 	return strings.Contains(white, playerArg.Value) || strings.Contains(black, playerArg.Value)
 }
 
-// evalYear returns the year from the Date tag.
-func (e *Evaluator) evalYear() int {
+// evalYear returns the year from the Date tag, or false if the year is not known.
+func (e *Evaluator) evalYear() (int, bool) {
 	if e.game == nil {
-		return 0
+		return 0, false
 	}
 
 	date, ok := e.game.Tags["Date"]
 	if !ok || len(date) < 4 {
-		return 0
+		return 0, false
 	}
 
 	// Parse year from "YYYY.MM.DD" or "YYYY" format
-	year, _ := strconv.Atoi(date[:4])
-	return year
+	year, err := strconv.Atoi(date[:4])
+	return year, err == nil
 }
 
-// evalElo returns the Elo rating for the specified color.
-func (e *Evaluator) evalElo(args []Node) int {
+// evalElo returns the Elo rating for the specified color, or false if it is not known.
+func (e *Evaluator) evalElo(args []Node) (int, bool) {
 	if len(args) < 1 || e.game == nil {
-		return 0
+		return 0, false
 	}
 
 	color, ok := args[0].(*StringNode)
 	if !ok {
-		return 0
+		return 0, false
 	}
 
 	var eloTag string
@@ -87,14 +87,9 @@ func (e *Evaluator) evalElo(args []Node) int {
 	case "black":
 		eloTag = "BlackElo"
 	default:
-		return 0
+		return 0, false
 	}
 
-	eloStr, ok := e.game.Tags[eloTag]
-	if !ok {
-		return 0
-	}
-
-	elo, _ := strconv.Atoi(eloStr)
-	return elo
+	elo, err := strconv.Atoi(e.game.Tags[eloTag])
+	return elo, err == nil
 }

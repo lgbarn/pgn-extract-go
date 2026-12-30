@@ -385,12 +385,13 @@ func TestTagMatcher_ParseCriterion_SkipsEmptyAndComments(t *testing.T) {
 	}
 }
 
-func TestTagMatcher_ParseCriterion_NoOperator(t *testing.T) {
+func TestTagMatcher_ParseCriterion_RejectsATagWithoutAValue(t *testing.T) {
 	tm := NewTagMatcher()
-	// A line with no recognizable operator/value separator
+
 	err := tm.ParseCriterion("JustATag")
-	if err != nil {
-		t.Errorf("Should not error, just skip: %v", err)
+
+	if want := `want a tag name and a value, got "JustATag"`; err == nil || err.Error() != want {
+		t.Errorf("error = %v, want %s", err, want)
 	}
 	if tm.CriteriaCount() != 0 {
 		t.Errorf("Should not add criterion for unparseable line, got %d", tm.CriteriaCount())

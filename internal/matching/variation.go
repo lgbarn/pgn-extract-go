@@ -3,11 +3,14 @@ package matching
 
 import (
 	"bufio"
+	"fmt"
 	"os"
 	"strings"
 
 	"github.com/lgbarn/pgn-extract-go/internal/chess"
 	"github.com/lgbarn/pgn-extract-go/internal/engine"
+	"github.com/lgbarn/pgn-extract-go/internal/parser"
+	"github.com/lgbarn/pgn-extract-go/internal/processing"
 )
 
 // VariationMatcher matches games against move sequences.
@@ -35,7 +38,7 @@ func (vm *VariationMatcher) LoadFromFile(filename string) error {
 	defer file.Close()
 
 	scanner := bufio.NewScanner(file)
-	for scanner.Scan() {
+	for lineNum := 1; scanner.Scan(); lineNum++ {
 		line := strings.TrimSpace(scanner.Text())
 		if line == "" || strings.HasPrefix(line, "#") {
 			continue
@@ -43,12 +46,36 @@ func (vm *VariationMatcher) LoadFromFile(filename string) error {
 
 		// Parse move sequence
 		moves := parseMoveSequence(line)
+		if err := convertToSAN(moves); err != nil {
+			return fmt.Errorf("line %d: %w", lineNum, err)
+		}
 		if len(moves) > 0 {
 			vm.moveSequences = append(vm.moveSequences, moves)
 		}
 	}
 
 	return scanner.Err()
+}
+
+// convertToSAN changes the moves to SAN, because the moves of the games are in SAN. The
+// conversion needs the position, so it works only for a line from the start position.
+func convertToSAN(moves []string) error {
+	game := chess.NewGame()
+	for _, text := range moves {
+		move := parser.DecodeMove(normalizeMove(text))
+		if move.Class == chess.UnknownMove {
+			return fmt.Errorf("%q is not a move", text)
+		}
+		game.AppendMove(move)
+	}
+	processing.ConvertToSAN(game)
+	for i, move := 0, game.Moves; move != nil; i, move = i+1, move.Next {
+		if !processing.IsSAN(move.Text) {
+			return fmt.Errorf("%q is not in SAN, and the line is not legal from the start position", moves[i])
+		}
+		moves[i] = move.Text
+	}
+	return nil
 }
 
 // LoadPositionalFromFile loads positional variations from a file.
@@ -62,7 +89,7 @@ func (vm *VariationMatcher) LoadPositionalFromFile(filename string) error {
 
 	var currentSequence []string
 	scanner := bufio.NewScanner(file)
-	for scanner.Scan() {
+	for lineNum := 1; scanner.Scan(); lineNum++ {
 		line := strings.TrimSpace(scanner.Text())
 		if line == "" {
 			// Empty line separates sequences
@@ -76,6 +103,9 @@ func (vm *VariationMatcher) LoadPositionalFromFile(filename string) error {
 			continue
 		}
 
+		if _, err := engine.NewBoardFromFEN(line); err != nil {
+			return fmt.Errorf("line %d: %q: %w", lineNum, line, err)
+		}
 		currentSequence = append(currentSequence, line)
 	}
 

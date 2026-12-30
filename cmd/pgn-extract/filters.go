@@ -118,7 +118,12 @@ func applyFilters(game *chess.Game, ctx *ProcessingContext) FilterResult {
 		if validResult := validateGame(game); !validResult.Valid {
 			result.ErrorMessage = validResult.ErrorMsg
 		}
+	} else if game.DoubtfulMoves {
+		if count := processing.RemoveIllegalVariations(game); count > 0 {
+			result.ErrorMessage = fmt.Sprintf("removed %d variation(s) with illegal moves, because some move text is unreadable", count)
+		}
 	}
+	processing.ConvertToSAN(game)
 
 	if ctx.ecoClassifier != nil {
 		ctx.ecoClassifier.AddECOTags(game)
@@ -153,8 +158,10 @@ func applyFilters(game *chess.Game, ctx *ProcessingContext) FilterResult {
 }
 
 // applyValidation checks validation modes and returns a failure result if validation fails.
+// It also rejects a game that lost a move, because its other moves have no meaning.
 func applyValidation(game *chess.Game) *FilterResult {
-	if !*strictMode && !*validateMode {
+	needsLegalMoves := *validateMode || (game.DoubtfulMoves && !*reportOnly)
+	if !*strictMode && !needsLegalMoves {
 		return nil
 	}
 
@@ -168,7 +175,7 @@ func applyValidation(game *chess.Game) *FilterResult {
 		}
 	}
 
-	if *validateMode && !validResult.Valid {
+	if needsLegalMoves && !validResult.Valid {
 		return &FilterResult{
 			Matched:      false,
 			SkipOutput:   true,

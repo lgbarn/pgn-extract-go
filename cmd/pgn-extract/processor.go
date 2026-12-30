@@ -8,6 +8,7 @@ import (
 	"io"
 	"iter"
 	"os"
+	"regexp"
 	"runtime"
 	"strings"
 	"sync"
@@ -240,32 +241,19 @@ func (ew *ECOSplitWriter) WriteGame(game *chess.Game) error {
 	return entry.json.WriteGame(game)
 }
 
-// getECOPrefix extracts the ECO prefix based on the configured level.
+// ecoPrefixRegex matches a complete ECO code or the start of one.
+var ecoPrefixRegex = regexp.MustCompile(`^[A-E][0-9]{0,2}$`)
+
+// getECOPrefix returns the first characters of the ECO code: one for level 1 (A to E),
+// two for level 2 (A0 to E9) and three for level 3 (A00 to E99). The prefix becomes part
+// of a file name, so the result for all other text is "unknown".
 func (ew *ECOSplitWriter) getECOPrefix(game *chess.Game) string {
-	eco := game.ECO()
-	if eco == "" || strings.ContainsAny(eco, "/\\") { // the prefix becomes part of a filename
+	eco := strings.ToUpper(game.ECO())
+	prefix := eco[:min(len(eco), ew.level)]
+	if !ecoPrefixRegex.MatchString(prefix) {
 		return "unknown"
 	}
-
-	switch ew.level {
-	case 1:
-		// Just the letter: A, B, C, D, E
-		if len(eco) >= 1 {
-			return string(eco[0])
-		}
-	case 2:
-		// Letter + first digit: A0, A1, ..., E9
-		if len(eco) >= 2 {
-			return eco[:2]
-		}
-	case 3:
-		// Full code: A00, A01, ..., E99
-		if len(eco) >= 3 {
-			return eco[:3]
-		}
-	}
-
-	return eco
+	return prefix
 }
 
 // getOrCreateFile gets an existing file or creates a new one for the given ECO prefix.
@@ -518,7 +506,7 @@ func consumeResult(result worker.ProcessResult, ctx *ProcessingContext) (int, in
 
 	if result.Skipped {
 		if !*quiet && result.Error != nil {
-			fmt.Fprintf(os.Stderr, "Skipping game: %v\n", result.Error)
+			fmt.Fprintf(os.Stderr, "%s: skipping game at line %d: %v\n", ctx.cfg.CurrentInputFile, game.StartLine, result.Error)
 		}
 		return 0, 0
 	}

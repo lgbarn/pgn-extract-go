@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/lgbarn/pgn-extract-go/internal/chess"
 	"github.com/lgbarn/pgn-extract-go/internal/config"
@@ -26,6 +27,7 @@ type Lexer struct {
 	eof      bool
 	err      error    // Read error other than io.EOF
 	problems []string // First syntax problems since the last call of takeProblems
+	doubtful bool     // Move text since that call can be missing
 	cfg      *config.Config
 
 	// Comment nesting depth
@@ -147,6 +149,12 @@ func NewLexer(r io.Reader, cfg *config.Config) *Lexer {
 	}
 }
 
+// chessSymbolPrefix starts the UTF-8 text of the chess piece symbols, U+2654 to U+265F.
+const chessSymbolPrefix = "\xe2\x99"
+
+// moveSeparators has the characters that end a move and the symbols that follow it.
+const moveSeparators = " \t\r\n(){;$"
+
 // utf8BOM is the byte order mark that some editors write at the start of a file.
 const utf8BOM = "\xef\xbb\xbf"
 
@@ -185,11 +193,18 @@ func (l *Lexer) report(format string, args ...any) {
 	}
 }
 
-// takeProblems returns the problems since the last call and clears the list.
-func (l *Lexer) takeProblems() []string {
-	problems := l.problems
-	l.problems = nil
-	return problems
+// reportUnreadable reports text that the lexer skips and that can be a move.
+func (l *Lexer) reportUnreadable(format string, args ...any) {
+	l.doubtful = true
+	l.report(format, args...)
+}
+
+// takeProblems returns the problems since the last call, and whether move text can be
+// missing. It clears both.
+func (l *Lexer) takeProblems() (problems []string, doubtful bool) {
+	problems, doubtful = l.problems, l.doubtful
+	l.problems, l.doubtful = nil, false
+	return problems, doubtful
 }
 
 // Err returns the first read error that is not the end of the input.
@@ -240,6 +255,12 @@ func (l *Lexer) getNextSymbol() *Token {
 	l.advance()
 
 	tokenType := chTab[ch]
+
+	if tokenType == CheckSymbol || tokenType == Dash || tokenType == Operator {
+		if token := l.gatherEvaluation(symbolStart); token != nil {
+			return token
+		}
+	}
 
 	switch tokenType {
 	case Whitespace:
@@ -358,9 +379,15 @@ func (l *Lexer) getNextSymbol() *Token {
 		return noToken
 
 	case ErrorToken:
-		l.report("Unknown character %c (0x%x) on line %d.", ch, ch, l.lineNum)
+		l.reportUnreadable("Unknown character %q (0x%x) on line %d.", ch, ch, l.lineNum)
 		for l.pos < len(l.line) && chTab[l.currentChar()] == ErrorToken {
 			l.advance()
+		}
+		// The square after a piece symbol or a drop sign, as in N@f3, is not a pawn move
+		if ch == '@' || strings.HasPrefix(l.line[symbolStart:], chessSymbolPrefix) {
+			for l.pos < len(l.line) && strings.IndexByte(moveSeparators, l.currentChar()) < 0 {
+				l.advance()
+			}
 		}
 		return noToken
 
@@ -427,9 +454,10 @@ func (l *Lexer) gatherString() *Token {
 		sb.WriteByte(ch)
 	}
 
-	// String not properly terminated
+	// Without a closing quote, the string ends before the bracket at the end of the line
 	l.report("Missing closing quote on line %d.", l.lineNum)
-	return &Token{Type: StringToken, TokenString: sb.String()}
+	text := strings.TrimSuffix(strings.TrimSpace(sb.String()), "]")
+	return &Token{Type: StringToken, TokenString: text}
 }
 
 // gatherComment gathers a comment block.
@@ -493,7 +521,7 @@ func (l *Lexer) gatherAlpha(ch byte, symbolStart int) *Token {
 	}
 
 	if !moveChars[ch] {
-		l.report("Unknown character %c (0x%x) on line %d.", ch, ch, l.lineNum)
+		l.reportUnreadable("Unknown character %q (0x%x) on line %d.", ch, ch, l.lineNum)
 		return noToken
 	}
 
@@ -502,7 +530,9 @@ func (l *Lexer) gatherAlpha(ch byte, symbolStart int) *Token {
 		l.advance()
 	}
 
-	moveText := l.line[symbolStart:l.pos]
+	// A sign at the end, such as = or -+, is an evaluation and not part of the move
+	moveText := strings.TrimRight(l.line[symbolStart:l.pos], "-=")
+	l.pos = symbolStart + len(moveText)
 
 	// Remove the en passant suffix (ep, e.p or e.p.), attached or separate. The
 	// board shows that the move is an en passant capture.
@@ -518,15 +548,55 @@ func (l *Lexer) gatherAlpha(ch byte, symbolStart int) *Token {
 		return noToken
 	}
 
-	if moveSeemValid(moveText) {
-		if move := DecodeMove(moveText); move != nil {
-			l.lastMove = moveText
-			return &Token{Type: MoveToken, MoveDetails: move}
+	move := DecodeMove(moveText)
+	switch {
+	case move.Class == chess.UnknownMove && namesSquare(moveText):
+		l.report("Unknown move text %s on line %d.", moveText, l.lineNum)
+	case move.Class == chess.UnknownMove, move.IsIncomplete() && !l.isWord(symbolStart):
+		l.reportUnreadable("Unknown move text %s on line %d.", moveText, l.lineNum)
+		return noToken
+	case move.IsIncomplete():
+		l.doubtful = true // it can also be a word that is not a move, such as de
+	}
+	l.lastMove = moveText
+	return &Token{Type: MoveToken, MoveDetails: move}
+}
+
+// namesSquare reports whether a text has a file and a rank. It is then a move, although
+// the program possibly cannot read it.
+func namesSquare(text string) bool {
+	return strings.ContainsAny(text, "abcdefgh") && strings.ContainsAny(text, "12345678")
+}
+
+// isWord reports whether the text from start to the current position is not a part of a
+// longer word.
+func (l *Lexer) isWord(start int) bool {
+	isLetter := func(c byte) bool { return chTab[c] == Alpha || c >= utf8.RuneSelf }
+	return (start == 0 || !isLetter(l.line[start-1])) && !isLetter(l.currentChar())
+}
+
+// evaluationNAGs maps the signs that evaluate a position to their NAGs. A sign comes
+// before the signs that it starts with.
+var evaluationNAGs = []struct{ sign, nag string }{
+	{"+/-", "$16"}, {"-/+", "$17"}, {"+/=", "$14"}, {"=/+", "$15"},
+	{"+-", "$18"}, {"-+", "$19"}, {"+=", "$14"}, {"=+", "$15"}, {"=", "$10"},
+}
+
+// gatherEvaluation returns the NAG token for an evaluation sign, or nil if there is no
+// such sign at the position start. The sign follows a move of the game.
+func (l *Lexer) gatherEvaluation(start int) *Token {
+	if l.lastMove == "" {
+		return nil
+	}
+	text := l.line[start:]
+	for _, evaluation := range evaluationNAGs {
+		rest, ok := strings.CutPrefix(text, evaluation.sign)
+		if ok && (rest == "" || strings.IndexByte(moveSeparators, rest[0]) >= 0) {
+			l.pos = start + len(evaluation.sign)
+			return &Token{Type: NAGToken, TokenString: evaluation.nag}
 		}
 	}
-
-	l.report("Unknown move text %s on line %d.", moveText, l.lineNum)
-	return noToken
+	return nil
 }
 
 // makeNullMoveToken creates a token for a null move.
@@ -556,6 +626,20 @@ func (l *Lexer) gatherNumeric(initialDigit byte) *Token {
 		if strings.HasPrefix(remaining, "-0") {
 			l.pos += 2
 			return l.makeCastleToken("O-O", chess.KingsideCastle)
+		}
+		// Some files omit the hyphens, and 0000 is the null move of UCI. These are not
+		// move numbers, because no move has the number 0.
+		switch zeros := remaining[:len(remaining)-len(strings.TrimLeft(remaining, "0"))]; {
+		case !isMoveEnd(remaining[len(zeros):]):
+		case zeros == "0":
+			l.pos += len(zeros)
+			return l.makeCastleToken("O-O", chess.KingsideCastle)
+		case zeros == "00":
+			l.pos += len(zeros)
+			return l.makeCastleToken("O-O-O", chess.QueensideCastle)
+		case zeros == "000":
+			l.pos += len(zeros)
+			return l.makeNullMoveToken()
 		}
 	case '1':
 		if strings.HasPrefix(remaining, "-0") {
@@ -625,31 +709,9 @@ func annotationToNAG(text string) string {
 	}
 }
 
-// moveSeemValid does a basic check if the move text looks valid.
-func moveSeemValid(text string) bool {
-	if len(text) < 2 {
-		return false
-	}
-
-	// Castling
-	if text == "O-O" || text == "O-O-O" || text == "o-o" || text == "o-o-o" ||
-		text == "0-0" || text == "0-0-0" {
-		return true
-	}
-
-	// Must contain at least one file (a-h) and one rank (1-8)
-	hasFile := false
-	hasRank := false
-	for _, c := range text {
-		if c >= 'a' && c <= 'h' {
-			hasFile = true
-		}
-		if c >= '1' && c <= '8' {
-			hasRank = true
-		}
-	}
-
-	return hasFile && hasRank
+// isMoveEnd reports whether a move can end before the text.
+func isMoveEnd(rest string) bool {
+	return rest == "" || strings.IndexByte(moveSeparators+"+#!?", rest[0]) >= 0
 }
 
 // RestartForNewGame resets lexer state for a new game.

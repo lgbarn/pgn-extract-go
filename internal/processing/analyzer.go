@@ -161,7 +161,7 @@ func ValidateGame(game *chess.Game) *ValidationResult {
 
 	resultTag := game.GetTag("Result")
 	if resultTag != "" && !isValidResult(resultTag) {
-		result.ParseErrors = append(result.ParseErrors, fmt.Sprintf("invalid result: %s", resultTag))
+		result.ParseErrors = append(result.ParseErrors, fmt.Sprintf("invalid result: %q", resultTag))
 	}
 
 	// Replay game to validate moves
@@ -172,7 +172,7 @@ func ValidateGame(game *chess.Game) *ValidationResult {
 		board, err = engine.NewBoardFromFEN(fen)
 		if err != nil {
 			result.Valid = false
-			result.ErrorMsg = fmt.Sprintf("invalid FEN: %s", fen)
+			result.ErrorMsg = fmt.Sprintf("invalid FEN: %q", fen)
 			return result
 		}
 	} else {

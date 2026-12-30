@@ -247,6 +247,12 @@ func GenerateZobristHash(board *chess.Board) uint64 {
 	return hash
 }
 
+// HashPieces returns the hash of the pieces on their squares. Unlike the hash of the
+// position, it does not include the side to move, castling and en passant.
+func HashPieces(board *chess.Board) uint64 {
+	return hashPieces(board, 0)
+}
+
 func hashPieces(board *chess.Board, hash uint64) uint64 {
 	for rank := chess.Rank('1'); rank <= '8'; rank++ {
 		for col := chess.Col('a'); col <= 'h'; col++ {

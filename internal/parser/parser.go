@@ -96,13 +96,13 @@ func (p *Parser) ParseGame() (*chess.Game, error) {
 // result or if no other game follows. Other comments belong to the next game.
 func (p *Parser) parseGameResult(game *chess.Game) string {
 	if p.currentToken.Type != TerminatingResult {
-		game.ParseErrors = p.lexer.takeProblems()
+		game.ParseErrors, game.DoubtfulMoves = p.lexer.takeProblems()
 		return ""
 	}
 
 	result := p.currentToken.TokenString
 	resultLine := p.currentToken.Line
-	game.ParseErrors = p.lexer.takeProblems()
+	game.ParseErrors, game.DoubtfulMoves = p.lexer.takeProblems()
 	p.nextToken()
 
 	var comments []*chess.Comment
@@ -177,7 +177,7 @@ func (p *Parser) parseTag(game *chess.Game) bool {
 	}
 
 	if p.currentToken.Type == StringToken {
-		p.lexer.report("Missing tag name for %s.", p.currentToken.TokenString)
+		p.lexer.report("Missing tag name for %q.", p.currentToken.TokenString)
 		p.nextToken()
 		return true
 	}

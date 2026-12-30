@@ -107,12 +107,7 @@ func GameToJSON(game *chess.Game, cfg *config.Config) *JSONGame {
 	jg.Moves = convertMoveList(game.Moves, board, cfg, true)
 	jg.PlyCount = countPlies(game.Moves)
 
-	// Get result
-	if result := game.GetTag("Result"); result != "" {
-		jg.Result = result
-	} else {
-		jg.Result = "*"
-	}
+	jg.Result = rosterValue(game.Tags, "Result")
 
 	// Final FEN if requested
 	if cfg.Annotation.OutputFEN {
@@ -135,9 +130,7 @@ func copyTags(tags map[string]string, format config.TagOutputForm) map[string]st
 		}
 	}
 	for _, tag := range chess.SevenTagRoster {
-		if _, ok := result[tag]; !ok {
-			result[tag] = "?"
-		}
+		result[tag] = rosterValue(tags, tag)
 	}
 	return result
 }

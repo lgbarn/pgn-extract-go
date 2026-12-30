@@ -57,15 +57,17 @@ func (o *OutputWriter) Write(s string) {
 		}
 	}
 
-	fmt.Fprint(o.w, s)
-	o.lineLength += len(s)
-	o.needsSpace = true
+	o.WriteNoSpace(s)
 }
 
 // WriteNoSpace writes without adding a leading space.
 func (o *OutputWriter) WriteNoSpace(s string) {
 	fmt.Fprint(o.w, s)
-	o.lineLength += len(s)
+	if lastBreak := strings.LastIndexByte(s, '\n'); lastBreak >= 0 {
+		o.lineLength = len(s) - lastBreak - 1
+	} else {
+		o.lineLength += len(s)
+	}
 	o.needsSpace = true
 }
 
@@ -135,11 +137,7 @@ func outputTags(game *chess.Game, cfg *config.Config, w io.Writer) {
 
 	// Output seven tag roster first (common to both SevenTagRoster and AllTags)
 	for _, tag := range chess.SevenTagRoster {
-		value := game.GetTag(tag)
-		if value == "" {
-			value = "?"
-		}
-		fmt.Fprintf(w, "[%s \"%s\"]\n", tag, escapeTagValue(value))
+		fmt.Fprintf(w, "[%s \"%s\"]\n", tag, escapeTagValue(rosterValue(game.Tags, tag)))
 	}
 
 	// Output additional tags. Sort them because Go map order changes on each run.
@@ -147,6 +145,22 @@ func outputTags(game *chess.Game, cfg *config.Config, w io.Writer) {
 		if !chess.IsSevenTagRosterTag(tag) && keepsTag(tag, cfg.Output.TagFormat) {
 			fmt.Fprintf(w, "[%s \"%s\"]\n", tag, escapeTagValue(game.Tags[tag]))
 		}
+	}
+}
+
+// rosterValue returns the value of a tag of the seven tag roster. For an unknown value, it
+// returns the text that the PGN standard defines.
+func rosterValue(tags map[string]string, tag string) string {
+	value := tags[tag]
+	switch {
+	case tag == "Result" && (value == "" || value == "?"):
+		return "*"
+	case value != "":
+		return value
+	case tag == "Date":
+		return "????.??.??"
+	default:
+		return "?"
 	}
 }
 
@@ -252,17 +266,22 @@ func positionHash(board *chess.Board) string {
 	return fmt.Sprintf("%016x", hashing.GenerateZobristHash(board))
 }
 
-// getGameResult returns the result of a game, checking terminating result first.
+// getGameResult returns the result of a game, checking terminating result first. The
+// result ends the game in the output, so it must be one of the four values of PGN.
 func getGameResult(game *chess.Game) string {
 	if game.Moves != nil {
 		if lastMove := game.LastMove(); lastMove != nil && lastMove.TerminatingResult != "" {
 			return lastMove.TerminatingResult
 		}
 	}
-	if result := game.GetTag("Result"); result != "" {
+	switch result := game.GetTag("Result"); result {
+	case "1-0", "0-1", "1/2-1/2":
 		return result
+	case "1/2":
+		return "1/2-1/2"
+	default:
+		return "*"
 	}
-	return "*"
 }
 
 // commentText returns the text of a comment, without clock annotations if the
@@ -280,12 +299,37 @@ func outputComment(comment *chess.Comment, cfg *config.Config, ow *OutputWriter,
 	if text == "" {
 		return
 	}
-	formatted := "{" + text + "}"
+	formatted := wrapText("{"+text+"}", ow.maxLineLength)
 	if useNoSpace {
 		ow.WriteNoSpace(formatted)
 	} else {
 		ow.Write(formatted)
 	}
+}
+
+// wrapText breaks each line that is longer than length at a space. A longer word stays
+// complete.
+func wrapText(text string, length int) string {
+	if len(text) <= length {
+		return text
+	}
+	var lines []string
+	for line := range strings.SplitSeq(text, "\n") {
+		line = strings.TrimRight(line, " \r")
+		for len(line) > length {
+			end := strings.LastIndexByte(line[:length+1], ' ')
+			if end <= 0 {
+				end = strings.IndexByte(line[1:], ' ') + 1
+			}
+			if end <= 0 {
+				break
+			}
+			lines = append(lines, strings.TrimRight(line[:end], " "))
+			line = strings.TrimLeft(line[end:], " ")
+		}
+		lines = append(lines, line)
+	}
+	return strings.Join(lines, "\n")
 }
 
 // outputNAGs writes the NAGs of a move and the comments that follow each NAG.
@@ -427,6 +471,11 @@ func formatLongAlgebraic(move *chess.Move, board *chess.Board, hyphenated bool, 
 		return "--"
 	}
 
+	fromCol, fromRank := engine.FindSource(board, move)
+	if fromCol == 0 || fromRank == 0 {
+		return move.Text // an illegal move
+	}
+
 	var sb strings.Builder
 
 	// Piece letter for enhanced notation
@@ -435,11 +484,8 @@ func formatLongAlgebraic(move *chess.Move, board *chess.Board, hyphenated bool, 
 	}
 
 	// Source square
-	fromCol, fromRank := engine.FindSource(board, move)
-	if fromCol != 0 && fromRank != 0 {
-		sb.WriteByte(byte(fromCol))
-		sb.WriteByte(byte(fromRank))
-	}
+	sb.WriteByte(byte(fromCol))
+	sb.WriteByte(byte(fromRank))
 
 	// Separator for hyphenated notation
 	if hyphenated {

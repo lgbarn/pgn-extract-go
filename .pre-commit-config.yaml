@@ -77,7 +77,7 @@ repos:
       # Run staticcheck (if installed)
       - id: staticcheck
         name: staticcheck
-        entry: bash -c 'command -v staticcheck >/dev/null && GO111MODULE=on staticcheck ./... || echo "staticcheck not installed, skipping"'
+        entry: bash -c 'if command -v staticcheck >/dev/null; then GO111MODULE=on staticcheck ./...; else echo "staticcheck not installed, skipping"; fi'
         language: system
         types: [go]
         pass_filenames: false
@@ -85,7 +85,7 @@ repos:
       # Run golangci-lint (if installed)
       - id: golangci-lint
         name: golangci-lint
-        entry: bash -c 'command -v golangci-lint >/dev/null && GO111MODULE=on golangci-lint run --timeout=5m ./... || echo "golangci-lint not installed, skipping"'
+        entry: bash -c 'if command -v golangci-lint >/dev/null; then GO111MODULE=on golangci-lint run --timeout=5m ./...; else echo "golangci-lint not installed, skipping"; fi'
         language: system
         types: [go]
         pass_filenames: false

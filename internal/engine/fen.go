@@ -87,43 +87,55 @@ func NewBoardFromFEN(fen string) (*chess.Board, error) {
 
 // parsePiecePositions parses the piece placement field of a FEN string.
 func parsePiecePositions(board *chess.Board, positions string) error {
-	rank := chess.Rank('8')
-	col := chess.Col('a')
+	ranks := strings.Split(positions, "/")
+	if len(ranks) != chess.BoardSize {
+		return fmt.Errorf("%d ranks instead of %d: %w", len(ranks), chess.BoardSize, errors.ErrInvalidFEN)
+	}
+	for i, squares := range ranks {
+		if err := parseRank(board, chess.ToRank(chess.Hedge+chess.BoardSize-1-i), squares); err != nil {
+			return err
+		}
+	}
+	return nil
+}
 
-	for _, c := range positions {
-		switch {
-		case c == '/':
-			rank--
-			col = 'a'
-		case c >= '1' && c <= '8':
-			col += chess.Col(c - '0')
-		default:
-			piece := ConvertFENCharToPiece(byte(c))
-			if piece == chess.Empty {
-				return fmt.Errorf("invalid piece character: %c: %w", c, errors.ErrInvalidFEN)
-			}
-			if col > 'h' || rank < '1' {
-				return fmt.Errorf("position out of bounds: %w", errors.ErrInvalidFEN)
-			}
-
+// parseRank parses the squares of one rank from the piece placement field.
+func parseRank(board *chess.Board, rank chess.Rank, squares string) error {
+	col := 0
+	for i, c := range squares {
+		if c >= '1' && c <= '8' {
+			col += int(c - '0')
+			continue
+		}
+		piece := ConvertFENCharToPiece(squares[i])
+		if piece == chess.Empty {
+			return fmt.Errorf("invalid piece character: %q: %w", c, errors.ErrInvalidFEN)
+		}
+		if col < chess.BoardSize {
 			colour := chess.White
 			if unicode.IsLower(c) {
 				colour = chess.Black
 			}
-
-			board.Set(col, rank, chess.MakeColouredPiece(colour, piece))
-
-			if piece == chess.King {
-				if colour == chess.White {
-					board.WKingCol, board.WKingRank = col, rank
-				} else {
-					board.BKingCol, board.BKingRank = col, rank
-				}
-			}
-			col++
+			placePiece(board, chess.ToCol(chess.Hedge+col), rank, colour, piece)
 		}
+		col++
+	}
+	if col != chess.BoardSize {
+		return fmt.Errorf("rank %c does not have %d squares: %w", rank, chess.BoardSize, errors.ErrInvalidFEN)
 	}
 	return nil
+}
+
+// placePiece puts a piece on the board and records the square of a king.
+func placePiece(board *chess.Board, col chess.Col, rank chess.Rank, colour chess.Colour, piece chess.Piece) {
+	board.Set(col, rank, chess.MakeColouredPiece(colour, piece))
+	switch {
+	case piece != chess.King:
+	case colour == chess.White:
+		board.WKingCol, board.WKingRank = col, rank
+	default:
+		board.BKingCol, board.BKingRank = col, rank
+	}
 }
 
 // parseSideToMove parses the side to move field.
@@ -137,7 +149,7 @@ func parseSideToMove(board *chess.Board, parts []string) error {
 	case "b":
 		board.ToMove = chess.Black
 	default:
-		return fmt.Errorf("invalid side to move: %s: %w", parts[1], errors.ErrInvalidFEN)
+		return fmt.Errorf("invalid side to move: %q: %w", parts[1], errors.ErrInvalidFEN)
 	}
 	return nil
 }

@@ -288,6 +288,8 @@ pgn-extract-go -t tags.txt games.pgn
 
 A criterion without an operator, or with `=`, compares the full tag value and ignores case. Use `--tagsubstr` to match a part of the value, for example `White "Carlsen"`.
 
+An unknown rating or date, such as `?`, is not less or greater than a number or a date. If only the year of a date is known, such as `1972.??.??`, the program compares it as the first day of that year.
+
 ### Combining Filters
 
 Filters are combined with AND logic. This finds games where Kasparov played White and won:
@@ -329,6 +331,8 @@ Use `-W` to change how moves are written:
 | UCI | `-W uci` | g1f3 | Universal Chess Interface format. Chess960 castling names the rook square (e1h1) |
 | EPD | `-W epd` | | One EPD position per line, from the start position to the last position |
 | FEN | `-W fen` | | One FEN position per line, from the start position to the last position |
+
+The input can use any of these move formats. It can also use German or Dutch piece letters, and forms such as `e:d5`, `exd`, `Ngf3` or `0-0`. The SAN output has the standard form of each legal move. An illegal move keeps its text.
 
 Examples:
 
@@ -406,6 +410,8 @@ Control the maximum line length in output (default is 80):
 pgn-extract-go -w 120 games.pgn
 ```
 
+A comment that is longer than one line is divided at the spaces between its words.
+
 ---
 
 ## Duplicate Detection
@@ -470,7 +476,7 @@ Apply ECO classification:
 pgn-extract-go -e eco.pgn games.pgn
 ```
 
-This adds ECO and Opening tags to games that match known openings.
+This adds ECO and Opening tags to games that match known openings. It replaces the `ECO`, `Opening`, `Variation` and `SubVariation` tags that these games already have.
 
 ### How Matching Works
 
@@ -482,6 +488,8 @@ The program replays each game and finds the longest matching opening line from t
 - 1.e4 c5 2.Nf3 d6 (ECO B50)
 
 The longest match wins, so the game would be classified as B50.
+
+The program compares the pieces on the board. Thus it also finds an opening if a game reaches it with another order of moves.
 
 ---
 
@@ -708,6 +716,8 @@ pgn-extract-go -E 3 -e eco.pgn -o output.pgn games.pgn
 # Creates: output_B20.pgn, output_C65.pgn, ...
 ```
 
+Games without a valid ECO code go to `output_unknown.pgn`.
+
 ### Limiting Output
 
 Stop after a specific number of games:
@@ -754,6 +764,17 @@ This replays each game move-by-move and rejects games where any move is illegal 
 - Filtering out games with OCR or transcription errors
 
 Without `--validate`, the program writes games with illegal moves and does not report them. Use `-r` to report them without output.
+
+### Unreadable Moves
+
+If the program cannot read a part of the moves, it reports the text and the line. A move is then possibly missing, so the program checks the other moves of this game. If they are not legal, it leaves the game out:
+
+```
+Unknown move text foo on line 21.
+games.pgn: skipping game at line 12: illegal move at ply 3: Nc6
+```
+
+If only a variation of this game has an illegal move, the program removes the variation and reports it.
 
 ### Auto-Fix Mode
 
@@ -1146,7 +1167,7 @@ ls *.pgn | xargs -P 4 -I {} pgn-extract-go --checkmate {}
 
 ### Exit Status
 
-The program returns 0 on success. It returns 1 if an option is invalid, or if it cannot read an input file or write an output file. If one input file fails, the program still processes the other files.
+The program returns 0 on success. It returns 1 if an option is invalid, if a line of a tag, variation or position file is incorrect, or if it cannot read an input file or write an output file. If one input file fails, the program still processes the other files.
 
 ### Common Workflows
 
