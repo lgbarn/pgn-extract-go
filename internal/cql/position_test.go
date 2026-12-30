@@ -26,42 +26,10 @@ func perft(p *position, depth int) int {
 	nodes := 0
 	for m := range p.legalMoves {
 		next := *p
-		apply(&next, &m)
+		next.play(&m)
 		nodes += perft(&next, depth-1)
 	}
 	return nodes
-}
-
-func apply(p *position, m *move) {
-	mover := p.turn
-	p.enPassant = noSquare
-	if m.isCastling() {
-		p.clear(m.from)
-		p.clear(m.rookFrom)
-		p.put(m.to, makePiece(mover, king), 1)
-		p.put(m.rookTo, makePiece(mover, rook), 2)
-	} else {
-		content := p.board[m.from]
-		if content.kind() == pawn && (m.to-m.from == 16 || m.from-m.to == 16) {
-			p.enPassant = (m.from + m.to) / 2
-		}
-		if m.captured != noSquare {
-			p.clear(m.captured)
-		}
-		p.clear(m.from)
-		if m.promotion != empty {
-			content = m.promotion
-		}
-		p.put(m.to, content, 1)
-	}
-	for c := range p.castling {
-		for side, s := range p.castling[c] {
-			if s != noSquare && (s == m.from || s == m.to || (c == int(mover) && p.board[m.to].kind() == king)) {
-				p.castling[c][side] = noSquare
-			}
-		}
-	}
-	p.turn = mover.other()
 }
 
 // TestLegalMoves compares the number of lines with the published perft results:

@@ -57,7 +57,7 @@ func init() {
 	})
 	defineOwn("castled", func(p *parser, _ token) *node {
 		n := p.newNode("castled", setValue, func(_ *compiler, n *node) filter {
-			wanted := moveKind(n.number) //nolint:gosec // G115: the number is a moveKind
+			wanted := moveKind(n.number)
 			return setFilter(func(e *env) bitboard { return e.pos.castledKings(wanted) })
 		})
 		if p.acceptName("o-o") {
@@ -169,7 +169,7 @@ func (p *position) castledKings(wanted moveKind) bitboard {
 	var kings bitboard
 	for c, kind := range p.castled {
 		if kind != noMove && (wanted == noMove || kind == wanted) {
-			kings |= p.sets[makePiece(color(c), king)] //nolint:gosec // G115: the index is 0 or 1
+			kings |= p.sets[makePiece(color(c), king)]
 		}
 	}
 	return kings

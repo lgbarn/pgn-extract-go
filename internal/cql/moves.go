@@ -137,7 +137,7 @@ func (p *position) isLegal(m *move) bool {
 	return p.attackersOf(kingSquare, occupied)&enemies == 0
 }
 
-// play makes a pseudolegal move of the side to move.
+// play makes a move of the side to move. The move does not have to be legal.
 func (p *position) play(m *move) {
 	us := p.turn
 	p.last = *m
@@ -155,6 +155,8 @@ func (p *position) play(m *move) {
 		rookID := p.ids[m.rookFrom]
 		p.clear(m.from)
 		p.clear(m.rookFrom)
+		p.clear(m.to) // a game with errors can castle although a piece is in the way
+		p.clear(m.rookTo)
 		p.put(m.to, content, id)
 		p.put(m.rookTo, makePiece(us, rook), rookID)
 		p.castling[us] = [2]square{noSquare, noSquare}

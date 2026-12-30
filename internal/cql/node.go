@@ -149,32 +149,35 @@ func setFilter(set func(*env) bitboard) filter {
 }
 
 // wrap returns a filter with the same type of value. Each evaluation calls the function
-// around, which can evaluate f, and which decides whether the new filter matches.
+// around, which can evaluate f, and which decides whether the new filter matches. After an
+// evaluation that matches, the function must not evaluate anything else.
 func (f filter) wrap(around func(e *env, evaluate func(*env) bool) bool) filter {
 	return filter{
 		match:    func(e *env) bool { return around(e, f.match) },
-		number:   wrapValue(f.number, around),
-		text:     wrapValue(f.text, around),
-		position: wrapValue(f.position, around),
-		set:      wrapValue(f.set, around),
+		number:   wrapValue(f.number, around, func(e *env) *int { return &e.wrapped.number }),
+		text:     wrapValue(f.text, around, func(e *env) *string { return &e.wrapped.text }),
+		position: wrapValue(f.position, around, func(e *env) **position { return &e.wrapped.position }),
+		set:      wrapValue(f.set, around, func(e *env) *bitboard { return &e.wrapped.set }),
 	}
 }
 
-func wrapValue[T any](get func(*env) (T, bool), around func(*env, func(*env) bool) bool) func(*env) (T, bool) {
+// wrapValue passes the value through a place in env, because a local variable for it would
+// need new memory for each evaluation.
+func wrapValue[T any](get func(*env) (T, bool), around func(*env, func(*env) bool) bool, place func(*env) *T) func(*env) (T, bool) {
 	if get == nil {
 		return nil
 	}
+	evaluate := func(e *env) bool {
+		result, ok := get(e)
+		*place(e) = result
+		return ok
+	}
 	return func(e *env) (T, bool) {
-		var result, none T
-		matched := around(e, func(e *env) bool {
-			var ok bool
-			result, ok = get(e)
-			return ok
-		})
-		if !matched {
+		if !around(e, evaluate) {
+			var none T
 			return none, false
 		}
-		return result, true
+		return *place(e), true
 	}
 }
 

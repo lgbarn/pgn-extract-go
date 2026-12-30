@@ -62,6 +62,7 @@ type env struct {
 	pos      *position // the current position
 	values   []value   // of the variables, by index
 	tables   []map[value]value
+	wrapped  value // see wrapValue
 	found    textMatch
 	moved    movedSquares // what "from" and "to" are in the target of a move
 	next     *position    // the next position of the line that a "line" filter looks at
