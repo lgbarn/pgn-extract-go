@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	"github.com/lgbarn/pgn-extract-go/internal/chess"
-	"github.com/lgbarn/pgn-extract-go/internal/engine"
 	"github.com/lgbarn/pgn-extract-go/internal/testutil"
 )
 
@@ -61,7 +60,7 @@ const shortGamePGN = `[Event "Test"]
 `
 
 // ===========================================================================
-// Task 1: LoadFromFile and LoadPositionalFromFile tests
+// Task 1: LoadFromFile tests
 // ===========================================================================
 
 func TestLoadFromFile_BasicMoveSequences(t *testing.T) {
@@ -142,98 +141,6 @@ func TestLoadFromFile_NonExistentFile(t *testing.T) {
 	err := vm.LoadFromFile("/nonexistent/path/file.txt")
 	if err == nil {
 		t.Error("expected error for non-existent file, got nil")
-	}
-}
-
-func TestLoadPositionalFromFile_BasicSequences(t *testing.T) {
-	dir := t.TempDir()
-	// Two sequences separated by a blank line
-	content := "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR\nrnbqkbnr/pppp1ppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR\n\nrnbqkbnr/pppppppp/8/8/3P4/8/PPP1PPPP/RNBQKBNR\n"
-	path := writeTempFile(t, dir, "positions.txt", content)
-
-	vm := NewVariationMatcher()
-	if err := vm.LoadPositionalFromFile(path); err != nil {
-		t.Fatalf("LoadPositionalFromFile: %v", err)
-	}
-
-	if len(vm.positionSequences) != 2 {
-		t.Fatalf("expected 2 position sequences, got %d", len(vm.positionSequences))
-	}
-
-	if len(vm.positionSequences[0]) != 2 {
-		t.Errorf("first sequence should have 2 positions, got %d", len(vm.positionSequences[0]))
-	}
-	if len(vm.positionSequences[1]) != 1 {
-		t.Errorf("second sequence should have 1 position, got %d", len(vm.positionSequences[1]))
-	}
-}
-
-func TestLoadPositionalFromFile_CommentsAndBlanks(t *testing.T) {
-	dir := t.TempDir()
-	content := "# A positional sequence\nrnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR\n\n# Another\nrnbqkbnr/pppppppp/8/8/3P4/8/PPP1PPPP/RNBQKBNR\n"
-	path := writeTempFile(t, dir, "positions.txt", content)
-
-	vm := NewVariationMatcher()
-	if err := vm.LoadPositionalFromFile(path); err != nil {
-		t.Fatalf("LoadPositionalFromFile: %v", err)
-	}
-
-	if len(vm.positionSequences) != 2 {
-		t.Errorf("expected 2 position sequences, got %d", len(vm.positionSequences))
-	}
-}
-
-func TestLoadPositionalFromFile_EmptyFile(t *testing.T) {
-	dir := t.TempDir()
-	path := writeTempFile(t, dir, "empty.txt", "")
-
-	vm := NewVariationMatcher()
-	if err := vm.LoadPositionalFromFile(path); err != nil {
-		t.Fatalf("LoadPositionalFromFile: %v", err)
-	}
-
-	if len(vm.positionSequences) != 0 {
-		t.Errorf("expected 0 position sequences, got %d", len(vm.positionSequences))
-	}
-}
-
-func TestLoadPositionalFromFile_NonExistentFile(t *testing.T) {
-	vm := NewVariationMatcher()
-	err := vm.LoadPositionalFromFile("/nonexistent/path/file.txt")
-	if err == nil {
-		t.Error("expected error for non-existent file, got nil")
-	}
-}
-
-func TestLoadPositionalFromFile_TrailingSequenceNoBlankLine(t *testing.T) {
-	dir := t.TempDir()
-	// File ends without a trailing blank line -- the last sequence must still be captured
-	content := "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR"
-	path := writeTempFile(t, dir, "positions.txt", content)
-
-	vm := NewVariationMatcher()
-	if err := vm.LoadPositionalFromFile(path); err != nil {
-		t.Fatalf("LoadPositionalFromFile: %v", err)
-	}
-
-	if len(vm.positionSequences) != 1 {
-		t.Errorf("expected 1 position sequence (trailing), got %d", len(vm.positionSequences))
-	}
-}
-
-func TestLoadPositionalFromFile_MultipleBlankLinesBetweenSequences(t *testing.T) {
-	dir := t.TempDir()
-	content := "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR\n\n\n\nrnbqkbnr/pppppppp/8/8/3P4/8/PPP1PPPP/RNBQKBNR\n"
-	path := writeTempFile(t, dir, "positions.txt", content)
-
-	vm := NewVariationMatcher()
-	if err := vm.LoadPositionalFromFile(path); err != nil {
-		t.Fatalf("LoadPositionalFromFile: %v", err)
-	}
-
-	// Multiple blank lines should not create empty sequences
-	if len(vm.positionSequences) != 2 {
-		t.Errorf("expected 2 position sequences, got %d", len(vm.positionSequences))
 	}
 }
 
@@ -360,23 +267,6 @@ func TestMatchMoveSequence_DefaultRejectsMidGameSequence(t *testing.T) {
 	}
 }
 
-func TestVariationMatcher_PositionSequenceUsesFENTag(t *testing.T) {
-	game := testutil.MustParseGame(t, `[SetUp "1"]
-[FEN "4k3/8/8/8/8/8/4P3/4K3 w - - 0 1"]
-
-1. e4 *
-`)
-	path := writeTempFile(t, t.TempDir(), "positions.txt", "4k3/8/8/8/4P3/8/8/4K3\n")
-	vm := NewVariationMatcher()
-	if err := vm.LoadPositionalFromFile(path); err != nil {
-		t.Fatalf("LoadPositionalFromFile: %v", err)
-	}
-
-	if !vm.MatchGame(game) {
-		t.Error("position reached from the FEN tag start position did not match")
-	}
-}
-
 func TestMatchMoveSequence_NoMatch(t *testing.T) {
 	game := testutil.MustParseGame(t, italianGamePGN)
 
@@ -469,126 +359,6 @@ func TestMatchMoveSequence_ResetRestartsFromCurrent(t *testing.T) {
 	}
 }
 
-// ===========================================================================
-// Task 3: Positional sequence matching and config tests
-// ===========================================================================
-
-func TestMatchesFENPosition_FullFEN(t *testing.T) {
-	board, err := engine.NewBoardFromFEN(engine.InitialFEN)
-	if err != nil {
-		t.Fatalf("NewBoardFromFEN: %v", err)
-	}
-
-	// Full FEN should match on piece placement
-	if !matchesFENPosition(board, engine.InitialFEN) {
-		t.Error("expected initial board to match initial FEN")
-	}
-}
-
-func TestMatchesFENPosition_PartialFEN(t *testing.T) {
-	board, err := engine.NewBoardFromFEN(engine.InitialFEN)
-	if err != nil {
-		t.Fatalf("NewBoardFromFEN: %v", err)
-	}
-
-	// Partial FEN (piece placement only) should match
-	piecePlacement := "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR"
-	if !matchesFENPosition(board, piecePlacement) {
-		t.Error("expected initial board to match partial FEN (piece placement only)")
-	}
-}
-
-func TestMatchesFENPosition_NoMatch(t *testing.T) {
-	board, err := engine.NewBoardFromFEN(engine.InitialFEN)
-	if err != nil {
-		t.Fatalf("NewBoardFromFEN: %v", err)
-	}
-
-	// After e4 the position is different
-	afterE4 := "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR"
-	if matchesFENPosition(board, afterE4) {
-		t.Error("expected initial board NOT to match position after e4")
-	}
-}
-
-func TestMatchesFENPosition_EmptyFEN(t *testing.T) {
-	board, err := engine.NewBoardFromFEN(engine.InitialFEN)
-	if err != nil {
-		t.Fatalf("NewBoardFromFEN: %v", err)
-	}
-
-	if matchesFENPosition(board, "") {
-		t.Error("expected no match for empty FEN string")
-	}
-}
-
-func TestMatchPositionSequence_EmptySequence(t *testing.T) {
-	game := testutil.MustParseGame(t, shortGamePGN)
-	vm := NewVariationMatcher()
-
-	if !vm.matchPositionSequence(game, []string{}) {
-		t.Error("expected match for empty position sequence")
-	}
-}
-
-func TestMatchPositionSequence_InitialPosition(t *testing.T) {
-	game := testutil.MustParseGame(t, shortGamePGN)
-	vm := NewVariationMatcher()
-
-	// Match just the initial position
-	initialPP := "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR"
-	if !vm.matchPositionSequence(game, []string{initialPP}) {
-		t.Error("expected match for initial position in any game")
-	}
-}
-
-func TestMatchPositionSequence_AfterFirstMove(t *testing.T) {
-	game := testutil.MustParseGame(t, shortGamePGN)
-	vm := NewVariationMatcher()
-
-	// Position after 1. e4
-	afterE4 := "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR"
-	if !vm.matchPositionSequence(game, []string{afterE4}) {
-		t.Error("expected match for position after 1. e4")
-	}
-}
-
-func TestMatchPositionSequence_TwoPositionSequence(t *testing.T) {
-	game := testutil.MustParseGame(t, shortGamePGN)
-	vm := NewVariationMatcher()
-
-	initialPP := "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR"
-	afterE4 := "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR"
-	if !vm.matchPositionSequence(game, []string{initialPP, afterE4}) {
-		t.Error("expected match for initial -> after e4 position sequence")
-	}
-}
-
-func TestMatchPositionSequence_NoMatch(t *testing.T) {
-	game := testutil.MustParseGame(t, shortGamePGN)
-	vm := NewVariationMatcher()
-
-	// Position after d4 should not appear in 1.e4 e5 game
-	afterD4 := "rnbqkbnr/pppppppp/8/8/3P4/8/PPP1PPPP/RNBQKBNR"
-	if vm.matchPositionSequence(game, []string{afterD4}) {
-		t.Error("expected no match for d4 position in e4 e5 game")
-	}
-}
-
-func TestMatchPositionSequence_SequenceTooLong(t *testing.T) {
-	game := testutil.MustParseGame(t, shortGamePGN)
-	vm := NewVariationMatcher()
-
-	// Three positions but game only has 2 moves
-	initialPP := "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR"
-	afterE4 := "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR"
-	afterE4E5 := "rnbqkbnr/pppp1ppp/8/8/4Pp2/8/PPPP1PPP/RNBQKBNR" // wrong, just need something
-	// Even with correct FEN, if we add a 4th position that doesn't exist, should fail
-	if vm.matchPositionSequence(game, []string{initialPP, afterE4, afterE4E5, "fake/position"}) {
-		t.Error("expected no match for position sequence longer than game")
-	}
-}
-
 // ---------------------------------------------------------------------------
 // MatchGame integration tests
 // ---------------------------------------------------------------------------
@@ -646,33 +416,6 @@ func TestMatchGame_AllSequencesFail(t *testing.T) {
 	}
 }
 
-func TestMatchGame_WithPositionSequence(t *testing.T) {
-	game := testutil.MustParseGame(t, shortGamePGN)
-	vm := NewVariationMatcher()
-
-	afterE4 := "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR"
-	vm.positionSequences = append(vm.positionSequences, []string{afterE4})
-
-	if !vm.MatchGame(game) {
-		t.Error("expected MatchGame to return true for matching position sequence")
-	}
-}
-
-func TestMatchGame_MoveSequenceTakesPriority(t *testing.T) {
-	game := testutil.MustParseGame(t, shortGamePGN)
-	vm := NewVariationMatcher()
-
-	// Add a matching move sequence
-	vm.AddMoveSequence([]string{"e4", "e5"})
-	// Add a non-matching position sequence
-	vm.positionSequences = append(vm.positionSequences, []string{"fake/position"})
-
-	// Move sequence matches first, so MatchGame should return true
-	if !vm.MatchGame(game) {
-		t.Error("expected MatchGame to return true when move sequence matches")
-	}
-}
-
 // ---------------------------------------------------------------------------
 // Match interface method test
 // ---------------------------------------------------------------------------
@@ -727,21 +470,6 @@ func TestHasCriteria(t *testing.T) {
 			},
 			expected: true,
 		},
-		{
-			name: "with position sequence",
-			setup: func(vm *VariationMatcher) {
-				vm.positionSequences = append(vm.positionSequences, []string{"some/fen"})
-			},
-			expected: true,
-		},
-		{
-			name: "with both",
-			setup: func(vm *VariationMatcher) {
-				vm.AddMoveSequence([]string{"e4"})
-				vm.positionSequences = append(vm.positionSequences, []string{"some/fen"})
-			},
-			expected: true,
-		},
 	}
 
 	for _, tt := range tests {
@@ -788,9 +516,6 @@ func TestNewVariationMatcher(t *testing.T) {
 	if vm.moveSequences != nil {
 		t.Error("expected moveSequences to be nil initially")
 	}
-	if vm.positionSequences != nil {
-		t.Error("expected positionSequences to be nil initially")
-	}
 	if vm.matchAnywhere {
 		t.Error("expected matchAnywhere to be false initially")
 	}
@@ -818,40 +543,6 @@ func TestLoadFromFile_ThenMatch(t *testing.T) {
 	game2 := testutil.MustParseGame(t, sicilianPGN)
 	if vm.MatchGame(game2) {
 		t.Error("expected no match for Sicilian with Italian opening sequence")
-	}
-}
-
-// ---------------------------------------------------------------------------
-// Positional file integration: load then match
-// ---------------------------------------------------------------------------
-
-func TestLoadPositionalFromFile_ThenMatch(t *testing.T) {
-	dir := t.TempDir()
-	// Position after 1. e4 (piece placement only)
-	afterE4 := "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR"
-	content := afterE4 + "\n"
-	path := writeTempFile(t, dir, "positions.txt", content)
-
-	vm := NewVariationMatcher()
-	if err := vm.LoadPositionalFromFile(path); err != nil {
-		t.Fatalf("LoadPositionalFromFile: %v", err)
-	}
-
-	game := testutil.MustParseGame(t, shortGamePGN)
-	if !vm.MatchGame(game) {
-		t.Error("expected position match after loading positional file")
-	}
-}
-
-func TestMatchPositionSequence_SinglePositionMatchesInitial(t *testing.T) {
-	// A single-element sequence that matches the initial position should return
-	// true immediately (covers the seqIdx >= len(seq) branch after initial check).
-	game := testutil.MustParseGame(t, shortGamePGN)
-	vm := NewVariationMatcher()
-
-	initialPP := "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR"
-	if !vm.matchPositionSequence(game, []string{initialPP}) {
-		t.Error("expected match for single-position sequence matching initial position")
 	}
 }
 

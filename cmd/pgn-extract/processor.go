@@ -715,6 +715,9 @@ func outputGamesParallel(games []*chess.Game, ctx *ProcessingContext, numWorkers
 func processGameWorker(item worker.WorkItem, ctx *ProcessingContext) worker.ProcessResult {
 	filterResult := applyFilters(item.Game, ctx)
 	matched := filterResult.Matched && !filterResult.SkipOutput && !item.Excluded
+	if matched {
+		addMatchInfo(item.Game, filterResult.Positions)
+	}
 
 	result := worker.ProcessResult{
 		Game:         item.Game,

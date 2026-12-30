@@ -50,10 +50,20 @@ var (
 	ecoFilter       = listFlag("Te", "Filter by the start of the ECO `code` (repeat the option for more codes)")
 	resultFilter    = listFlag("Tr", "Filter by `result`: 1-0, 0-1 or 1/2 (repeat the option for more results)")
 	hashCodeFilter  = listFlag("Th", "Filter by the start of the HashCode tag `value` (repeat the option for more values)")
-	fenFilter       = flag.String("Tf", "", "Filter by FEN position")
 	negateMatch     = flag.Bool("n", false, "Output games that DON'T match criteria")
 	useSoundex      = flag.Bool("S", false, "Also match names that sound the same (players, annotators, events and sites)")
 	tagSubstring    = flag.Bool("tagsubstr", false, "Match any part of the tag values in the -t file, not only the start")
+
+	// Positions
+	fenFilter          = listFlag("Tf", "Filter by `position`: a FEN, which can have wildcards (repeat the option for more positions)")
+	invertedFENFilter  = listFlag("fenpatterni", "Filter by `position`, also with exchanged colors (repeat the option for more positions)")
+	positionHashFilter = listFlag("H", "Filter by the Polyglot hash `code` of a position (repeat the option for more codes)")
+	positionFile       = flag.String("x", "", "File with positions to match: a FEN, or the moves to the position")
+	whiteToMove        = flag.Bool("wtm", false, "Match positions only with White to move")
+	blackToMove        = flag.Bool("btm", false, "Match positions only with Black to move")
+	matchPlyLimit      = flag.Int("matchplylimit", 0, "Look for positions only in the first N plies (0 = no limit)")
+	matchMark          = flag.String("markmatches", "", "Add this comment at the position that matches. FEN adds the FEN of the position")
+	addLabelTag        = flag.Bool("addlabeltag", false, "Add a MatchLabel tag with the label of the FENPattern line that matches")
 
 	// Ply/move bounds
 	minPly    = flag.Int("minply", 0, "Minimum ply count")
@@ -71,6 +81,7 @@ var (
 	// Move truncation and range
 	dropPly    = flag.Int("dropply", 0, "Remove first N plies from output")
 	plyLimit   = flag.Int("plylimit", 0, "Limit output to first N plies")
+	quietPlies = flag.Int("quiescent", 0, "With -plylimit, continue until N plies have no capture, check or promotion")
 	startPly   = flag.Int("startply", 0, "Begin output at ply N (skip earlier moves)")
 	dropBefore = flag.String("dropbefore", "", "Drop moves before comment matching this string")
 
@@ -115,7 +126,6 @@ var (
 
 	// Variation matching
 	variationFile = flag.String("v", "", "File with move sequences to match from the first move, in any move order (see -P and -vanywhere)")
-	positionFile  = flag.String("x", "", "File with positional variations to match")
 
 	// Material matching
 	materialMatch      = flag.String("z", "", "Material balance to match (e.g., 'QR:qrr')")
@@ -181,6 +191,7 @@ var (
 
 func init() {
 	flag.Var(flag.Lookup("p").Value, "Tp", "Same as -p `name`")
+	flag.Var(flag.Lookup("Tf").Value, "fenpattern", "Same as -Tf `position`")
 }
 
 // listFlag defines an option that can occur more than once. It returns all values.

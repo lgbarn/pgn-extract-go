@@ -7,7 +7,6 @@ import (
 	"unicode"
 
 	"github.com/lgbarn/pgn-extract-go/internal/chess"
-	"github.com/lgbarn/pgn-extract-go/internal/engine"
 )
 
 // MaterialMatcher matches games by material balance.
@@ -87,25 +86,12 @@ func (mm *MaterialMatcher) parsePieces(s string, color chess.Colour) {
 
 // MatchGame checks if any position in the game matches the material pattern.
 func (mm *MaterialMatcher) MatchGame(game *chess.Game) bool {
-	board := engine.NewBoardForGame(game)
+	return mm.FindMatch(game) != nil
+}
 
-	// Check starting position
-	if mm.matchPosition(board) {
-		return true
-	}
-
-	// Check after each move
-	for move := game.Moves; move != nil; move = move.Next {
-		if !engine.ApplyMove(board, move) {
-			break
-		}
-
-		if mm.matchPosition(board) {
-			return true
-		}
-	}
-
-	return false
+// FindMatch returns the first position of the main line that matches the material pattern, or nil.
+func (mm *MaterialMatcher) FindMatch(game *chess.Game) *Match {
+	return FindPosition(game, mm.matchPosition)
 }
 
 // matchPosition checks if a position matches the material pattern.

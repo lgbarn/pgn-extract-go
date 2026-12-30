@@ -184,16 +184,11 @@ func (tm *TagMatcher) ParseCriterion(line string) error {
 		return nil
 	}
 
-	// Find tag name
-	tagEnd := strings.IndexFunc(line, func(r rune) bool {
-		return r != '_' && !unicode.IsLetter(r) && !unicode.IsDigit(r)
-	})
-	if tagEnd <= 0 || !strings.ContainsRune(" \t<>=!~\"", rune(line[tagEnd])) {
+	tagName, rest := cutTagName(line)
+	if tagName == "" || rest == "" || !strings.ContainsRune(" \t<>=!~\"", rune(rest[0])) {
 		return fmt.Errorf("want a tag name and a value, got %q", line)
 	}
-
-	tagName := line[:tagEnd]
-	rest := strings.TrimSpace(line[tagEnd:])
+	rest = strings.TrimSpace(rest)
 
 	// Parse operator
 	op := OpNone
@@ -248,6 +243,15 @@ func (tm *TagMatcher) ParseCriterion(line string) error {
 		}
 	}
 	return tm.addFileCriterion(tagName, value, op)
+}
+
+// cutTagName splits a line after the tag name at its start.
+func cutTagName(line string) (name, rest string) {
+	end := strings.IndexFunc(line, func(r rune) bool { return r != '_' && !unicode.IsLetter(r) && !unicode.IsDigit(r) })
+	if end < 0 {
+		return line, ""
+	}
+	return line[:end], line[end:]
 }
 
 // addFileRating adds a line for the name Elo. All these lines must match the same player.

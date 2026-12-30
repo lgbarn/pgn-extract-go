@@ -2,7 +2,6 @@ package matching
 
 import (
 	"bufio"
-	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -26,11 +25,12 @@ func NewGameFilter() *GameFilter {
 	}
 }
 
-// LoadTagFile loads tag criteria from a file.
+// LoadTagFile loads tag criteria and positions from a file.
 // File format: one criterion per line
 // TagName "value"
 // TagName < "value"
 // TagName >= "value"
+// FENPattern "pattern" label
 // etc.
 func (gf *GameFilter) LoadTagFile(filename string) error {
 	file, err := os.Open(filename) //nolint:gosec // G304: CLI tool opens user-specified files
@@ -47,11 +47,9 @@ func (gf *GameFilter) LoadTagFile(filename string) error {
 		}
 
 		var err error
-		switch name, value, _ := strings.Cut(line, " "); name {
-		case "FEN", "FENPattern":
-			err = gf.addPosition(strings.Trim(strings.TrimSpace(value), "\""), name == "FENPattern")
-		case "FENPatternI":
-			err = errors.New("FENPatternI is not supported: add a second FENPattern line for the other color")
+		switch name, rest := cutTagName(line); name {
+		case "FEN", "FENPattern", "FENPatternI":
+			err = gf.addPosition(name, strings.TrimSpace(rest))
 		default:
 			err = gf.TagMatcher.ParseCriterion(line)
 		}
@@ -63,18 +61,16 @@ func (gf *GameFilter) LoadTagFile(filename string) error {
 	return scanner.Err()
 }
 
-// addPosition adds the position of a FEN or FENPattern line. A FEN is also a pattern if
-// its piece placement has wildcards. A pattern uses only the piece placement.
-func (gf *GameFilter) addPosition(fen string, isPattern bool) error {
-	placement, _, _ := strings.Cut(fen, " ")
-	if !isPattern && !strings.ContainsAny(placement, "?!*Aa_") {
-		return gf.PositionMatcher.AddFEN(fen, "")
+// addPosition adds the position of a FEN, FENPattern or FENPatternI line. The text after the
+// quotes is the label of the position.
+func (gf *GameFilter) addPosition(name, value string) error {
+	label := ""
+	if quoted, found := strings.CutPrefix(value, `"`); found {
+		if value, label, found = strings.Cut(quoted, `"`); !found {
+			return fmt.Errorf("the value for %s does not end with a quote", name)
+		}
 	}
-	if err := validatePattern(placement); err != nil {
-		return err
-	}
-	gf.PositionMatcher.AddPattern(placement, "", false)
-	return nil
+	return gf.PositionMatcher.AddPattern(value, strings.TrimSpace(label), name == "FENPatternI")
 }
 
 // AddTagCriterion adds a tag criterion directly.
@@ -150,30 +146,33 @@ func (gf *GameFilter) AddDateFilter(date string, op TagOperator) {
 	gf.TagMatcher.AddCriterion("Date", date, op)
 }
 
-// AddFENFilter adds an exact FEN position filter.
+// AddFENFilter adds a filter for a position. Only the piece placement of the FEN counts.
 func (gf *GameFilter) AddFENFilter(fen string) error {
 	return gf.PositionMatcher.AddFEN(fen, "")
 }
 
 // AddPatternFilter adds a FEN pattern filter.
-func (gf *GameFilter) AddPatternFilter(pattern string, includeInvert bool) {
-	gf.PositionMatcher.AddPattern(pattern, "", includeInvert)
+func (gf *GameFilter) AddPatternFilter(pattern string, includeInvert bool) error {
+	return gf.PositionMatcher.AddPattern(pattern, "", includeInvert)
 }
 
 // MatchGame checks if a game matches the filter criteria.
 func (gf *GameFilter) MatchGame(game *chess.Game) bool {
-	hasTagCriteria := gf.TagMatcher.CriteriaCount() > 0
-	hasPositionCriteria := gf.PositionMatcher.PatternCount() > 0
+	_, matched := gf.FindMatches(game)
+	return matched
+}
 
-	if !hasTagCriteria && !hasPositionCriteria {
-		return true // no criteria = match all
+// FindMatches reports whether a game matches the tag criteria and has one of the positions.
+// It returns the positions that match.
+func (gf *GameFilter) FindMatches(game *chess.Game) (positions []Match, matched bool) {
+	if gf.TagMatcher.CriteriaCount() > 0 && !gf.TagMatcher.MatchGame(game) {
+		return nil, false
 	}
-
-	tagMatches := !hasTagCriteria || gf.TagMatcher.MatchGame(game)
-	positionMatches := !hasPositionCriteria || gf.PositionMatcher.MatchGame(game) != nil
-
-	// Both criteria types must match when present (AND logic)
-	return tagMatches && positionMatches
+	if gf.PositionMatcher.PatternCount() == 0 {
+		return nil, true
+	}
+	positions = gf.PositionMatcher.FindMatches(game)
+	return positions, len(positions) > 0
 }
 
 // HasCriteria returns true if any filter criteria are set.

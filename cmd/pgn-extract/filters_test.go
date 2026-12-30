@@ -944,7 +944,7 @@ func TestApplyTagFilters(t *testing.T) {
 	t.Run("already false", func(t *testing.T) {
 		game := chess.NewGame()
 		ctx := &ProcessingContext{cfg: config.NewConfig()}
-		if applyTagFilters(game, ctx, false) {
+		if applyTagFilters(&FilterResult{}, game, ctx, false) {
 			t.Error("expected false when matched=false")
 		}
 	})
@@ -952,7 +952,7 @@ func TestApplyTagFilters(t *testing.T) {
 	t.Run("nil game filter passes", func(t *testing.T) {
 		game := chess.NewGame()
 		ctx := &ProcessingContext{cfg: config.NewConfig()}
-		if !applyTagFilters(game, ctx, true) {
+		if !applyTagFilters(&FilterResult{}, game, ctx, true) {
 			t.Error("expected true with nil gameFilter")
 		}
 	})
@@ -961,7 +961,7 @@ func TestApplyTagFilters(t *testing.T) {
 		game := chess.NewGame()
 		gf := matching.NewGameFilter()
 		ctx := &ProcessingContext{cfg: config.NewConfig(), gameFilter: gf}
-		if !applyTagFilters(game, ctx, true) {
+		if !applyTagFilters(&FilterResult{}, game, ctx, true) {
 			t.Error("expected true: gameFilter has no criteria")
 		}
 	})
@@ -972,7 +972,7 @@ func TestApplyTagFilters(t *testing.T) {
 		gf := matching.NewGameFilter()
 		gf.AddTagCriterion("White", "Kasparov", matching.OpEqual)
 		ctx := &ProcessingContext{cfg: config.NewConfig(), gameFilter: gf}
-		if applyTagFilters(game, ctx, true) {
+		if applyTagFilters(&FilterResult{}, game, ctx, true) {
 			t.Error("expected false: White doesn't match Kasparov")
 		}
 	})
@@ -983,7 +983,7 @@ func TestApplyTagFilters(t *testing.T) {
 		gf := matching.NewGameFilter()
 		gf.AddTagCriterion("White", "Carlsen", matching.OpEqual)
 		ctx := &ProcessingContext{cfg: config.NewConfig(), gameFilter: gf}
-		if !applyTagFilters(game, ctx, true) {
+		if !applyTagFilters(&FilterResult{}, game, ctx, true) {
 			t.Error("expected true: White matches Carlsen")
 		}
 	})

@@ -39,7 +39,8 @@ For other options, run `pgn-extract -h`. For details of an option, search `docs/
 - `-Td 1972.07` matches the start of the date, `-Td b1972` the dates before, and `-Td a1972` the dates after 1 January 1972.
 - Repeat `-p` or a `-T` option for more values, of which one must match, for example `-Tr 1-0 -Tr 0-1`.
 - `-Te` reads the `ECO` tag. If the games have no `ECO` tag, add `-e testdata/eco.pgn`.
-- `-Tf` needs a full FEN. It ignores the two move counters.
+- `-Tf` needs only the pieces of a FEN. They can have wildcards: `-Tf '*/*/*/*/???PP*/*/*/*'` finds white pawns on d4 and e4 (`?` any square, `*` any number of squares, `!` any piece, `_` an empty square, `[BN]` one of these). Add `-wtm` or `-btm` for the side to move, and `-markmatches here` to mark the position with a comment.
+- `-x file` finds the position after the moves on a line of the file, with any move order. `-v file` compares the text of the moves.
 - `-t file` reads one criterion on each line: `Tag "value"` (the start of the tag value), `Tag = "value"` (the full value), `Tag >= "value"` (also `>`, `<`, `<=`, `!=`), or `Tag ~ "regex"` (case-sensitive). For any part of a value, add `-tagsubstr`. If one tag has several values, one of them is sufficient. `Player "value"` means White or Black, `Elo >= "2700"` the rating of one of them, and `EloDiff < "50"` the difference. `TimeControl >= "600"` compares seconds.
 - Two games are duplicates when they have the same start position and the same moves. Tags do not matter.
 
