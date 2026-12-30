@@ -348,6 +348,16 @@ func TestECOTags(t *testing.T) {
 
 1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 Nf6 5. O-O *
 
+[ECO "C44"]
+[Opening "King's knight"]
+
+1. e4 e5 2. Nf3 Nc6 *
+
+[ECO "A43"]
+[Opening "Old Benoni"]
+
+1. d4 c5 2. d5 Nf6 *
+
 [ECO "B00"]
 [Opening "King's pawn"]
 
@@ -358,6 +368,8 @@ func TestECOTags(t *testing.T) {
 			`[FEN "r1bqkb1r/1ppp1ppp/p1n2n2/4p3/B3P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 2 5"]`), "C78"},
 		{"start position with Black to move", pgnGame("g", "4... Nf6 5. O-O *",
 			`[FEN "r1bqkbnr/1ppp1ppp/p1n5/4p3/B3P3/5N2/PPPP1PPP/RNBQK2R b KQkq - 1 4"]`), "C78"},
+		{"move order that permits an en passant capture", pgnGame("g", "1. d4 Nf6 2. d5 c5 3. Nc3 *"), "A43"},
+		{"position with the other side to move", pgnGame("g", "1. e3 e5 2. e4 Nc6 3. Nf3 d6 *"), "C44"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
