@@ -242,6 +242,9 @@ func validateFlags() error {
 			return fmt.Errorf("invalid -fencommentformat %q: use one %%s for the FEN, %%%% for a percent sign, and no braces", *fenFormat)
 		}
 	}
+	if *keepBroken && *validateMode {
+		return errors.New("-keepbroken cannot be used with -validate, which skips the games with illegal moves")
+	}
 	if *quietPlies < 0 {
 		return fmt.Errorf("invalid -quiescent %d: use the number of plies without a capture, check or promotion", *quietPlies)
 	}

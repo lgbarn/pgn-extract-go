@@ -70,6 +70,7 @@ See [docs/CQL.md](docs/CQL.md) for the complete guide.
 
 - Strict mode for PGN compliance
 - Move legality validation
+- Keep the legal part of a game with an illegal move
 - Automatic fixing of common issues (missing tags, invalid results, date formats)
 
 ## Installation
@@ -278,6 +279,9 @@ These are the most important options. The [guide](docs/README.md#command-referen
 |------|-------------|
 | `--strict` | Only output games that parse without errors and have the 7 required tags |
 | `--validate` | Verify all moves are legal |
+| `--allownullmoves` | Accept null moves (`--`) in the main line |
+| `--keepbroken` | End a game before its first illegal move, and put the moves from there on in a comment |
+| `--nobadresults` | Skip games with a Result tag that differs from the result after the moves |
 | `--fixable` | Fix missing tags, result and date formats, and tag strings |
 
 ### Logging & Other

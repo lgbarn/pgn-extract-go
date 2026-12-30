@@ -633,6 +633,10 @@ func TestMoveTextOutput(t *testing.T) {
 		{"evaluation signs without a space", nil, pgnGame("g", "1. e4= e5-+ 2. Nf3+= *"), "1. e4 $10 e5 $19 2. Nf3 $14 *"},
 		{"check sign before an evaluation sign", nil, pgnGame("g", "1. e4 f5 2. Qh5+ += *"), "1. e4 f5 2. Qh5+ $14 *"},
 
+		{"comment after a variation that is illegal without its unreadable move", nil,
+			pgnGame("g", "1. e4 e5 (1... foo 2. Nf3) {after} (1... c5) 2. Nf3 *"), "1. e4 e5 {after} ( 1... c5) 2. Nf3 *"},
+		{"nested variation that is illegal without its unreadable move", nil,
+			pgnGame("g", "1. e4 e5 (1... c5 2. Nf3 (2. foo Nc6) d6) 2. Nf3 *"), "1. e4 e5 ( 1... c5 2. Nf3 d6) 2. Nf3 *"},
 		{"variation that is illegal without its unreadable move", nil, pgnGame("g", "1. e4 e5 (1... foo 2. Nf3) (1... c5) 2. Nf3 *"),
 			"1. e4 e5 ( 1... c5) 2. Nf3 *"},
 

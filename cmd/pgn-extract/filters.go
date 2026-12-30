@@ -133,6 +133,9 @@ type FilterResult struct {
 func applyFilters(game *chess.Game, ctx *ProcessingContext) FilterResult {
 	result := FilterResult{Matched: true}
 
+	if *keepBroken && !*reportOnly {
+		result.ErrorMessage = cutIllegalMoves(game)
+	}
 	if *fixableMode {
 		fixGame(game)
 	}
@@ -195,6 +198,17 @@ func applyFilters(game *chess.Game, ctx *ProcessingContext) FilterResult {
 // applyValidation checks validation modes and returns a failure result if validation fails.
 // It also rejects a game that lost a move, because its other moves have no meaning.
 func applyValidation(game *chess.Game) *FilterResult {
+	if *noBadResults {
+		if problem := resultConflict(game); problem != "" {
+			return &FilterResult{SkipOutput: true, ErrorMessage: problem}
+		}
+	}
+	if *validateMode && !*allowNullMoves {
+		if ply := nullMovePly(game); ply > 0 {
+			return &FilterResult{SkipOutput: true, ErrorMessage: fmt.Sprintf("null move at ply %d", ply)}
+		}
+	}
+
 	needsLegalMoves := *validateMode || (game.DoubtfulMoves && !*reportOnly)
 	if !*strictMode && !needsLegalMoves {
 		return nil
@@ -219,6 +233,29 @@ func applyValidation(game *chess.Game) *FilterResult {
 	}
 
 	return nil
+}
+
+// cutIllegalMoves puts the illegal moves of a game, and the moves after them, in comments. It
+// returns a message about them, or no text if all moves are legal or the start position is not
+// known.
+func cutIllegalMoves(game *chess.Game) string {
+	mainLine := validateGame(game)
+	if !mainLine.Valid && mainLine.ErrorPly == 0 {
+		return ""
+	}
+	var problems []string
+	variations := processing.CutIllegalMoves(game)
+	if !mainLine.Valid {
+		problems = append(problems, mainLine.ErrorMsg)
+		variations--
+	}
+	if variations > 0 {
+		problems = append(problems, fmt.Sprintf("%d variation(s) with illegal moves", variations))
+	}
+	if len(problems) == 0 {
+		return ""
+	}
+	return strings.Join(problems, ", ") + "; the moves from there on are in a comment"
 }
 
 // applyTagFilters applies tag-based filters (game filter, CQL, variation, material).

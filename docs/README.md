@@ -1055,7 +1055,7 @@ Write the games that match to one file and all other games to a second file:
 pgn-extract -p "Carlsen" -o carlsen.pgn --nonmatching others.pgn games.pgn
 ```
 
-The second file does not get invalid games, for example the games with an illegal move if you use `--validate`. It also does not get the duplicates that `-D` leaves out; use `-d` to write them to a file.
+The second file does not get invalid games, for example the games that `--validate` or `--nobadresults` leaves out. It also does not get the duplicates that `-D` leaves out; use `-d` to write them to a file.
 
 ---
 
@@ -1087,13 +1087,34 @@ Use `--validate` to verify all moves are legal:
 pgn-extract --validate games.pgn
 ```
 
-This replays each game move-by-move and rejects games where any move is illegal according to chess rules. Useful for:
+This replays each game move-by-move and rejects games where any move is illegal according to chess rules. It also rejects a game with one of these problems:
+
+- An ambiguous move, such as `Nd2` when two knights can go to d2
+- A null move (`--`) in the main line, unless you use `--allownullmoves`. Null moves in variations are always accepted.
+- A `FEN` tag with an impossible position, because the side that is not to move is in check
+
+Useful for:
 
 - Cleaning databases with corrupted games
 - Verifying game integrity after format conversion
 - Filtering out games with OCR or transcription errors
 
 Without `--validate`, the program writes games with illegal moves and does not report them. Use `-r` to report them without output.
+
+### Keep the Legal Part of a Game
+
+Use `--keepbroken` to end a game before its first illegal move. The moves from there on become a comment, so that you can correct them later:
+
+```bash
+pgn-extract --keepbroken games.pgn
+# Message: "games.pgn: game at line 1: illegal move at ply 7: Ba5; the moves from there on are in a comment"
+```
+
+```
+1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 {Ba5 Nf6 O-O Be7} 1-0
+```
+
+The result of the game stays, and the comments and variations of the moves in the comment are lost. A variation with an illegal move ends in the same way, and the main line continues after it. A variation that starts with an illegal move becomes the comment `{(Ba5 Nf6)}`. The filters see the game without the illegal moves.
 
 ### Unreadable Moves
 
@@ -1105,6 +1126,21 @@ games.pgn: skipping game at line 12: illegal move at ply 3: Nc6
 ```
 
 If only a variation of this game has an illegal move, the program removes the variation and reports it.
+
+With `--keepbroken`, the game or the variation ends before its first illegal move, as in other games.
+
+### Different Results
+
+The `Result` tag and the result after the moves can be different. Two options handle this:
+
+- `--fixresulttags` corrects the game. Checkmate, stalemate or insufficient material on the board decides the result. In other positions, the result after the moves replaces the tag, unless it is `*`.
+- `--nobadresults` leaves the game out and reports it. A game with `*` after the moves stays.
+
+Insufficient material means that no legal moves lead to checkmate, for example with a king and a knight against a king. In a game with other rules, such as King of the Hill, it does not decide the result.
+
+### Start Positions
+
+A game from another start position needs a `FEN` tag, and with it the tag `[SetUp "1"]`. The program adds the `SetUp` tag if it is missing. It reports a `SetUp` tag with the value 1 without a `FEN` tag, and a `FEN` tag that is not valid.
 
 ### Auto-Fix Mode
 
@@ -1212,7 +1248,7 @@ pgn-extract --fixable --validate -o verified.pgn dirty.pgn
 | `--evaluation` | Add a simple evaluation after each move as a comment (`evaluation` field with `-J`) |
 | `--hashcomments` | Add the position hash after each move as a comment (`hash` field with `-J`) |
 | `--nofauxep` | Leave out the en passant square of a FEN if no pawn can capture there |
-| `--fixresulttags` | Correct a Result tag that disagrees with checkmate or stalemate on the board, or with the result after the moves |
+| `--fixresulttags` | Correct a Result tag that disagrees with checkmate, stalemate or insufficient material on the board, or with the result after the moves |
 | `--fixtagstrings` | Fix malformed tag strings |
 | `--splitvariants` | Output each variation as a separate game |
 | `--chess960` | Write castling as in Chess960. In `-W uci` the king moves to its own rook, which Chess960 games have without the option. A FEN names the files of the rooks, such as `HAha` |
@@ -1235,6 +1271,9 @@ If a game loses its first moves, its `FEN` tag has the new start position. The p
 |------|-------------|
 | `--strict` | Only output games that parse without errors (all 7 required tags present) |
 | `--validate` | Verify all moves are legal, skip games with illegal moves |
+| `--allownullmoves` | Accept null moves (`--`) in the main line, not only in variations |
+| `--keepbroken` | End a game before its first illegal move, and put the moves from there on in a comment (not with `--validate`) |
+| `--nobadresults` | Leave out games with a `Result` tag that differs from the result after the moves |
 | `--fixable` | Fix common issues (missing tags, result and date formats, spaces and control characters in tags) |
 | `--addfencastling` | Add castling rights to a `FEN` tag that has none, for each king and rook on its usual start square |
 
@@ -1307,7 +1346,7 @@ If a game loses its first moves, its `FEN` tag has the new start position. The p
 | `--higherratedwinner` | Higher-rated player won |
 | `--lowerratedwinner` | Lower-rated player won (upset) |
 | `--odds` | Games in which the two sides start with different material |
-| `--onlysetuptags` | Only games with a `SetUp` tag |
+| `--onlysetuptags` | Only games with a `SetUp` tag, which each game with a `FEN` tag has |
 | `--nosetuptags` | Only games without a `SetUp` tag |
 | `--deletesamesetup` | Leave out games with the start position of an earlier game |
 

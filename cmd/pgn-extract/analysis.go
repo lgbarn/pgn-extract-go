@@ -2,6 +2,8 @@
 package main
 
 import (
+	"errors"
+	"fmt"
 	"strings"
 
 	"github.com/lgbarn/pgn-extract-go/internal/chess"
@@ -66,6 +68,33 @@ func fixMissingTags(game *chess.Game) bool {
 	return fixed
 }
 
+// checkStartPosition returns an error if the tags for the start position of a game are not
+// correct. It adds the SetUp tag that belongs to a FEN tag, and with -addfencastling the
+// castling rights.
+func checkStartPosition(game *chess.Game, cfg *config.Config) error {
+	fen, ok := game.Tags["FEN"]
+	if !ok {
+		if game.Tags["SetUp"] == "1" {
+			return errors.New("SetUp tag without a FEN tag, using the standard initial position")
+		}
+		return nil
+	}
+	board, err := engine.NewBoardFromFEN(fen)
+	if err != nil {
+		return fmt.Errorf("invalid FEN tag, using the standard initial position: %w", err)
+	}
+	if !game.HasTag("SetUp") {
+		game.Tags["SetUp"] = "1"
+	}
+	if cfg.Annotation.AddFENCastling {
+		addCastlingRights(game, board, cfg)
+	}
+	if err := engine.CheckSideToMove(board); err != nil {
+		return fmt.Errorf("invalid FEN tag: %q: %w", fen, err)
+	}
+	return nil
+}
+
 // addCastlingRights corrects a FEN tag that has no castling rights. The board shows the position
 // of the tag. A game with a Variant tag stays as it is, because its rules can be different.
 func addCastlingRights(game *chess.Game, board *chess.Board, cfg *config.Config) {
@@ -73,12 +102,11 @@ func addCastlingRights(game *chess.Game, board *chess.Board, cfg *config.Config)
 		return
 	}
 	game.Tags["FEN"] = output.FEN(board, cfg)
-	game.Tags["SetUp"] = "1"
 }
 
 // reconcileResult makes the Result tag and the result after the moves agree.
-// Checkmate or stalemate on the board decides the result. Otherwise the result
-// after the moves replaces a different tag, unless it is "*" (unknown).
+// Checkmate, stalemate or insufficient material on the board decides the result. Otherwise the
+// result after the moves replaces a different tag, unless it is "*" (unknown).
 func reconcileResult(game *chess.Game) {
 	lastMove := game.LastMove()
 	if lastMove == nil {
@@ -89,7 +117,7 @@ func reconcileResult(game *chess.Game) {
 	if validateGame(game).Valid {
 		board := replayGame(game)
 		switch {
-		case engine.IsStalemate(board):
+		case engine.IsStalemate(board), engine.HasInsufficientMaterial(board) && engine.HasStandardRules(game):
 			result = "1/2-1/2"
 		case engine.IsCheckmate(board) && board.ToMove == chess.White:
 			result = "0-1"
@@ -102,6 +130,31 @@ func reconcileResult(game *chess.Game) {
 	}
 	game.SetTag("Result", result)
 	lastMove.TerminatingResult = result
+}
+
+// resultConflict returns a message if the Result tag and the result after the moves differ. A
+// result of "*" after the moves agrees with each tag, because it can mean an unknown result.
+func resultConflict(game *chess.Game) string {
+	lastMove := game.LastMove()
+	if lastMove == nil {
+		return ""
+	}
+	tag, result := game.GetTag("Result"), lastMove.TerminatingResult
+	if result == "" || result == "*" || tag == result || (tag == "1/2" && result == "1/2-1/2") {
+		return ""
+	}
+	return fmt.Sprintf("the Result tag %q and the result after the moves, %s, are not the same", tag, result)
+}
+
+// nullMovePly returns the ply of the first null move in the main line, or 0 if there is none.
+func nullMovePly(game *chess.Game) int {
+	ply := 1
+	for move := game.Moves; move != nil; move, ply = move.Next, ply+1 {
+		if move.IsNull() {
+			return ply
+		}
+	}
+	return 0
 }
 
 // fixResultTag normalizes invalid result tags.

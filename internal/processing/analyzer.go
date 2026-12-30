@@ -160,7 +160,8 @@ func ReplayGame(game *chess.Game) *chess.Board {
 
 // ValidateGame checks the tags and the main line of a game. ParseErrors holds the
 // syntax problems that the parser recorded and the tag problems found here. Valid
-// is false when the FEN tag is invalid or a move is illegal.
+// is false when the FEN tag is invalid or a move is illegal or ambiguous. ErrorPly is then the
+// ply of that move, or 0 for the FEN tag.
 func ValidateGame(game *chess.Game) *ValidationResult {
 	result := &ValidationResult{Valid: true, ParseErrors: slices.Clone(game.ParseErrors)}
 
@@ -188,6 +189,11 @@ func ValidateGame(game *chess.Game) *ValidationResult {
 			result.ErrorMsg = fmt.Sprintf("invalid FEN: %q", fen)
 			return result
 		}
+		if err := engine.CheckSideToMove(board); err != nil {
+			result.Valid = false
+			result.ErrorMsg = fmt.Sprintf("invalid FEN: %q: %v", fen, err)
+			return result
+		}
 	} else {
 		board = engine.MustBoardFromFEN(engine.InitialFEN)
 	}
@@ -198,7 +204,11 @@ func ValidateGame(game *chess.Game) *ValidationResult {
 		if !engine.IsLegalMove(board, move) || !engine.ApplyMove(board, move) {
 			result.Valid = false
 			result.ErrorPly = plyCount
-			result.ErrorMsg = fmt.Sprintf("illegal move at ply %d: %s", plyCount, move.Text)
+			problem := "illegal"
+			if engine.IsAmbiguousMove(board, move) {
+				problem = "ambiguous"
+			}
+			result.ErrorMsg = fmt.Sprintf("%s move at ply %d: %s", problem, plyCount, move.Text)
 			return result
 		}
 	}
